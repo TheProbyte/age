@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <rect width="256" height="256" rx="48" fill="#2b3a55"/>
+  <circle cx="128" cy="128" r="96" fill="#c9973f" stroke="#7a5420" stroke-width="10"/>
+  <circle cx="128" cy="128" r="74" fill="#efe3c4"/>
+  <!-- tricorn hat -->
+  <path d="M58 132 L128 78 L198 132 Q128 112 58 132 Z" fill="#2d2a33"/>
+  <rect x="96" y="128" width="64" height="12" rx="6" fill="#2d2a33"/>
+  <!-- aether crystal -->
+  <path d="M128 146 L146 170 L128 204 L110 170 Z" fill="#3fe0d0" stroke="#1a8f86" stroke-width="5"/>
+</svg>

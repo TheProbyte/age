@@ -1,0 +1,10 @@
+# Godot
+game/.godot/
+*.import
+export_credentials.cfg
+# Builds & signing
+build/
+*.keystore
+*.jks
+*.apk
+*.aab
