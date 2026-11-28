@@ -35,6 +35,8 @@ var _time := 0.0
 var _team_lin: Array[Color] = []
 var _corpses: Array = [] ## [type, owner, x, z, yaw, age]
 var _atk: Dictionary = {} ## unit id -> seconds since its last shot
+var _flash: Dictionary = {} ## unit id -> seconds of hit flash left
+var _hop: Dictionary = {} ## unit id -> seconds of "order received" hop left
 
 
 ## Linear team colors for the unit shader's palette (index = owner, 4 = wild).
@@ -52,6 +54,16 @@ static func team_index(owner: int) -> int:
 
 func on_shot(i: int) -> void:
 	_atk[i] = 0.0
+
+
+func on_hit(i: int) -> void:
+	_flash[i] = 0.14
+
+
+## Selected units give a little hop when they receive an order.
+func ack(ids: Array) -> void:
+	for i in ids:
+		_hop[int(i)] = 0.28
 
 
 func setup(p_world: SimWorld) -> void:
@@ -181,6 +193,11 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 		_atk[k] = float(_atk[k]) + delta
 		if _atk[k] > 1.2:
 			_atk.erase(k)
+	for d: Dictionary in [_flash, _hop]:
+		for k in d.keys():
+			d[k] = float(d[k]) - delta
+			if d[k] <= 0.0:
+				d.erase(k)
 	_counts.fill(0)
 	# Count first so buffers are big enough.
 	for i in w.entity_count:
@@ -203,6 +220,8 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 			continue
 		var kind := w.e_kind[i]
 		if kind == Defs.K_UNIT:
+			if w.e_state[i] == SimWorld.US_GARRISONED:
+				continue
 			if fog != null and w.e_owner[i] != local_player and not fog.is_visible(w.e_x[i], w.e_y[i]):
 				continue
 			var t := w.e_type[i]
@@ -236,6 +255,8 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 				b = b.scaled(Vector3.ONE * 1.15)
 			var buf := _bufs[t]
 			var o := _counts[t] * STRIDE
+			if _hop.has(i):
+				bob += sin(float(_hop[i]) / 0.28 * PI) * 0.22
 			_put(buf, o, b, p + Vector3(0, bob, 0))
 			var anim := 0.0
 			if moving:
@@ -245,7 +266,7 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 			elif (w.e_task[i] == SimWorld.TK_GATHER or w.e_task[i] == SimWorld.TK_BUILD) and w.e_mv[i] == SimWorld.MV_NONE:
 				anim = 2.0
 			buf[o + 12] = team_index(w.e_owner[i])
-			buf[o + 13] = fmod(i * 0.618034, 1.0)
+			buf[o + 13] = fmod(i * 0.618034, 1.0) + (floorf(float(_flash[i]) / 0.14 * 7.0) if _flash.has(i) else 0.0)
 			buf[o + 14] = anim
 			var sel := selected.has(i)
 			buf[o + 15] = 1.0 if sel else 0.0

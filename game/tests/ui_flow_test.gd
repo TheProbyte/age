@@ -107,7 +107,7 @@ func _run() -> void:
 	check(m.selected.has(hero), "hero button selects the Pathfinder")
 	var sock := -1
 	for sid in w.socket_ids:
-		if w.e_type[sid] != Defs.SOCKET_RAIL and w.e_x[sid] < 72000:
+		if w.socket_kind(sid) == "native" and w.e_x[sid] < 72000:
 			sock = sid
 	w.players[0].res[1] = 1000 * Fx.ONE
 	m._issue({"kind": "socket", "id": sock, "point": Vector3(w.e_x[sock] / 1000.0, 0, w.e_y[sock] / 1000.0)})

@@ -243,6 +243,8 @@ func _process(delta: float) -> void:
 
 func _block(c: Control) -> Control:
 	_blocking.append(c)
+	if c is BaseButton:
+		(c as BaseButton).pressed.connect(func() -> void: AudioManager.play("tap", null, -6.0))
 	return c
 
 
@@ -350,9 +352,14 @@ func _build_top_center() -> void:
 	_age_bar.add_theme_stylebox_override("fill", T.box(T.BRASS, Color(0, 0, 0, 0), 0, 4, 0, 0))
 	_age_bar.visible = false
 	col.add_child(_age_bar)
-	_alert = T.outlined("UNDER ATTACK!", 18, Color("ff6a50"), T.bold_font())
+	_alert = T.outlined("UNDER ATTACK!  (tap)", 18, Color("ff6a50"), T.bold_font())
 	_alert.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_alert.visible = false
+	_alert.mouse_filter = Control.MOUSE_FILTER_STOP
+	_alert.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed:
+			util_pressed.emit("alert_jump"))
+	_block(_alert)
 	v.add_child(_alert)
 
 
@@ -385,7 +392,8 @@ func update_top(pl: SimWorld.Player, under_attack: bool) -> void:
 		_age_bar.max_value = total
 		_age_bar.value = total - pl.aging_left
 		_age_name.text = "To the %s Age" % Defs.AGE_NAMES[pl.age + 1]
-	_alert.visible = under_attack and int(Time.get_ticks_msec() / 400) % 2 == 0
+	_alert.visible = under_attack
+	_alert.modulate.a = 1.0 if int(Time.get_ticks_msec() / 400) % 2 == 0 else 0.55
 	_ship.update_state(pl)
 
 
@@ -771,6 +779,7 @@ func _open_dialog(title: String, subtitle: String = "", closable: bool = true) -
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	_root.add_child(dim)
 	_dialog = dim
+	AudioManager.play("open", null, -8.0)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.add_child(center)

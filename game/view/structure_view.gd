@@ -15,6 +15,7 @@ var _ghost_mat: StandardMaterial3D
 var _ghost_type := -1
 var _flag: Node3D
 var _blades: Array[Node3D] = []
+var _rubble: Array = [] ## [Node3D, age]
 var _time := 0.0
 
 
@@ -79,7 +80,10 @@ func sync(delta: float) -> void:
 				alive = false # occupied sockets hide their marker
 			if not alive:
 				if _nodes.has(id):
-					(_nodes[id] as Node3D).queue_free()
+					var old := _nodes[id] as Node3D
+					if w.e_alive[id] == 0 and w.e_kind[id] == Defs.K_BUILDING and old.visible:
+						_add_rubble(old.position, int(Defs.BUILDINGS[w.e_type[id]]["size"]))
+					old.queue_free()
 					_nodes.erase(id)
 				continue
 			# Only show what the local player has scouted.
@@ -94,6 +98,36 @@ func sync(delta: float) -> void:
 	for b in _blades:
 		if is_instance_valid(b) and b.is_visible_in_tree():
 			b.rotation.z = _time * 0.8
+	var keep: Array = []
+	for r in _rubble:
+		r[1] = float(r[1]) + delta
+		var node: Node3D = r[0]
+		if float(r[1]) > 30.0:
+			node.queue_free()
+			continue
+		if float(r[1]) > 24.0:
+			node.position.y = -(float(r[1]) - 24.0) * 0.08
+		keep.append(r)
+	_rubble = keep
+
+
+func _add_rubble(pos: Vector3, size: int) -> void:
+	var parts: Array = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(pos.x * 131 + pos.z * 17)
+	for k in 6 + size * 3:
+		var p := Vector3(rng.randf_range(-0.45, 0.45), 0, rng.randf_range(-0.45, 0.45)) * size
+		var c := Color("8d877a") if k % 3 else Color("5a4632")
+		parts.append([MeshKit.box(Vector3(rng.randf_range(0.2, 0.5), rng.randf_range(0.1, 0.3), rng.randf_range(0.2, 0.5))),
+			MeshKit.at(p + Vector3(0, 0.08, 0), Vector3(rng.randf_range(-20, 20), rng.randf_range(0, 90), rng.randf_range(-20, 20))), c])
+	parts.append([MeshKit.box(Vector3(size * 0.9, 0.05, size * 0.9)), MeshKit.at(Vector3(0, 0.02, 0)), Color("4a4038")])
+	var m := MeshKit.combine(parts)
+	m.surface_set_material(0, _mat)
+	var mi := MeshInstance3D.new()
+	mi.mesh = m
+	mi.position = pos
+	add_child(mi)
+	_rubble.append([mi, 0.0])
 
 
 func _create(id: int) -> Node3D:

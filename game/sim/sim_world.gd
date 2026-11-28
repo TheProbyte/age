@@ -1499,6 +1499,7 @@ func _update_buildings() -> void:
 					var u := _spawn_near(b, ut, owner)
 					pl.pop += int(ud["pop"])
 					_send_to_rally(b, u)
+					events.append(["trained", u])
 		# Defensive fire.
 		if d.has("atk"):
 			if e_cd[b] > 0:

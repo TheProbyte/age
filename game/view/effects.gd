@@ -56,6 +56,15 @@ func cannonball(from: Vector3, to: Vector3) -> void:
 		emit(to, dv, randf_range(0.6, 1.1), 0.2, 0.7, Color(0.55, 0.45, 0.35, 0.9), 0.0, flight)
 
 
+## Flames and dark smoke from a damaged building.
+func fire(pos: Vector3, heavy: bool) -> void:
+	for k in (3 if heavy else 1):
+		var p := pos + Vector3(randf_range(-0.6, 0.6), randf_range(0.0, 0.6), randf_range(-0.6, 0.6))
+		emit(p, Vector3(0, randf_range(0.5, 1.0), 0), randf_range(0.4, 0.7), 0.18, 0.05, Color(1.0, randf_range(0.45, 0.7), 0.15, 0.95))
+	emit(pos + Vector3(randf_range(-0.4, 0.4), 0.6, randf_range(-0.4, 0.4)), Vector3(0, 0.6, 0), randf_range(1.6, 2.4),
+		0.2, 0.7 if heavy else 0.45, Color(0.18, 0.16, 0.15, 0.55))
+
+
 ## Gentle chimney smoke.
 func chimney(pos: Vector3) -> void:
 	emit(pos, Vector3(randf_range(-0.05, 0.05), 0.35, randf_range(-0.05, 0.05)), randf_range(2.0, 2.8),

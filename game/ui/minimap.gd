@@ -14,6 +14,11 @@ var _terrain_img: Image
 var _terrain_tex: ImageTexture
 var _dirty := false
 var _dragging := false
+var _pings: Array = [] ## [world xz, age]
+
+
+func ping(p: Vector3) -> void:
+	_pings.append([Vector2(p.x, p.z), 0.0])
 
 const C_GRASS := Color("8cb85a")
 const C_FOREST := Color("3f6e32")
@@ -58,7 +63,10 @@ func tree_cut(x: int, y: int) -> void:
 	_dirty = true
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	for pg in _pings:
+		pg[1] = float(pg[1]) + delta
+	_pings = _pings.filter(func(pg: Array) -> bool: return float(pg[1]) < 3.0)
 	if _dirty:
 		_terrain_tex.update(_terrain_img)
 		_dirty = false
@@ -132,6 +140,11 @@ func _draw() -> void:
 			pts.append(_to_local(Vector2(g.x, g.z)))
 		pts.append(pts[0])
 		draw_polyline(pts, Color(1, 1, 1, 0.9), 1.6, true)
+	for pg in _pings:
+		var c := _to_local(pg[0])
+		var k := fmod(float(pg[1]), 1.0)
+		draw_arc(c, 4.0 + k * 16.0, 0.0, TAU, 24, Color(1.0, 0.25, 0.2, 1.0 - k), 2.5, true)
+		draw_circle(c, 3.0, Color(1.0, 0.3, 0.25))
 
 
 func _gui_input(event: InputEvent) -> void:

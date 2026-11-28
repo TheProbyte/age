@@ -3,7 +3,7 @@
 //
 // Per-instance custom data:
 //   r = team palette index
-//   g = animation phase offset (0..1)
+//   g = animation phase offset (fractional part) + hit flash 0..7 (integer part)
 //   b = state: 0 idle, 1 walking, 2 working (chop/build), 3..4 attacking
 //       (3 + time since the last shot, 0..1)
 //   a = selected (1), or -1 to ignore the fog (portraits)
@@ -19,6 +19,7 @@ uniform vec3 team_colors[6];
 
 varying vec3 v_team;
 varying float v_sel;
+varying float v_flash;
 varying vec3 wpos;
 
 vec3 rot_x(vec3 v, float a) {
@@ -31,12 +32,13 @@ void vertex() {
 	vec4 cd = INSTANCE_CUSTOM;
 	v_team = team_colors[clamp(int(cd.r + 0.5), 0, 5)];
 	v_sel = cd.a;
+	v_flash = floor(cd.g) / 7.0;
 	float st = cd.b;
 	float walk = (st > 0.5 && st < 1.5) ? 1.0 : 0.0;
 	float work = (st > 1.5 && st < 2.5) ? 1.0 : 0.0;
 	float atk_t = st >= 2.5 ? clamp(st - 3.0, 0.0, 1.0) : 1.0;
 	float recoil = 1.0 - smoothstep(0.0, 0.5, atk_t);
-	float seed = cd.g * 6.2831;
+	float seed = fract(cd.g) * 6.2831;
 	float ph = TIME * 10.0 + seed;
 	int part = int(UV.x + 0.5);
 	float ang = 0.0;
@@ -76,5 +78,5 @@ void fragment() {
 	ALBEDO = base;
 	ROUGHNESS = 1.0;
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	EMISSION = base * rim * 0.3 + base * max(v_sel, 0.0) * 0.35;
+	EMISSION = base * rim * 0.3 + base * max(v_sel, 0.0) * 0.35 + vec3(1.0, 0.95, 0.85) * v_flash * 0.9;
 }

@@ -89,6 +89,9 @@ func _ready() -> void:
 
 	get_tree().root.size_changed.connect(_on_window_resized)
 	_on_window_resized()
+	var audio := AudioManager.new()
+	add_child(audio)
+	_load_settings_into_audio(audio)
 	hud = Hud.new()
 	add_child(hud)
 	hud.minimap.setup(world, fog, rig)
@@ -128,6 +131,19 @@ func _on_window_resized() -> void:
 	var tall := win.y > win.x
 	get_tree().root.content_scale_size = Vector2i(720, 1280) if tall else Vector2i(1280, 720)
 	rig.set_portrait(tall)
+
+
+var _last_attack_pos := Vector3.ZERO
+var _work_sfx_t := 0.0
+
+
+func _load_settings_into_audio(audio: AudioManager) -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load("user://settings.cfg") == OK:
+		audio.sfx_volume = float(cfg.get_value("audio", "sfx", 0.8))
+		audio.music_volume = float(cfg.get_value("audio", "music", 0.55))
+		audio.haptics = bool(cfg.get_value("input", "haptics", true))
+	audio.apply_volumes()
 
 
 func _connect_signals() -> void:
@@ -216,6 +232,8 @@ func _process(delta: float) -> void:
 	unit_view.render(alpha, delta, selected)
 	structure_view.sync(delta)
 	rail_view.render(alpha)
+	if AudioManager.inst != null:
+		AudioManager.inst.listener = rig.position
 	var cover := hud.bottom_cover()
 	if absf(cover - rig.bottom_cover) > 0.005:
 		rig.bottom_cover = cover
@@ -240,8 +258,32 @@ func _process(delta: float) -> void:
 var _chimney_t := 0.0
 
 
-## Chimney smoke from visible houses and Town Halls.
+## Chimney smoke, fires on damaged buildings, and work sounds.
 func _ambient_fx(delta: float) -> void:
+	_work_sfx_t -= delta
+	if _work_sfx_t <= 0.0:
+		_work_sfx_t = 0.6
+		var pick := -1
+		var n := 0
+		for i in world.entity_count:
+			if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT and world.e_mv[i] == SimWorld.MV_NONE \
+					and (world.e_task[i] == SimWorld.TK_GATHER or world.e_task[i] == SimWorld.TK_BUILD) \
+					and fog.is_visible(world.e_x[i], world.e_y[i]):
+				n += 1
+				if randi() % n == 0:
+					pick = i
+		if pick >= 0:
+			var wp := unit_view.world_pos(pick, 1.0)
+			if world.e_task[pick] == SimWorld.TK_BUILD:
+				AudioManager.play("hammer", wp, -12.0, 0)
+			elif world._gather_src(pick) == Defs.SRC_TREE:
+				AudioManager.play("chop", wp, -12.0, 0)
+	for b in world.building_ids:
+		if world.e_alive[b] == 0 or world.e_state[b] != SimWorld.BS_ACTIVE or world.e_owner[b] == Defs.GAIA:
+			continue
+		if world.e_hp[b] * 2 < world.e_maxhp[b] and (b + _frame) % 6 == 0 and fog.is_visible(world.e_x[b], world.e_y[b]):
+			var sz: float = Defs.BUILDINGS[world.e_type[b]]["size"]
+			effects.fire(Vector3(world.e_x[b] / 1000.0, sz * 0.4, world.e_y[b] / 1000.0), world.e_hp[b] * 4 < world.e_maxhp[b])
 	_chimney_t -= delta
 	if _chimney_t > 0.0:
 		return
@@ -288,6 +330,31 @@ func _handle_events() -> void:
 		match ev[0]:
 			"shot":
 				_fx_shot(ev[1], ev[2], ev[3] == 1)
+			"trained":
+				var tu: int = ev[1]
+				if world.e_owner[tu] == LOCAL:
+					AudioManager.play("trained", null, -8.0, 300)
+			"tech":
+				if ev[1] == LOCAL:
+					AudioManager.play("tech")
+					hud.toast("Researched: %s" % Defs.TECHS[ev[2]]["name"])
+			"volley":
+				var vp := Vector3(ev[2] / 1000.0, 0.4, ev[3] / 1000.0)
+				for k in 8:
+					effects.smoke(vp + Vector3(randf_range(-2, 2), 0, randf_range(-2, 2)), Vector3.UP * 0.2)
+				AudioManager.play("musket", vp, 2.0, 0)
+				AudioManager.play("cannon", vp, -8.0, 0)
+			"surge":
+				AudioManager.play("surge")
+				AudioManager.combat(0.6)
+				var sn: String = Defs.FACTIONS[world.players[ev[1]].faction]["surge_name"]
+				hud.toast(("The Aether Surge! Your Settlers rise as the %s" if ev[1] == LOCAL else "The enemy unleashed the Aether Surge - the %s!") % sn, 4.0)
+				for i in world.entity_count:
+					if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT and world.e_owner[i] == ev[1] and (i % 3) == 0:
+						effects.sparkle(unit_view.world_pos(i, 1.0))
+			"unbell":
+				if world.e_owner[ev[1]] == LOCAL:
+					hud.toast("Settlers return to work")
 			"death":
 				var id: int = ev[1]
 				var p := Vector3(world.e_x[id] / 1000.0, 0, world.e_y[id] / 1000.0)
@@ -295,11 +362,14 @@ func _handle_events() -> void:
 					Defs.K_UNIT:
 						unit_view.add_corpse(id)
 						effects.dust(p, 3, 0.8)
+						if fog.is_visible(world.e_x[id], world.e_y[id]):
+							AudioManager.play("thud", p, -10.0, 120)
 					Defs.K_BUILDING:
 						var sz: float = Defs.BUILDINGS[world.e_type[id]]["size"]
 						for k in 5:
 							effects.dust(p + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * sz * 0.4, 5, sz * 0.7,
 								Color(0.6, 0.55, 0.5, 0.85))
+						AudioManager.play("cannon", p, 2.0, 0)
 						if world.e_owner[id] == LOCAL:
 							hud.toast("%s destroyed!" % Defs.building_name(world.e_type[id], world.players[LOCAL].faction))
 			"tree":
@@ -310,6 +380,7 @@ func _handle_events() -> void:
 				var b: int = ev[1]
 				effects.dust(Vector3(world.e_x[b] / 1000.0, 0, world.e_y[b] / 1000.0), 6, 1.5)
 				if world.e_owner[b] == LOCAL:
+					AudioManager.play("complete")
 					hud.toast("%s completed" % Defs.building_name(world.e_type[b], world.players[LOCAL].faction))
 			"ship":
 				if ev[1] == LOCAL:
@@ -317,12 +388,16 @@ func _handle_events() -> void:
 					if hall >= 0:
 						effects.sparkle(Vector3(world.e_x[hall] / 1000.0, 1.0, world.e_y[hall] / 1000.0))
 					hud.toast("Shipment arrived: %s" % Defs.CARDS[ev[2]]["name"])
+					AudioManager.play("ship")
+					AudioManager.buzz(30)
 			"age":
 				if ev[1] == LOCAL:
 					var hall := world._first_hall(LOCAL)
 					if hall >= 0:
 						effects.sparkle(Vector3(world.e_x[hall] / 1000.0, 1.5, world.e_y[hall] / 1000.0))
 					hud.toast("You have reached the %s Age!" % Defs.AGE_NAMES[ev[2]], 3.5)
+					AudioManager.play("age")
+					AudioManager.buzz(40)
 				else:
 					hud.toast("The enemy has reached the %s Age" % Defs.AGE_NAMES[ev[2]])
 			"game_over":
@@ -334,6 +409,7 @@ func _handle_events() -> void:
 					effects.sparkle(tp)
 					var tr: Dictionary = Defs.TREASURES[ev[2]]
 					hud.toast("Treasure claimed: %s (%s)" % [tr["name"], tr["desc"]], 3.2)
+					AudioManager.play("treasure")
 			"ko":
 				if world.e_owner[ev[1]] == LOCAL:
 					hud.toast("Your Pathfinder is down! Bring a unit close to revive them, or ransom at the Town Hall.", 4.0)
@@ -346,6 +422,7 @@ func _handle_events() -> void:
 				var b: int = ev[1]
 				if world.e_owner[b] == LOCAL:
 					effects.sparkle(Vector3(world.e_x[b] / 1000.0, 1.0, world.e_y[b] / 1000.0))
+					AudioManager.play("coins", Vector3(world.e_x[b] / 1000.0, 0, world.e_y[b] / 1000.0), -4.0)
 
 
 func _fx_shot(a: int, t: int, ranged: bool) -> void:
@@ -356,18 +433,27 @@ func _fx_shot(a: int, t: int, ranged: bool) -> void:
 	if not fog.is_visible(world.e_x[a], world.e_y[a]) and not fog.is_visible(world.e_x[t], world.e_y[t]):
 		return
 	var tp := Vector3(world.e_x[t] / 1000.0, 0.5, world.e_y[t] / 1000.0)
-	if world.e_owner[t] == LOCAL and world.e_owner[a] != LOCAL:
+	if world.e_kind[t] == Defs.K_UNIT:
+		unit_view.on_hit(t)
+	if world.e_owner[t] == LOCAL and world.e_owner[a] != LOCAL and world.e_owner[a] < world.players.size():
 		_alert_t = 3.0
+		_last_attack_pos = Vector3(world.e_x[t] / 1000.0, 0, world.e_y[t] / 1000.0)
 		if world.tick - _last_alert > 300:
 			_last_alert = world.tick
 			hud.toast("You are under attack!")
+			AudioManager.play("alert")
+			AudioManager.buzz(60)
+			hud.minimap.ping(_last_attack_pos)
+	AudioManager.combat(0.025)
 	if world.e_kind[a] == Defs.K_BUILDING:
 		var bp := Vector3(world.e_x[a] / 1000.0, 2.4, world.e_y[a] / 1000.0)
 		effects.smoke(bp, (tp - bp).normalized())
+		AudioManager.play("musket", bp, -4.0)
 		return
 	if not ranged:
 		if randf() < 0.4:
 			effects.dust(tp + Vector3(0, -0.4, 0), 1, 0.5)
+		AudioManager.play("steel", tp, -6.0, 70)
 		return
 	var ap := unit_view.world_pos(a, 1.0)
 	var dir := (tp - ap)
@@ -377,6 +463,7 @@ func _fx_shot(a: int, t: int, ranged: bool) -> void:
 	var cav := (int(Defs.UNITS[world.e_type[a]]["tags"]) & Defs.T_CAVALRY) != 0
 	var muzzle := ap + dir * (0.9 if arty else 0.45) + Vector3(0, 0.55 if arty else (1.4 if cav else 0.75), 0)
 	effects.smoke(muzzle, dir, arty)
+	AudioManager.play("cannon" if arty else "musket", muzzle, 0.0 if arty else -3.0, 90 if arty else 45)
 	if arty:
 		effects.cannonball(muzzle, tp + Vector3(0, -0.4, 0))
 	else:
@@ -477,6 +564,9 @@ func _select(ids: Array) -> void:
 
 func _send(cmd: Dictionary) -> void:
 	cmd["p"] = LOCAL
+	if cmd.has("u") and cmd["t"] in ["move", "attack", "gather", "repair", "build"]:
+		unit_view.ack(cmd["u"])
+		AudioManager.buzz(12)
 	world.queue_command(cmd, world.tick + INPUT_DELAY_TICKS)
 
 
@@ -614,7 +704,8 @@ func _issue(hit: Dictionary, attack_move: bool = false) -> void:
 				return
 		"socket":
 			var sk: int = hit["id"]
-			var bt := Defs.B_STATION if world.e_type[sk] == Defs.SOCKET_RAIL else Defs.B_LODGE
+			var kind_s := world.socket_kind(sk)
+			var bt := Defs.B_STATION if kind_s == "rail" else (Defs.B_WELL_TOWER if kind_s == "well" else Defs.B_LODGE)
 			var bld := _builders()
 			if not bld.is_empty():
 				var d: Dictionary = Defs.BUILDINGS[bt]
@@ -773,6 +864,8 @@ func _on_util(action: String) -> void:
 				rig.focus_on(unit_view.world_pos(h, 1.0))
 		"home":
 			_focus_home()
+		"alert_jump":
+			rig.focus_on(_last_attack_pos)
 		"focus_sel":
 			if not selected.is_empty():
 				var c := Vector3.ZERO
@@ -861,6 +954,7 @@ func _on_game_over(winner: int) -> void:
 		mins, secs, pl.kills, pl.losses, pl.ships_sent, pl.treasures,
 		pl.gathered[0] / Fx.ONE, pl.gathered[1] / Fx.ONE, pl.gathered[2] / Fx.ONE]
 	hud.show_game_over(winner == LOCAL, summary)
+	AudioManager.play("victory" if winner == LOCAL else "defeat")
 
 
 # --- Selection panel & command card -------------------------------------------
