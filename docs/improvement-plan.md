@@ -1,5 +1,21 @@
 # Iron Frontier: Improvement Plan (after v0.4.1)
 
+> **Status (v0.5.0): Sprints A–F are implemented.** What's still open, or was done differently:
+> - **B6**: you can drag the ghost with one finger, but rows of Houses and snapping away from
+>   resources aren't done.
+> - **C2**: saves store the whole simulation state rather than a command log. Restoring is
+>   instant and tested by state hash.
+> - **C4**: the on-device profiling pass is still needed. The game now throttles the minimap,
+>   caps the frame rate in menus and lowers quality automatically.
+> - **D1**: there's no visible plume or trim on upgraded units yet.
+> - **E1**: there's no "information bonus" option on Hard.
+> - **F1**: lakes only, with no rivers or fords.
+> - **F3**: herds don't wander yet.
+> - **F4**: units vary in size only, not in coat or hat.
+> - **F5**: there are no builder sparks.
+>
+> Next: playtest feedback, then LAN multiplayer.
+
 This plan improves what already exists, before adding big new pillars such as multiplayer or
 a campaign. It's grouped into six sprints in recommended order. Each item has:
 - a size: **S** (hours), **M** (about a day) or **L** (several days)

@@ -6,9 +6,52 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: Phase 3 (polish + second faction), playable
+## Status: v0.5.0 (improvement plan done), ready for playtesting
 
-**Phase 3 adds**
+**v0.5.0 adds** (the full [improvement plan](docs/improvement-plan.md), Sprints A–F):
+- **Sound and music**
+  - Synthesized sound effects for every action, with calm and battle music that crossfade.
+  - Vibration feedback.
+  - Hit flashes, burning and rubble for buildings, and attack alerts with a minimap ping
+    (tap the alert to jump there).
+- **Controls**
+  - **Long-press** anything for an info card, or long-press the ground to attack-move.
+  - Long-press a train button for **Train 5**.
+  - Control groups **1–3** (long-press to save, tap to select, double-tap to jump the camera).
+  - Double-tap a building to select all of its type.
+  - Hold still, then drag, to box-select.
+  - Drag to move the building ghost.
+  - Tap a queue entry to cancel it.
+- **New systems**
+  - Repair.
+  - The **Arsenal** (Veteran and Guard upgrades) and the **Market** (trading and economy
+    techs).
+  - Native lodge techs.
+  - The **Town Bell** (Settlers garrison and shoot from the Town Hall).
+  - The Pathfinder's **Volley**.
+  - Unit stances.
+  - A **deck builder** (choose 20 of 30 cards per faction).
+  - **Aether Wells**, Well Towers, aether units, and the one-time **Aether Surge**.
+- **Smarter AI**
+  - Plays fair under the fog of war and scouts.
+  - Has three personalities (Rusher, Boomer, Turtle).
+  - Focuses fire, retreats wounded units and uses every new system.
+- **Mobile**
+  - Pauses when the app goes to the background.
+  - **Autosaves** every minute, with **Continue** on the start screen.
+  - Settings: graphics, 30/60 FPS, UI size, left-handed layout, volumes and vibration.
+  - Saves battery in menus and lowers graphics automatically on slow phones.
+- **World**
+  - Three biomes (Verdant Forest, Great Prairie, Frost Pines) and three map sizes.
+  - Animated lakes, swaying trees, bird flocks and dirt roads.
+  - Construction scaffolding, size variety among units, and varied death poses.
+
+| | |
+|---|---|
+| ![Aether age](docs/screenshots/v05-aether.png) | ![Frost Pines](docs/screenshots/v05-frost.png) |
+| ![Portrait Town Hall](docs/screenshots/v05-portrait-hall.png) | ![Deck builder](docs/screenshots/v05-deck.png) |
+
+**From Phase 3**
 - **Portrait and landscape**: the game follows how you hold the phone.
   - Portrait gets its own control dock: a fixed-height selection strip (tap it to center the
     camera), a 5-column grid of large build and train buttons, and a row of big round
@@ -84,10 +127,16 @@ See the docs for the full plan:
 | Tap a free socket (village or rail) | Settlers or the Pathfinder build a Trading Lodge / Rail Station there |
 | Tap an enemy | Attack |
 | Tap your construction site, Mill or Plantation | Build / work it (with Settlers) |
-| Tap a building | Select it: train units, **Age Up** (Town Hall), and tap the map to set a rally point |
-| Command card (bottom right) | Build menu for Settlers; **Attack move** / **Stop** for troops |
+| Tap a building | Select it: train units, research, trade, **Age Up** and **Town Bell** (Town Hall), and tap the map to set a rally point |
+| Double-tap a building | Select all your buildings of that type (training goes to the shortest queue) |
+| **Long-press** a unit, building, resource or button | Info card (stats, counters, costs); on a train button, **Train 5** |
+| **Long-press** the ground with troops selected | Attack-move |
+| Hold still, then drag | Box-select |
+| **1 / 2 / 3** buttons | Control groups: long-press saves the selection, tap selects, double-tap jumps there |
+| Command card (bottom right, or the dock in portrait) | Build menu for Settlers; **Attack move**, **Stance**, **Volley** (Pathfinder) and **Stop** for troops |
 | **Ship** (top right, glows when ready) | Choose a Capital card |
-| Round buttons (bottom right) | Box-select, next idle Settler (with count), army, Pathfinder, home |
+| Round buttons | Box-select, next idle Settler (with count), army, Pathfinder, home, control groups |
+| Menu (top right) | Pause, settings, restart, resign |
 | Minimap | Tap or drag to move the camera |
 | One finger / pinch / twist | Pan / zoom / rotate the camera |
 
@@ -144,6 +193,7 @@ game/
   sim/    deterministic simulation (no engine nodes, integers only)
   data/   game data: units, buildings, resources, cards, ministers
   ai/     skirmish AI: issues commands like a player
+  audio/  synthesized sound effects and music, audio manager
   view/   3D rendering, camera, procedural low-poly meshes, effects, game controller
   input/  touch and mouse gestures
   ui/     HUD
