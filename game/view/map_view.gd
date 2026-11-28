@@ -12,6 +12,62 @@ func build(p_map: SimMap, seed_value: int) -> void:
 	map = p_map
 	_build_ground(seed_value)
 	_build_scenery(seed_value)
+	_build_birds(seed_value)
+
+
+# --- Birds: a few small flocks wheeling over the map -----------------------------
+
+var _birds: MultiMesh
+var _flocks: Array = [] ## [center: Vector3, radius, speed, phase, count]
+var _bird_t := 0.0
+
+
+func _build_birds(seed_value: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value + 99
+	var col := Color("3a3530") if map.biome != SimMap.BIOME_FROST else Color("4a4f57")
+	var wing := MeshKit.combine([
+		[MeshKit.box(Vector3(0.34, 0.03, 0.1)), MeshKit.at(Vector3(-0.16, 0.04, 0), Vector3(0, 0, 18)), col],
+		[MeshKit.box(Vector3(0.34, 0.03, 0.1)), MeshKit.at(Vector3(0.16, 0.04, 0), Vector3(0, 0, -18)), col],
+		[MeshKit.box(Vector3(0.07, 0.06, 0.22)), MeshKit.at(Vector3(0, 0.02, 0.02)), col],
+	])
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	wing.surface_set_material(0, mat)
+	var total := 0
+	for k in 3:
+		var n := rng.randi_range(4, 7)
+		_flocks.append([Vector3(rng.randf_range(20, map.width - 20), rng.randf_range(5.5, 7.5), rng.randf_range(20, map.height - 20)),
+			rng.randf_range(6.0, 12.0), rng.randf_range(0.12, 0.22) * (1.0 if k % 2 == 0 else -1.0), rng.randf() * TAU, n])
+		total += n
+	_birds = MultiMesh.new()
+	_birds.transform_format = MultiMesh.TRANSFORM_3D
+	_birds.mesh = wing
+	_birds.instance_count = total
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = _birds
+	add_child(mmi)
+
+
+func _process(delta: float) -> void:
+	if _birds == null:
+		return
+	_bird_t += delta
+	var idx := 0
+	for f: Array in _flocks:
+		var c: Vector3 = f[0]
+		var r: float = f[1]
+		var sp: float = f[2]
+		for k in int(f[4]):
+			var a: float = float(f[3]) + _bird_t * sp - k * 0.09 * signf(sp)
+			var rr := r + (k % 3) * 0.6
+			var p := c + Vector3(cos(a) * rr, sin(_bird_t * 0.7 + k) * 0.3, sin(a) * rr)
+			var tangent := Vector3(-sin(a), 0, cos(a)) * signf(sp)
+			var flap := 0.35 + 0.65 * absf(sin(_bird_t * 9.0 + k * 1.3))
+			var b := Basis.looking_at(-tangent, Vector3.UP) * Basis.from_scale(Vector3(0.5 + 0.8 * flap, 1.0 + flap, 1.3))
+			_birds.set_instance_transform(idx, Transform3D(b, p))
+			idx += 1
 
 
 ## Hides the tree on a tile once it has been cut down.
@@ -33,11 +89,15 @@ func _build_ground(seed_value: int) -> void:
 	var detail := FastNoiseLite.new()
 	detail.seed = seed_value + 1
 	detail.frequency = 0.18
-	var grass_a := Color("8cbf5b")
-	var grass_b := Color("b4cf6e")
-	var forest_floor := Color("5d8a45")
-	var rock_floor := Color("a09a88")
-	var dirt := Color("c9b27a")
+	var pal := palette(map.biome)
+	var grass_a: Color = pal["grass_a"]
+	var grass_b: Color = pal["grass_b"]
+	var forest_floor: Color = pal["forest"]
+	var rock_floor: Color = pal["rock"]
+	var dirt: Color = pal["dirt"]
+	var sand: Color = pal["sand"]
+	var lakebed: Color = pal["lakebed"]
+	var roads := _road_tiles()
 
 	var w := map.width
 	var h := map.height
@@ -57,9 +117,15 @@ func _build_ground(seed_value: int) -> void:
 					c = rock_floor
 				SimMap.T_BUILDING:
 					c = dirt
+				SimMap.T_WATER:
+					c = lakebed
 				_:
 					c = grass_a.lerp(grass_b, n)
 					c = c.lerp(c.darkened(0.08), detail.get_noise_2d(x, y) * 0.5 + 0.5)
+					if _near_water(x, y):
+						c = c.lerp(sand, 0.75)
+					elif roads.has(y * w + x):
+						c = c.lerp(dirt.darkened(0.05), 0.55)
 			tile_col[y * w + x] = c
 
 	var st := SurfaceTool.new()
@@ -76,6 +142,12 @@ func _build_ground(seed_value: int) -> void:
 						acc += tile_col[ty * w + tx]
 						cnt += 1
 			acc /= float(cnt)
+			# Lake basins: vertices sink with the share of water tiles around them.
+			var wet := 0
+			for oy in [-1, 0]:
+				for ox in [-1, 0]:
+					if map.get_tile(clampi(vx + ox, 0, w - 1), clampi(vy + oy, 0, h - 1)) == SimMap.T_WATER:
+						wet += 1
 			# Town Hall plazas get a dirt apron.
 			for sp in map.starts:
 				var d := Vector2(vx - sp.x, vy - sp.y).length()
@@ -83,7 +155,7 @@ func _build_ground(seed_value: int) -> void:
 					acc = acc.lerp(dirt, clampf((5.0 - d) / 2.0, 0.0, 0.8))
 			st.set_color(acc.srgb_to_linear())
 			st.set_normal(Vector3.UP)
-			st.add_vertex(Vector3(vx, 0, vy))
+			st.add_vertex(Vector3(vx, -0.5 * wet / 4.0, vy))
 	var row := w + 1
 	for y in h:
 		for x in w:
@@ -103,6 +175,91 @@ func _build_ground(seed_value: int) -> void:
 	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+	_build_water()
+
+
+## Ground colors per biome.
+static func palette(biome: int) -> Dictionary:
+	match biome:
+		SimMap.BIOME_PRAIRIE:
+			return {"grass_a": Color("b8bf62"), "grass_b": Color("d6cc7c"), "forest": Color("7d8a45"),
+				"rock": Color("a89c86"), "dirt": Color("c9a874"), "sand": Color("dccb92"), "lakebed": Color("6f8a6a"),
+				"sky": Color("b8d4e0")}
+		SimMap.BIOME_FROST:
+			return {"grass_a": Color("e4ecf0"), "grass_b": Color("f4f8fa"), "forest": Color("c3d1d6"),
+				"rock": Color("9aa3ad"), "dirt": Color("b9b1a2"), "sand": Color("d8dde0"), "lakebed": Color("7d9bb0"),
+				"sky": Color("c9d8e4")}
+	return {"grass_a": Color("8cbf5b"), "grass_b": Color("b4cf6e"), "forest": Color("5d8a45"),
+		"rock": Color("a09a88"), "dirt": Color("c9b27a"), "sand": Color("d9c98f"), "lakebed": Color("5e8a7a"),
+		"sky": Color("9fc6d9")}
+
+
+func _near_water(x: int, y: int) -> bool:
+	for oy in [-1, 0, 1]:
+		for ox in [-1, 0, 1]:
+			var tx: int = x + ox
+			var ty: int = y + oy
+			if map.in_bounds(tx, ty) and map.get_tile(tx, ty) == SimMap.T_WATER:
+				return true
+	return false
+
+
+## Worn dirt tracks from each Town Hall toward the middle of the map.
+func _road_tiles() -> Dictionary:
+	var out := {}
+	var center := Vector2(map.width * 0.5, map.height * 0.5)
+	for sp in map.starts:
+		var a := Vector2(sp.x, sp.y)
+		var steps := int(a.distance_to(center))
+		for k in steps:
+			var t := float(k) / maxf(steps, 1)
+			var p := a.lerp(center, t) + Vector2(0, sin(t * 7.0 + sp.x) * 3.0)
+			for oy in [0, 1]:
+				var tx := int(p.x)
+				var ty: int = int(p.y) + oy
+				if map.in_bounds(tx, ty) and map.get_tile(tx, ty) == SimMap.T_GRASS:
+					out[ty * map.width + tx] = true
+	return out
+
+
+## One water surface over every lake tile and its shore ring.
+func _build_water() -> void:
+	var w := map.width
+	var h := map.height
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var any := false
+	for y in h:
+		for x in w:
+			if not _near_water(x, y):
+				continue
+			any = true
+			var corners := [Vector2i(x, y), Vector2i(x + 1, y), Vector2i(x + 1, y + 1), Vector2i(x, y + 1)]
+			var depth: Array[float] = []
+			for c: Vector2i in corners:
+				var wet := 0
+				for oy in [-1, 0]:
+					for ox in [-1, 0]:
+						if map.get_tile(clampi(c.x + ox, 0, w - 1), clampi(c.y + oy, 0, h - 1)) == SimMap.T_WATER:
+							wet += 1
+				depth.append(wet / 4.0)
+			for k in [0, 1, 2, 0, 2, 3]:
+				var c: Vector2i = corners[k]
+				st.set_color(Color(depth[k], 0, 0))
+				st.set_normal(Vector3.UP)
+				st.add_vertex(Vector3(c.x, -0.13, c.y))
+	if not any:
+		return
+	var mesh := st.commit()
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://view/water.gdshader")
+	if map.biome == SimMap.BIOME_FROST:
+		mat.set_shader_parameter("ice", 1.0)
+	mesh.surface_set_material(0, mat)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
 
 
 static var _world_mat: ShaderMaterial = null
@@ -116,8 +273,16 @@ static func world_material() -> ShaderMaterial:
 	return _world_mat
 
 
+var _sway_mat: ShaderMaterial = null
+
+
+## Scenery shares the world shader but sways gently in the wind.
 func _scenery_material() -> ShaderMaterial:
-	return world_material()
+	if _sway_mat == null:
+		_sway_mat = ShaderMaterial.new()
+		_sway_mat.shader = world_material().shader
+		_sway_mat.set_shader_parameter("sway", 0.035)
+	return _sway_mat
 
 
 func _build_scenery(seed_value: int) -> void:
@@ -140,8 +305,13 @@ func _build_scenery(seed_value: int) -> void:
 				var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s))
 				rock_xf.append(Transform3D(b, Vector3(x + 0.5, 0, y + 0.5)))
 	var mat := _scenery_material()
+	var variants := [0, 1]
+	if map.biome == SimMap.BIOME_FROST:
+		variants = [2, 2]
+	elif map.biome == SimMap.BIOME_PRAIRIE:
+		variants = [3, 0]
 	for v in 2:
-		var mesh := MeshKit.tree(v)
+		var mesh := MeshKit.tree(variants[v])
 		mesh.surface_set_material(0, mat)
 		_tree_mm.append(_add_multimesh(mesh, tree_xf[v]))
 	var rmesh := MeshKit.rock()
@@ -152,10 +322,15 @@ func _build_scenery(seed_value: int) -> void:
 
 ## Grass tufts, wildflowers and pebbles scattered over open ground.
 func _build_decor(rng: RandomNumberGenerator, mat: Material) -> void:
+	var tc := [Color("6f9e45"), Color("82b352"), Color("5e8c3c")]
+	if map.biome == SimMap.BIOME_PRAIRIE:
+		tc = [Color("a6a24e"), Color("c2b660"), Color("8f8c42")]
+	elif map.biome == SimMap.BIOME_FROST:
+		tc = [Color("9aaa98"), Color("b4c0b0"), Color("8a9a8a")]
 	var tuft := MeshKit.combine([
-		[MeshKit.cyl(0.0, 0.05, 0.28, 3), MeshKit.at(Vector3(0, 0.12, 0), Vector3(0, 0, 12)), Color("6f9e45")],
-		[MeshKit.cyl(0.0, 0.05, 0.22, 3), MeshKit.at(Vector3(0.06, 0.1, 0.04), Vector3(10, 0, -18)), Color("82b352")],
-		[MeshKit.cyl(0.0, 0.04, 0.2, 3), MeshKit.at(Vector3(-0.05, 0.09, -0.03), Vector3(-12, 0, 8)), Color("5e8c3c")],
+		[MeshKit.cyl(0.0, 0.05, 0.28, 3), MeshKit.at(Vector3(0, 0.12, 0), Vector3(0, 0, 12)), tc[0]],
+		[MeshKit.cyl(0.0, 0.05, 0.22, 3), MeshKit.at(Vector3(0.06, 0.1, 0.04), Vector3(10, 0, -18)), tc[1]],
+		[MeshKit.cyl(0.0, 0.04, 0.2, 3), MeshKit.at(Vector3(-0.05, 0.09, -0.03), Vector3(-12, 0, 8)), tc[2]],
 	])
 	var flowers: Array[ArrayMesh] = []
 	for c in [Color("f2e46a"), Color("f0f0ea"), Color("d86ab8"), Color("e8873a")]:
@@ -181,7 +356,7 @@ func _build_decor(rng: RandomNumberGenerator, mat: Material) -> void:
 			var kind := -1
 			if r < (0.35 if near_forest else 0.12):
 				kind = 0
-			elif r < 0.16:
+			elif r < 0.16 and map.biome != SimMap.BIOME_FROST:
 				kind = 2 + rng.randi() % 4
 			elif r < 0.17:
 				kind = 1

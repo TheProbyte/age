@@ -271,7 +271,7 @@ func _restart() -> void:
 func _build_environment() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("9fc6d9")
+	env.background_color = MapView.palette(world.map.biome)["sky"]
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("c9d6e8")
 	env.ambient_light_energy = 0.55
@@ -382,6 +382,12 @@ func _ambient_fx(delta: float) -> void:
 			elif world._gather_src(pick) == Defs.SRC_TREE:
 				AudioManager.play("chop", wp, -12.0, 0)
 	for b in world.building_ids:
+		if world.e_alive[b] == 1 and world.e_state[b] == SimWorld.BS_FOUNDATION and (b + _frame) % 20 == 0 \
+				and world.e_prog[b] > 0 and fog.is_visible(world.e_x[b], world.e_y[b]):
+			# Building sites kick up a little dust while work goes on.
+			var fs: float = Defs.BUILDINGS[world.e_type[b]]["size"]
+			var off := Vector3(randf_range(-0.4, 0.4), 0, randf_range(-0.4, 0.4)) * fs
+			effects.dust(Vector3(world.e_x[b] / 1000.0, 0.05, world.e_y[b] / 1000.0) + off, 2, 0.6)
 		if world.e_alive[b] == 0 or world.e_state[b] != SimWorld.BS_ACTIVE or world.e_owner[b] == Defs.GAIA:
 			continue
 		if world.e_hp[b] * 2 < world.e_maxhp[b] and (b + _frame) % 6 == 0 and fog.is_visible(world.e_x[b], world.e_y[b]):
@@ -1568,6 +1574,21 @@ func _apply_scripted_args() -> void:
 			world.queue_command({"t": "move", "p": p, "u": ids, "x": (mx + (6 if p == 0 else -6)) * 1000, "y": my * 1000, "am": 1}, world.tick)
 		unit_view.snapshot()
 		rig.focus_on(Vector3(mx, 0, my))
+	if _args.has("showcase"):
+		var hall := world._first_hall(LOCAL)
+		var hx := world.e_tx[hall]
+		var hy := world.e_ty[hall]
+		world.add_building(LOCAL, Defs.B_ARSENAL, hx + 6, hy - 1, true)
+		world.add_building(LOCAL, Defs.B_MARKET, hx + 6, hy + 4, true)
+		world.add_building(LOCAL, Defs.B_WELL_TOWER, hx + 1, hy + 6, true)
+		var k := 0
+		for ut in [Defs.U_AETHER_BATTERY, Defs.U_THUNDER_WAGON, Defs.U_IRON_LEGION, Defs.U_STORM_RIDER]:
+			world.queue_command({"t": "spawn", "p": LOCAL, "n": 2, "x": hx + 4 + k * 2, "y": hy + 9, "ut": ut}, world.tick)
+			k += 1
+		world.step()
+		unit_view.snapshot()
+		unit_view.snapshot()
+		rig.focus_on(Vector3(hx + 6, 0, hy + 5))
 	if _args.has("zoom"):
 		rig.set_zoom(float(_args["zoom"]))
 	if _args.has("focus"):

@@ -171,7 +171,7 @@ func _apply_layout() -> void:
 	else:
 		_sel_panel.size = _sel_panel.get_combined_minimum_size()
 		_br_box.size = _br_box.get_combined_minimum_size()
-		_banner_box.position = Vector2((S.x - _banner_box.size.x) * 0.5, 0)
+		_banner_box.position = Vector2(maxf((S.x - _banner_box.size.x) * 0.5, _res_bar.size.x + 12), 0)
 		if left_handed:
 			# Commands under the left thumb, minimap and selection on the right.
 			_br_box.position = Vector2(0, S.y - _br_box.size.y)

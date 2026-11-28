@@ -24,6 +24,7 @@ const C_GRASS := Color("8cb85a")
 const C_FOREST := Color("3f6e32")
 const C_ROCK := Color("9a9486")
 const C_BUILD := Color("c9b27a")
+const C_WATER := Color("4f8fb4")
 
 
 func setup(p_world: SimWorld, p_fog: FogOfWar, p_rig: CameraRig) -> void:
@@ -55,6 +56,10 @@ func _tile_color(t: int) -> Color:
 			return C_ROCK
 		SimMap.T_BUILDING:
 			return C_BUILD
+		SimMap.T_WATER:
+			return C_WATER
+	if world != null and world.map.biome != SimMap.BIOME_VERDANT:
+		return MapView.palette(world.map.biome)["grass_a"]
 	return C_GRASS
 
 
@@ -62,7 +67,7 @@ var _redraw_t := 0.0
 
 
 func tree_cut(x: int, y: int) -> void:
-	_terrain_img.set_pixel(x, y, C_GRASS)
+	_terrain_img.set_pixel(x, y, _tile_color(SimMap.T_GRASS))
 	_dirty = true
 
 

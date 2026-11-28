@@ -61,7 +61,7 @@ func _mesh(kind: int, type: int, owner: int, variant: int = 0) -> ArrayMesh:
 	elif kind == Defs.K_TREASURE:
 		m = MeshKit.treasure(type)
 	elif kind == Defs.K_SOCKET:
-		m = MeshKit.socket_marker(type == Defs.SOCKET_RAIL)
+		m = MeshKit.socket_marker(type == Defs.SOCKET_RAIL, type == Defs.SOCKET_WELL)
 	else:
 		m = MeshKit.foundation(type)
 	m.surface_set_material(0, _mat)

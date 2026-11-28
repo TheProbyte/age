@@ -106,6 +106,7 @@ const STEEL := Color("a9b2bc")
 const BRASS := Color("c9973f")
 const HORSE := Color("8a5a3b")
 const HORSE_DARK := Color("4a3328")
+const AETHER := Color(0.25, 0.95, 0.88, 0.5) ## alpha 0.5 = glows in the shaders
 
 
 static func _legs(trousers: Color) -> Array:
@@ -447,8 +448,95 @@ static func ox_gun() -> ArrayMesh:
 	return combine(parts)
 
 
+# --- Aether-age units -----------------------------------------------------------
+
+static func _aether_pack(y: float = 0.0) -> Array:
+	return [
+		[box(Vector3(0.26, 0.3, 0.12)), at(Vector3(0, 0.5 + y, -0.2)), Color("5a5f68")],
+		[cyl(0.05, 0.05, 0.26, 6), at(Vector3(-0.07, 0.52 + y, -0.27)), AETHER],
+		[cyl(0.05, 0.05, 0.26, 6), at(Vector3(0.07, 0.52 + y, -0.27)), AETHER],
+	]
+
+
+static func aether_battery() -> ArrayMesh:
+	var wheel := 0.27
+	var parts: Array = [
+		[box(Vector3(0.4, 0.14, 0.8)), at(Vector3(0, wheel, -0.1)), Color("4a4f57")],
+		[box(Vector3(0.42, 0.06, 0.46)), at(Vector3(0, wheel + 0.09, 0.0)), TEAM],
+		[cyl(wheel, wheel, 0.06, 10), at(Vector3(-0.27, wheel, 0.0), Vector3(0, 0, 90)), Color("3a3f47"), P_WHEEL, Vector3(0, wheel, 0.0)],
+		[cyl(wheel, wheel, 0.06, 10), at(Vector3(0.27, wheel, 0.0), Vector3(0, 0, 90)), Color("3a3f47"), P_WHEEL, Vector3(0, wheel, 0.0)],
+		[box(Vector3(0.02, wheel * 1.8, 0.03)), at(Vector3(-0.31, wheel, 0.0)), BRASS, P_WHEEL, Vector3(0, wheel, 0.0)],
+		[box(Vector3(0.02, wheel * 1.8, 0.03)), at(Vector3(0.31, wheel, 0.0)), BRASS, P_WHEEL, Vector3(0, wheel, 0.0)],
+		# Coil-wrapped barrel ending in a crystal emitter.
+		[cyl(0.08, 0.11, 0.9, 8), at(Vector3(0, wheel + 0.22, 0.35), Vector3(82, 0, 0)), Color("6a7078"), P_BARREL, Vector3.ZERO],
+		[ball(0.13, 7, 4), at(Vector3(0, wheel + 0.18, -0.05)), AETHER],
+		[ball(0.08, 6, 3), at(Vector3(0, wheel + 0.28, 0.82)), AETHER, P_BARREL, Vector3.ZERO],
+	]
+	for k in 3:
+		parts.append([cyl(0.12, 0.12, 0.05, 8), at(Vector3(0, wheel + 0.21, 0.15 + k * 0.2), Vector3(82, 0, 0)), BRASS, P_BARREL, Vector3.ZERO])
+	return combine(parts)
+
+
+static func thunder_wagon() -> ArrayMesh:
+	var parts: Array = []
+	var ox := Color("6b4a32")
+	for lx in [-0.16, 0.16]:
+		for lz in [0.65, 1.2]:
+			var grp := P_HOOF_A if (lx < 0.0) == (lz > 0.9) else P_HOOF_B
+			parts.append([box(Vector3(0.1, 0.36, 0.1)), at(Vector3(lx, 0.18, lz)), ox.darkened(0.2), grp, Vector3(0, 0.36, lz)])
+	parts += [
+		[box(Vector3(0.44, 0.38, 0.75)), at(Vector3(0, 0.52, 0.92)), ox],
+		[box(Vector3(0.24, 0.24, 0.26)), at(Vector3(0, 0.6, 1.4)), ox],
+		[box(Vector3(0.05, 0.05, 0.7)), at(Vector3(0, 0.38, 0.35)), WOOD],
+		# Wagon bed with a lightning mast.
+		[box(Vector3(0.6, 0.3, 0.9)), at(Vector3(0, 0.42, -0.35)), WOOD],
+		[box(Vector3(0.62, 0.06, 0.92)), at(Vector3(0, 0.58, -0.35)), TEAM],
+		[cyl(0.05, 0.07, 0.8, 6), at(Vector3(0, 1.0, -0.4)), BRASS],
+		[ball(0.16, 8, 4), at(Vector3(0, 1.45, -0.4)), AETHER],
+		[cyl(0.2, 0.2, 0.04, 10), at(Vector3(0, 1.15, -0.4)), BRASS],
+		[cyl(0.14, 0.14, 0.04, 10), at(Vector3(0, 1.28, -0.4)), BRASS],
+		[box(Vector3(0.18, 0.16, 0.18)), at(Vector3(-0.15, 0.66, -0.6)), AETHER],
+	]
+	for wz in [-0.05, -0.65]:
+		for wx in [-0.33, 0.33]:
+			parts.append([cyl(0.2, 0.2, 0.05, 10), at(Vector3(wx, 0.2, wz), Vector3(0, 0, 90)), Color("5a3a22"), P_WHEEL, Vector3(0, 0.2, wz)])
+	return combine(parts)
+
+
+static func iron_legion() -> ArrayMesh:
+	var plate := Color("8a929c")
+	return combine(_legs(Color("4a4f57")) + _torso(TEAM) + _aether_pack() + [
+		[cyl(0.17, 0.21, 0.26), at(Vector3(0, 0.44, 0.01)), plate],
+		[box(Vector3(0.14, 0.08, 0.14)), at(Vector3(-0.2, 0.6, 0.0)), plate],
+		[box(Vector3(0.14, 0.08, 0.14)), at(Vector3(0.2, 0.6, 0.0)), plate],
+		[ball(0.19, 7, 3), at(Vector3(0, 0.82, 0), Vector3.ZERO, Vector3(1, 0.85, 1)), plate],
+		[box(Vector3(0.26, 0.04, 0.04)), at(Vector3(0, 0.77, 0.17)), AETHER],
+		[box(Vector3(0.06, 0.06, 0.7)), at(Vector3(0.21, 0.55, 0.05), Vector3(-62, 0, 0)), Color("4a4f57"), P_ARM_R, Vector3(0, 0.57, 0.02)],
+		[cyl(0.04, 0.04, 0.12, 6), at(Vector3(0.21, 0.88, -0.12), Vector3(-62, 0, 0)), AETHER, P_ARM_R, Vector3(0, 0.57, 0.02)],
+	])
+
+
+static func storm_rider() -> ArrayMesh:
+	var y := 0.78
+	return combine(_horse(Color("3d3a40")) + _rider(y) + _aether_pack(y - 0.15) + [
+		[box(Vector3(0.38, 0.08, 0.5)), at(Vector3(0, 0.95, 0.1)), STEEL],
+		[ball(0.19, 7, 3), at(Vector3(0, y + 0.73, 0), Vector3.ZERO, Vector3(1, 0.8, 1)), STEEL],
+		[box(Vector3(0.05, 0.12, 0.34)), at(Vector3(0, y + 0.86, -0.04)), AETHER],
+		[box(Vector3(0.04, 0.04, 1.0)), at(Vector3(0.26, y + 0.38, 0.32), Vector3(-15, 0, 0)), Color("4a4f57"), P_ARM_R, Vector3(0, y + 0.42, 0.02)],
+		[ball(0.07, 6, 3), at(Vector3(0.26, y + 0.5, 0.8)), AETHER, P_ARM_R, Vector3(0, y + 0.42, 0.02)],
+	])
+
+
 static func unit_mesh(type: int) -> ArrayMesh:
 	match type:
+		Defs.U_AETHER_BATTERY:
+			return aether_battery()
+		Defs.U_THUNDER_WAGON:
+			return thunder_wagon()
+		Defs.U_IRON_LEGION:
+			return iron_legion()
+		Defs.U_STORM_RIDER:
+			return storm_rider()
 		Defs.U_K_HERDER:
 			return herder()
 		Defs.U_K_MUSKET:
@@ -498,6 +586,21 @@ static func unit_mesh(type: int) -> ArrayMesh:
 
 static func tree(variant: int) -> ArrayMesh:
 	var trunk := Color("6b4a2f")
+	if variant == 2:
+		return combine([
+			[cyl(0.07, 0.1, 0.4, 5), at(Vector3(0, 0.2, 0)), trunk],
+			[cyl(0.0, 0.55, 0.7, 6), at(Vector3(0, 0.7, 0)), Color("2f5f45")],
+			[cyl(0.0, 0.5, 0.18, 6), at(Vector3(0, 0.82, 0)), Color("eef4f7")],
+			[cyl(0.0, 0.42, 0.6, 6), at(Vector3(0, 1.05, 0), Vector3(0, 30, 0)), Color("3a6e50")],
+			[cyl(0.0, 0.36, 0.16, 6), at(Vector3(0, 1.16, 0), Vector3(0, 30, 0)), Color("eef4f7")],
+			[cyl(0.0, 0.28, 0.45, 6), at(Vector3(0, 1.35, 0)), Color("f4f8fa")],
+		])
+	if variant == 3:
+		return combine([
+			[cyl(0.07, 0.1, 0.5, 5), at(Vector3(0, 0.25, 0)), trunk],
+			[ball(0.5, 7, 4), at(Vector3(0, 0.85, 0), Vector3.ZERO, Vector3(1.15, 0.7, 1.15)), Color("8a9a48")],
+			[ball(0.3, 6, 3), at(Vector3(0.22, 1.08, 0.1)), Color("a6b058")],
+		])
 	if variant == 0:
 		return combine([
 			[cyl(0.07, 0.1, 0.4, 5), at(Vector3(0, 0.2, 0)), trunk],
@@ -835,9 +938,16 @@ static func rail_cart(level: int) -> ArrayMesh:
 	return combine(parts)
 
 
-static func socket_marker(rail: bool) -> ArrayMesh:
-	var c := Color("f2c14e") if rail else Color("e8dcc2")
+static func socket_marker(rail: bool, well: bool = false) -> ArrayMesh:
+	var c := Color("f2c14e") if rail else (Color("6fe8dc") if well else Color("e8dcc2"))
 	var parts: Array = []
+	if well:
+		# A crystal-rimmed spring bubbling up out of the ground.
+		parts.append([cyl(0.55, 0.6, 0.12, 8), at(Vector3(0, 0.06, 0)), STONE])
+		parts.append([cyl(0.42, 0.42, 0.04, 8), at(Vector3(0, 0.13, 0)), AETHER])
+		for k in 5:
+			var a := TAU * k / 5.0
+			parts.append([cyl(0.0, 0.1, 0.35 + (k % 2) * 0.15, 5), at(Vector3(cos(a) * 0.6, 0.18, sin(a) * 0.6), Vector3(cos(a) * 15, 0, -sin(a) * 15)), AETHER])
 	for k in 4:
 		var a := k * 90.0
 		var d := Vector3(sin(deg_to_rad(a)), 0, cos(deg_to_rad(a)))
@@ -910,8 +1020,90 @@ static func building_mesh_for(type: int, team: Color, faction: int) -> ArrayMesh
 	return building_mesh(type, team)
 
 
+static func arsenal(team: Color) -> ArrayMesh:
+	var parts: Array = [
+		[box(Vector3(2.8, 0.15, 2.8)), at(Vector3(0, 0.07, 0)), STONE],
+		[box(Vector3(2.4, 1.3, 1.7)), at(Vector3(0, 0.8, -0.3)), Color("c9bfa8")],
+		[box(Vector3(2.5, 0.16, 1.8)), at(Vector3(0, 1.5, -0.3)), TIMBER],
+		[box(Vector3(0.8, 0.8, 0.06)), at(Vector3(0, 0.55, 0.56)), TIMBER],
+		[box(Vector3(0.84, 0.08, 0.08)), at(Vector3(0, 0.98, 0.58)), STONE],
+		# Crenellated roof line.
+		[box(Vector3(2.4, 0.1, 1.7)), at(Vector3(0, 1.63, -0.3)), team],
+	]
+	for k in 5:
+		parts.append([box(Vector3(0.22, 0.22, 0.22)), at(Vector3(-1.0 + k * 0.5, 1.8, 0.45)), STONE])
+	# Musket racks and a cannonball pyramid by the door.
+	for k in 4:
+		parts.append([box(Vector3(0.04, 0.7, 0.04)), at(Vector3(0.65 + k * 0.14, 0.45, 0.75), Vector3(-12, 0, 0)), WOOD])
+	parts.append([box(Vector3(0.7, 0.06, 0.08)), at(Vector3(0.86, 0.6, 0.8)), TIMBER])
+	for p in [Vector3(-0.9, 0.1, 0.9), Vector3(-0.7, 0.1, 0.9), Vector3(-0.8, 0.1, 1.07), Vector3(-0.8, 0.26, 0.95)]:
+		parts.append([ball(0.1, 6, 3), at(p), DARK])
+	parts.append([box(Vector3(0.06, 1.7, 0.06)), at(Vector3(1.2, 0.85, 1.1)), TIMBER])
+	parts.append([box(Vector3(0.5, 0.32, 0.03)), at(Vector3(0.93, 1.5, 1.1)), team])
+	return combine(parts)
+
+
+static func market(team: Color) -> ArrayMesh:
+	var parts: Array = [[box(Vector3(2.8, 0.08, 2.8)), at(Vector3(0, 0.04, 0)), Color("c9b27a")]]
+	# Three stalls with striped awnings around a little square.
+	var stalls := [[Vector3(-0.8, 0, -0.75), 0.0], [Vector3(0.8, 0, -0.75), 0.0], [Vector3(0.85, 0, 0.6), -90.0]]
+	for st in stalls:
+		var p: Vector3 = st[0]
+		var r: float = st[1]
+		var b := Basis(Vector3.UP, deg_to_rad(r))
+		var put := func(mesh: PrimitiveMesh, off: Vector3, col: Color, rot: Vector3 = Vector3.ZERO) -> void:
+			parts.append([mesh, Transform3D(b * Basis.from_euler(rot * PI / 180.0), p + b * off), col])
+		put.call(box(Vector3(1.0, 0.45, 0.55)), Vector3(0, 0.25, 0), WOOD)
+		for lx in [-0.45, 0.45]:
+			put.call(box(Vector3(0.05, 1.0, 0.05)), Vector3(lx, 0.5, 0.3), TIMBER)
+			put.call(box(Vector3(0.05, 1.2, 0.05)), Vector3(lx, 0.6, -0.25), TIMBER)
+		for k in 4:
+			put.call(box(Vector3(0.27, 0.05, 0.75)), Vector3(-0.38 + k * 0.255, 1.12, 0.02), team if k % 2 == 0 else LINEN, Vector3(-14, 0, 0))
+		put.call(ball(0.09, 5, 2), Vector3(-0.25, 0.52, 0.1), Color("d8433a"))
+		put.call(ball(0.09, 5, 2), Vector3(-0.08, 0.52, 0.12), Color("f2c14e"))
+		put.call(box(Vector3(0.2, 0.12, 0.2)), Vector3(0.25, 0.53, 0.05), Color("8a5a2b"))
+	parts += [
+		[cyl(0.2, 0.22, 0.4, 8), at(Vector3(-0.9, 0.2, 0.6)), WOOD],
+		[cyl(0.2, 0.22, 0.4, 8), at(Vector3(-0.5, 0.2, 0.95)), WOOD],
+		[box(Vector3(0.35, 0.3, 0.35)), at(Vector3(-0.1, 0.15, 1.0)), Color("a8743e")],
+		[cyl(0.24, 0.24, 0.06, 8), at(Vector3(0, 0.07, 0.0)), Color("f2c14e")],
+	]
+	return combine(parts)
+
+
+static func well_tower(team: Color) -> ArrayMesh:
+	var parts: Array = [
+		[cyl(0.95, 1.0, 0.25, 8), at(Vector3(0, 0.12, 0)), STONE],
+		[cyl(0.45, 0.5, 0.4, 8), at(Vector3(0, 0.45, 0)), Color("7a6f66")],
+		[cyl(0.38, 0.38, 0.06, 8), at(Vector3(0, 0.66, 0)), AETHER],
+	]
+	# A brass derrick over the well, crowned by a glowing crystal.
+	for k in 4:
+		var a := deg_to_rad(45.0 + k * 90.0)
+		var foot := Vector3(cos(a), 0, sin(a)) * 0.75
+		var mid := foot * 0.5 + Vector3(0, 1.1, 0)
+		var dir := (Vector3(0, 2.2, 0) - foot).normalized()
+		var bb := Basis.looking_at(dir, Vector3.FORWARD)
+		parts.append([box(Vector3(0.08, 0.08, 2.4)), Transform3D(bb, mid + Vector3(0, 0.1, 0)), BRASS])
+	parts += [
+		[cyl(0.5, 0.5, 0.08, 8), at(Vector3(0, 1.0, 0)), TIMBER],
+		[cyl(0.32, 0.32, 0.08, 8), at(Vector3(0, 1.7, 0)), TIMBER],
+		[cyl(0.0, 0.2, 0.35, 6), at(Vector3(0, 2.6, 0), Vector3(180, 0, 0)), AETHER],
+		[cyl(0.0, 0.2, 0.45, 6), at(Vector3(0, 3.0, 0)), AETHER],
+		[box(Vector3(0.55, 0.3, 0.03)), at(Vector3(0.45, 1.45, 0.45), Vector3(0, 45, 0)), team],
+		[box(Vector3(0.18, 0.18, 0.18)), at(Vector3(-0.7, 0.35, 0.5), Vector3(0, 20, 0)), AETHER],
+	]
+	return combine(parts)
+
+
 static func building_mesh(type: int, team: Color) -> ArrayMesh:
 	match type:
+		Defs.B_ARSENAL:
+			return arsenal(team)
+		Defs.B_MARKET:
+			return market(team)
+		Defs.B_WELL_TOWER:
+			return well_tower(team)
 		Defs.B_STATION:
 			return station(team)
 		Defs.B_TOWN_HALL:
@@ -938,9 +1130,23 @@ static func foundation(size: int) -> ArrayMesh:
 	for lx in [-h, h]:
 		for lz in [-h, h]:
 			parts.append([box(Vector3(0.1, 0.6, 0.1)), at(Vector3(lx, 0.3, lz)), TIMBER])
-	parts.append([box(Vector3(size - 0.3, 0.06, 0.06)), at(Vector3(0, 0.55, h)), TIMBER])
-	parts.append([box(Vector3(size - 0.3, 0.06, 0.06)), at(Vector3(0, 0.55, -h)), TIMBER])
+	# Scaffolding: tall poles with two levels of planks and a cross brace.
+	var sh := 0.9 + size * 0.25
+	for lx in [-h, h]:
+		for lz in [-h, h]:
+			parts.append([box(Vector3(0.07, sh, 0.07)), at(Vector3(lx * 1.04, sh * 0.5, lz * 1.04)), Color("8a6a44")])
+	for lvl in [0.55, sh - 0.1]:
+		parts.append([box(Vector3(size - 0.3, 0.06, 0.06)), at(Vector3(0, lvl, h * 1.04)), TIMBER])
+		parts.append([box(Vector3(size - 0.3, 0.06, 0.06)), at(Vector3(0, lvl, -h * 1.04)), TIMBER])
+		parts.append([box(Vector3(0.06, 0.06, size - 0.3)), at(Vector3(h * 1.04, lvl, 0)), TIMBER])
+		parts.append([box(Vector3(0.06, 0.06, size - 0.3)), at(Vector3(-h * 1.04, lvl, 0)), TIMBER])
+	parts.append([box(Vector3(size * 0.6, 0.12, 0.3)), at(Vector3(0, sh - 0.02, h * 1.04 + 0.1)), Color("c9a46a")])
+	parts.append([box(Vector3(0.05, sh * 1.1, 0.05)), at(Vector3(h * 1.04, sh * 0.5, 0), Vector3(35, 0, 0)), Color("8a6a44")])
+	# A stack of lumber at one corner.
+	for k in 3:
+		parts.append([box(Vector3(0.7, 0.08, 0.12)), at(Vector3(h - 0.3, 0.06 + k * 0.08, h + 0.35), Vector3(0, 0, 0)), Color("b88a52")])
 	return combine(parts)
+
 
 
 ## Flat ring for selection and move markers.

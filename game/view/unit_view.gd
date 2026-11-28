@@ -159,7 +159,7 @@ func yaw_of(i: int) -> float:
 func add_corpse(i: int) -> void:
 	if i >= _known:
 		return
-	_corpses.append([world.e_type[i], world.e_owner[i], _cur_x[i] / 1000.0, _cur_y[i] / 1000.0, _yaw[i], 0.0])
+	_corpses.append([world.e_type[i], world.e_owner[i], _cur_x[i] / 1000.0, _cur_y[i] / 1000.0, _yaw[i], 0.0, i % 4])
 
 
 func _ensure_cap(t: int, n: int) -> void:
@@ -248,7 +248,9 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 				bob = absf(sin(_time * 11.0 + i * 0.7)) * 0.06
 			elif w.e_task[i] == SimWorld.TK_GATHER or w.e_task[i] == SimWorld.TK_BUILD:
 				bob = absf(sin(_time * 7.0 + i)) * 0.04
-			var b := Basis(Vector3.UP, _yaw[i]).scaled(Vector3.ONE * 1.15)
+			# Slight size variety so crowds don't look cloned.
+			var sv := 1.15 * (0.95 + fmod(i * 0.381966, 1.0) * 0.1)
+			var b := Basis(Vector3.UP, _yaw[i]).scaled(Vector3.ONE * sv)
 			if w.e_hp[i] <= 0:
 				# Knocked-out hero lies on the ground.
 				b = Basis(Vector3.UP, _yaw[i]) * Basis(Vector3.RIGHT, -PI * 0.5)
@@ -313,7 +315,11 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 		var t: int = c[0]
 		var tip := minf(age * 4.0, 1.0)
 		var sink := maxf(age - CORPSE_TIME + 2.0, 0.0) * 0.25
-		var b := Basis(Vector3.UP, float(c[4])) * Basis(Vector3.RIGHT, -tip * PI * 0.5)
+		# Varied death poses: fall back, forward, or to either side.
+		var pose: int = c[6]
+		var axis := Vector3.RIGHT if pose < 2 else Vector3.BACK
+		var sgn := -1.0 if pose % 2 == 0 else 1.0
+		var b := Basis(Vector3.UP, float(c[4])) * Basis(axis, sgn * tip * PI * 0.5)
 		b = b.scaled(Vector3.ONE * 1.15)
 		var buf := _bufs[t]
 		var o := _counts[t] * STRIDE

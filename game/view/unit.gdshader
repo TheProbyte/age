@@ -72,11 +72,14 @@ void vertex() {
 
 void fragment() {
 	// Vertex alpha 0 marks team-colored regions of the mesh.
-	vec3 base = mix(v_team, COLOR.rgb, COLOR.a);
+	// Vertex alpha 0.5 marks glowing Aether parts (not team-colored).
+	float glow_part = step(abs(COLOR.a - 0.5), 0.05);
+	vec3 base = mix(v_team, COLOR.rgb, max(COLOR.a, glow_part));
 	float f = v_sel < -0.5 ? 1.0 : fog_at(wpos.xz);
 	base = apply_fog(base, f);
 	ALBEDO = base;
 	ROUGHNESS = 1.0;
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	EMISSION = base * rim * 0.3 + base * max(v_sel, 0.0) * 0.35 + vec3(1.0, 0.95, 0.85) * v_flash * 0.9;
+	EMISSION = base * rim * 0.3 + base * max(v_sel, 0.0) * 0.35 + vec3(1.0, 0.95, 0.85) * v_flash * 0.9
+		+ COLOR.rgb * glow_part * (1.1 + 0.35 * sin(TIME * 4.0 + wpos.x));
 }
