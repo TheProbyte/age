@@ -62,6 +62,7 @@ func _ready() -> void:
 	_parse_args()
 	GameConfig.load_all()
 	ArtStyle.current = str(_args.get("style", GameConfig.art_style))
+	MeshKit.v2 = str(_args.get("models", ArtStyle.val("models", "v1"))) == "v2"
 	# The Android back button steps back (deselect, close menus) instead of quitting.
 	get_tree().quit_on_go_back = false
 	var map_seed := GameConfig.map_seed if GameConfig.map_seed != 0 else int(Time.get_unix_time_from_system()) % 100000
@@ -1678,6 +1679,10 @@ func _apply_scripted_args() -> void:
 		world.step()
 		unit_view.snapshot()
 		unit_view.snapshot()
+		# Face the camera for portraits of the lineup.
+		for i in world.entity_count:
+			if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT:
+				unit_view.face(i, rig.rotation.y + float(_args.get("face", "0")))
 		rig.focus_on(Vector3(hx + 3, 0, hy))
 	if _args.has("showcase"):
 		var hall := world._first_hall(LOCAL)

@@ -7,6 +7,8 @@ extends RefCounted
 const TEAM := Color(1, 1, 1, 0)
 ## While true, combine() passes colors through the art style's palette (scenery).
 static var grading := false
+## Use the Golden Frontier model set (MeshKit2) where it has a recipe.
+static var v2 := false
 
 
 ## Animation part ids (read by unit.gdshader).
@@ -545,6 +547,10 @@ static func storm_rider() -> ArrayMesh:
 
 
 static func unit_mesh(type: int) -> ArrayMesh:
+	if v2:
+		var m2 := MeshKit2.unit_mesh(type)
+		if m2 != null:
+			return m2
 	match type:
 		Defs.U_AETHER_BATTERY:
 			return aether_battery()
@@ -1113,6 +1119,10 @@ static func kossar_building(type: int, team: Color) -> ArrayMesh:
 
 
 static func building_mesh_for(type: int, team: Color, faction: int) -> ArrayMesh:
+	if v2 and faction != Defs.F_KOSSAR:
+		var m2 := MeshKit2.building_mesh(type, team)
+		if m2 != null:
+			return m2
 	if faction == Defs.F_KOSSAR and type in [Defs.B_TOWN_HALL, Defs.B_HOUSE, Defs.B_BARRACKS, Defs.B_STABLE, Defs.B_FOUNDRY]:
 		return kossar_building(type, team)
 	return building_mesh(type, team)

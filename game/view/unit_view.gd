@@ -72,7 +72,7 @@ var _stretch := 1.0
 
 func setup(p_world: SimWorld) -> void:
 	world = p_world
-	_stretch = float(ArtStyle.val("stretch", 1.0))
+	_stretch = 1.0 if MeshKit.v2 else float(ArtStyle.val("stretch", 1.0))
 	for c in ArtStyle.team_colors():
 		_team_lin.append(c.srgb_to_linear())
 	_team_lin.append(WILD_COLOR.srgb_to_linear())
@@ -159,6 +159,12 @@ func world_pos(i: int, alpha: float) -> Vector3:
 
 func yaw_of(i: int) -> float:
 	return _yaw[i] if i < _known else 0.0
+
+
+## Sets a unit's facing (for staged screenshots).
+func face(i: int, yaw: float) -> void:
+	if i < _known:
+		_yaw[i] = yaw
 
 
 func add_corpse(i: int) -> void:
