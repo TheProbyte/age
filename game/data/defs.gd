@@ -14,8 +14,14 @@ extends RefCounted
 const K_UNIT := 0
 const K_BUILDING := 1
 const K_RESOURCE := 2
+const K_TREASURE := 3
+const K_SOCKET := 4
 
-const GAIA := 255
+## Socket e_type values: 0..TRIBES-1 are native lodge sockets, this is rail.
+const SOCKET_RAIL := 100
+
+const GAIA := 255 ## neutral: resources, native villages
+const WILD := 254 ## hostile to everyone: treasure guardians
 
 # --- Resources ----------------------------------------------------------------
 const R_FOOD := 0
@@ -67,11 +73,15 @@ const T_INFANTRY := 512
 const T_CAVALRY := 1024
 const T_ARTILLERY := 2048
 const T_MILITARY := 4096
+const T_BEAST := 8192
+const T_LCAV := 16384     ## light cavalry (raiders)
+const T_HERO := 32768
 
 const TAG_NAMES := {
 	T_VILLAGER: "Villager", T_LINE: "Line Infantry", T_SKIRM: "Skirmisher",
 	T_HAND: "Hand Infantry", T_HCAV: "Heavy Cavalry", T_RCAV: "Ranged Cavalry",
 	T_FART: "Field Artillery", T_AART: "Anti-Artillery", T_BUILDING: "Building",
+	T_BEAST: "Beast", T_LCAV: "Light Cavalry", T_HERO: "Hero",
 }
 
 # --- Units --------------------------------------------------------------------
@@ -83,6 +93,12 @@ const U_CUIRASSIER := 4
 const U_DRAGOON := 5
 const U_FIELD_GUN := 6
 const U_LONG_GUN := 7
+const U_PATHFINDER := 8
+const U_ELK_LANCER := 9
+const U_IRONBEARD := 10
+const U_WOLF := 11
+const U_BEAR := 12
+const U_BANDIT := 13
 
 ## atk: damage per hit. rng: attack range (0 = melee contact).
 ## cd: ticks between attacks. mdmg: melee damage ranged units use up close.
@@ -91,21 +107,21 @@ const U_LONG_GUN := 7
 const UNITS: Array[Dictionary] = [
 	{
 		"name": "Settler", "short": "Settler", "tags": T_VILLAGER, "hp": 150,
-		"speed": 115, "radius": 260, "cost": [100, 0, 0], "pop": 1, "time": 160,
+		"speed": 185, "radius": 260, "cost": [100, 0, 0], "pop": 1, "time": 160,
 		"atk": 6, "rng": 0, "cd": 15, "mdmg": 6, "mult": {T_BUILDING: 50},
 		"rr": 0, "mr": 0, "los": 7000, "age": 1,
 		"desc": "Gathers resources and constructs buildings.",
 	},
 	{
 		"name": "Fusilier", "short": "Fusilier", "tags": T_LINE | T_INFANTRY | T_MILITARY,
-		"hp": 160, "speed": 105, "radius": 260, "cost": [100, 0, 30], "pop": 1, "time": 220,
-		"atk": 21, "rng": 6000, "cd": 30, "mdmg": 15, "mult": {T_HCAV: 200, T_RCAV: 150, T_BUILDING: 25},
+		"hp": 160, "speed": 170, "radius": 260, "cost": [100, 0, 30], "pop": 1, "time": 220,
+		"atk": 21, "rng": 6000, "cd": 30, "mdmg": 15, "mult": {T_HCAV: 200, T_RCAV: 150, T_LCAV: 150, T_BUILDING: 25},
 		"rr": 20, "mr": 0, "los": 9000, "age": 2,
 		"desc": "Line infantry. Strong vs cavalry. Weak vs skirmishers and artillery.",
 	},
 	{
 		"name": "Chasseur", "short": "Chasseur", "tags": T_SKIRM | T_INFANTRY | T_MILITARY,
-		"hp": 110, "speed": 110, "radius": 260, "cost": [60, 60, 0], "pop": 1, "time": 220,
+		"hp": 110, "speed": 178, "radius": 260, "cost": [60, 60, 0], "pop": 1, "time": 220,
 		"atk": 16, "rng": 8000, "cd": 30, "mdmg": 8,
 		"mult": {T_LINE: 300, T_HAND: 250, T_HCAV: 60, T_RCAV: 60, T_BUILDING: 25},
 		"rr": 20, "mr": 0, "los": 10000, "age": 2,
@@ -113,23 +129,23 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Pikeguard", "short": "Pikeguard", "tags": T_HAND | T_INFANTRY | T_MILITARY,
-		"hp": 140, "speed": 112, "radius": 260, "cost": [60, 40, 0], "pop": 1, "time": 180,
+		"hp": 140, "speed": 180, "radius": 260, "cost": [60, 40, 0], "pop": 1, "time": 180,
 		"atk": 14, "rng": 0, "cd": 15, "mdmg": 14,
-		"mult": {T_HCAV: 300, T_RCAV: 250, T_BUILDING: 200, T_ARTILLERY: 150},
+		"mult": {T_HCAV: 300, T_RCAV: 250, T_LCAV: 250, T_BUILDING: 200, T_ARTILLERY: 150},
 		"rr": 10, "mr": 0, "los": 8000, "age": 1,
 		"desc": "Hand infantry. Strong vs cavalry and buildings. Weak vs ranged infantry.",
 	},
 	{
 		"name": "Cuirassier", "short": "Cuirassier", "tags": T_HCAV | T_CAVALRY | T_MILITARY,
-		"hp": 320, "speed": 185, "radius": 380, "cost": [120, 0, 90], "pop": 2, "time": 300,
+		"hp": 320, "speed": 290, "radius": 380, "cost": [120, 0, 90], "pop": 2, "time": 300,
 		"atk": 26, "rng": 0, "cd": 15, "mdmg": 26,
-		"mult": {T_SKIRM: 200, T_ARTILLERY: 250, T_VILLAGER: 150, T_BUILDING: 50},
+		"mult": {T_SKIRM: 200, T_ARTILLERY: 250, T_VILLAGER: 150, T_LCAV: 150, T_BUILDING: 50},
 		"rr": 25, "mr": 0, "los": 9000, "age": 2,
 		"desc": "Heavy cavalry. Crushes skirmishers and artillery. Weak vs pikes and line infantry.",
 	},
 	{
 		"name": "Dragoon", "short": "Dragoon", "tags": T_RCAV | T_CAVALRY | T_MILITARY,
-		"hp": 240, "speed": 175, "radius": 380, "cost": [100, 100, 0], "pop": 2, "time": 280,
+		"hp": 240, "speed": 280, "radius": 380, "cost": [100, 100, 0], "pop": 2, "time": 280,
 		"atk": 18, "rng": 6000, "cd": 25, "mdmg": 12,
 		"mult": {T_HCAV: 300, T_HAND: 150, T_BUILDING: 25},
 		"rr": 10, "mr": 30, "los": 10000, "age": 2,
@@ -137,7 +153,7 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Field Gun", "short": "Field Gun", "tags": T_FART | T_ARTILLERY | T_MILITARY,
-		"hp": 260, "speed": 75, "radius": 420, "cost": [0, 150, 150], "pop": 3, "time": 360,
+		"hp": 260, "speed": 125, "radius": 420, "cost": [0, 150, 150], "pop": 3, "time": 360,
 		"atk": 45, "rng": 11000, "cd": 50, "mdmg": 6,
 		"mult": {T_INFANTRY: 300, T_CAVALRY: 70, T_BUILDING: 200},
 		"rr": 70, "mr": 0, "los": 12000, "age": 3,
@@ -145,11 +161,52 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Long Gun", "short": "Long Gun", "tags": T_AART | T_ARTILLERY | T_MILITARY,
-		"hp": 300, "speed": 70, "radius": 420, "cost": [0, 200, 150], "pop": 3, "time": 380,
+		"hp": 300, "speed": 115, "radius": 420, "cost": [0, 200, 150], "pop": 3, "time": 380,
 		"atk": 55, "rng": 12000, "cd": 50, "mdmg": 6,
 		"mult": {T_ARTILLERY: 400, T_INFANTRY: 60, T_CAVALRY: 60, T_BUILDING: 120},
 		"rr": 70, "mr": 0, "los": 13000, "age": 3,
 		"desc": "Anti-artillery. Destroys enemy guns. Weak vs everything else.",
+	},
+	{
+		"name": "Pathfinder", "short": "Pathfinder", "tags": T_HERO, "hp": 700,
+		"speed": 230, "radius": 300, "cost": [0, 0, 0], "pop": 0, "time": 0,
+		"atk": 22, "rng": 6000, "cd": 25, "mdmg": 18, "mult": {T_BEAST: 300, T_BUILDING: 50},
+		"rr": 30, "mr": 20, "los": 13000, "age": 99,
+		"desc": "Your hero. Scouts, claims treasures and builds Trading Lodges. Knocked out instead of killed - a friendly unit nearby revives them.",
+	},
+	{
+		"name": "Elk Lancer", "short": "Elk Lancer", "tags": T_LCAV | T_CAVALRY | T_MILITARY,
+		"hp": 210, "speed": 320, "radius": 380, "cost": [90, 0, 70], "pop": 2, "time": 260,
+		"atk": 17, "rng": 0, "cd": 12, "mdmg": 17,
+		"mult": {T_VILLAGER: 250, T_RCAV: 200, T_ARTILLERY: 250, T_SKIRM: 150, T_BUILDING: 30},
+		"rr": 15, "mr": 10, "los": 11000, "age": 2,
+		"desc": "Antlered Nomad raider. Fastest unit. Hunts villagers, artillery and dragoons. Weak vs pikes and line infantry.",
+	},
+	{
+		"name": "Ironbeard Gunner", "short": "Ironbeard", "tags": T_LINE | T_INFANTRY | T_MILITARY,
+		"hp": 230, "speed": 160, "radius": 280, "cost": [90, 0, 60], "pop": 1, "time": 250,
+		"atk": 26, "rng": 6500, "cd": 32, "mdmg": 18,
+		"mult": {T_HCAV: 200, T_LCAV: 180, T_RCAV: 150, T_BUILDING: 60},
+		"rr": 30, "mr": 10, "los": 9000, "age": 2,
+		"desc": "Hillforge mountain musketeer. Tough, hits hard. Strong vs cavalry. Weak vs skirmishers.",
+	},
+	{
+		"name": "Wolf", "short": "Wolf", "tags": T_BEAST, "hp": 90,
+		"speed": 260, "radius": 260, "cost": [40, 0, 0], "pop": 0, "time": 0,
+		"atk": 9, "rng": 0, "cd": 10, "mdmg": 9, "mult": {},
+		"rr": 0, "mr": 0, "los": 5000, "age": 99, "desc": "Treasure guardian.",
+	},
+	{
+		"name": "Grizzly", "short": "Grizzly", "tags": T_BEAST, "hp": 450,
+		"speed": 190, "radius": 360, "cost": [120, 0, 0], "pop": 0, "time": 0,
+		"atk": 24, "rng": 0, "cd": 15, "mdmg": 24, "mult": {},
+		"rr": 10, "mr": 10, "los": 5000, "age": 99, "desc": "Treasure guardian.",
+	},
+	{
+		"name": "Bandit", "short": "Bandit", "tags": T_LINE | T_INFANTRY, "hp": 130,
+		"speed": 170, "radius": 260, "cost": [0, 0, 60], "pop": 0, "time": 0,
+		"atk": 14, "rng": 6000, "cd": 30, "mdmg": 10, "mult": {},
+		"rr": 10, "mr": 0, "los": 5000, "age": 99, "desc": "Treasure guardian.",
 	},
 ]
 
@@ -162,6 +219,9 @@ const B_BARRACKS := 4
 const B_STABLE := 5
 const B_FOUNDRY := 6
 const B_OUTPOST := 7
+const B_LODGE := 8
+const B_STATION := 9
+const B_VILLAGE := 10
 
 const BUILDINGS: Array[Dictionary] = [
 	{
@@ -199,9 +259,52 @@ const BUILDINGS: Array[Dictionary] = [
 		"age": 1, "trains": [], "atk": 12, "rng": 8000, "cd": 20, "rr": 40,
 		"desc": "Watchtower that fires on nearby enemies.",
 	},
+	{
+		"name": "Trading Lodge", "size": 2, "hp": 1400, "cost": [0, 200, 0], "time": 250, "pop": 0,
+		"age": 1, "trains": [], "socket": "native", "rr": 30,
+		"desc": "Allies you with a native tribe: trains their warriors and grants a bonus. Build next to a native village.",
+	},
+	{
+		"name": "Rail Station", "size": 2, "hp": 1600, "cost": [0, 200, 0], "time": 250, "pop": 0,
+		"age": 1, "trains": [], "socket": "rail", "rr": 30,
+		"desc": "Earns gold and Renown every time an Aether Rail caravan passes. Build on a rail socket.",
+	},
+	{
+		"name": "Native Village", "size": 3, "hp": 99999, "cost": [0, 0, 0], "time": 1, "pop": 0,
+		"age": 99, "trains": [], "rr": 100, "desc": "A free-folk settlement. Build a Trading Lodge beside it.",
+	},
 ]
 ## Buildings a Settler can construct, in command-card order.
-const BUILD_MENU: Array[int] = [B_HOUSE, B_MILL, B_BARRACKS, B_OUTPOST, B_PLANTATION, B_STABLE, B_FOUNDRY]
+const BUILD_MENU: Array[int] = [B_HOUSE, B_MILL, B_BARRACKS, B_OUTPOST, B_LODGE, B_STATION, B_PLANTATION, B_STABLE, B_FOUNDRY]
+
+# --- Native tribes --------------------------------------------------------------
+const TRIBES: Array[Dictionary] = [
+	{"name": "Antlered Nomads", "unit": U_ELK_LANCER, "gather": {SRC_HUNT: 15},
+		"desc": "Trains Elk Lancers. +15% hunting."},
+	{"name": "Hillforge Guild", "unit": U_IRONBEARD, "gather": {SRC_MINE: 15},
+		"desc": "Trains Ironbeard Gunners. +15% gold mining."},
+]
+
+# --- Treasures ----------------------------------------------------------------
+## guards: [[unit type, count], ...]  reward: same effect keys as cards, plus
+## "renown" (amount).
+const TREASURES: Array[Dictionary] = [
+	{"name": "Abandoned Wagon", "guards": [[U_WOLF, 2]], "res": [0, 120, 0], "desc": "120 Wood"},
+	{"name": "Trapper's Cache", "guards": [[U_WOLF, 2]], "res": [120, 0, 0], "desc": "120 Food"},
+	{"name": "Bandit Hoard", "guards": [[U_BANDIT, 3]], "res": [0, 0, 150], "desc": "150 Gold"},
+	{"name": "Ancient Shrine", "guards": [[U_BEAR, 1], [U_WOLF, 2]], "renown": 150, "desc": "150 Renown"},
+	{"name": "Lost Settlers", "guards": [[U_BANDIT, 2], [U_WOLF, 1]], "units": [[U_VILLAGER, 2]], "desc": "2 Settlers"},
+	{"name": "Relic of the Ancients", "guards": [[U_BEAR, 2], [U_BANDIT, 2]],
+		"gather": {SRC_BERRY: 8, SRC_HUNT: 8, SRC_MILL: 8, SRC_TREE: 8, SRC_MINE: 8, SRC_PLANT: 8}, "desc": "+8% all gathering"},
+]
+
+# --- Aether Rail ----------------------------------------------------------------
+const RAIL_CARTS := 3
+const RAIL_SPEED := 160 ## milli-tiles per tick
+const RAIL_GOLD: Array[int] = [0, 30, 45, 65] ## per pass, by route level
+const RAIL_RENOWN: Array[int] = [0, 12, 18, 26]
+const RAIL_LEVEL_NAMES: Array[String] = ["", "Wagon Road", "Steam Rail", "Aether Express"]
+const RAIL_UPGRADE_COST: Array = [[0, 0, 0], [0, 0, 0], [0, 400, 200], [0, 700, 600]]
 
 # --- Resource nodes -----------------------------------------------------------
 const N_BERRY := 0

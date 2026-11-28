@@ -22,6 +22,8 @@ var unit_view: UnitView
 var structure_view: StructureView
 var map_view: MapView
 var effects: Effects
+var rail_view: RailView
+var fog: FogOfWar
 var rig: CameraRig
 var touch: TouchInput
 var hud: Hud
@@ -68,6 +70,13 @@ func _ready() -> void:
 	unit_view.setup(world)
 	effects = Effects.new()
 	add_child(effects)
+	rail_view = RailView.new()
+	add_child(rail_view)
+	rail_view.setup(world)
+	fog = FogOfWar.new(MAP_W, MAP_H)
+	fog.enabled = not _args.has("nofog")
+	unit_view.fog = fog
+	structure_view.fog = fog
 
 	rig = CameraRig.new()
 	rig.bounds = Rect2(0, 0, MAP_W, MAP_H)
@@ -76,6 +85,10 @@ func _ready() -> void:
 
 	hud = Hud.new()
 	add_child(hud)
+	hud.minimap.setup(world, fog, rig)
+	hud.minimap.jump_to.connect(func(p: Vector3) -> void: rig.focus_on(p))
+	fog.update(world, LOCAL)
+	Portraits.build(self, UnitView.team_color(LOCAL))
 	touch = TouchInput.new()
 	touch.rig = rig
 	touch.hud = hud
@@ -170,6 +183,7 @@ func _process(delta: float) -> void:
 	var alpha := clampf(_accum / _tick_dt, 0.0, 1.0)
 	unit_view.render(alpha, delta, selected)
 	structure_view.sync(delta)
+	rail_view.render(alpha)
 	_update_marker(delta)
 	_alert_t = maxf(_alert_t - delta, 0.0)
 	hud.update_top(world.players[LOCAL], _alert_t > 0.0)
@@ -194,6 +208,8 @@ func _sim_step() -> void:
 	_sim_ms = lerpf(_sim_ms, (Time.get_ticks_usec() - t0) / 1000.0, 0.1)
 	unit_view.snapshot()
 	_handle_events()
+	if world.tick % 3 == 0:
+		fog.update(world, LOCAL)
 	for id in selected.keys():
 		if world.e_alive[id] == 0:
 			selected.erase(id)
@@ -220,6 +236,7 @@ func _handle_events() -> void:
 							hud.toast("%s destroyed!" % Defs.BUILDINGS[world.e_type[id]]["name"])
 			"tree":
 				map_view.hide_tree(ev[1], ev[2])
+				hud.minimap.tree_cut(ev[1], ev[2])
 				effects.dust(Vector3(ev[1] + 0.5, 0.6, ev[2] + 0.5), 4, 0.8, Color(0.35, 0.6, 0.3, 0.9))
 			"built":
 				var b: int = ev[1]
@@ -242,10 +259,31 @@ func _handle_events() -> void:
 					hud.toast("The enemy has reached the %s Age" % Defs.AGE_NAMES[ev[2]])
 			"game_over":
 				_on_game_over(ev[1])
+			"treasure":
+				var tid: int = ev[3]
+				var tp := Vector3(world.e_x[tid] / 1000.0, 0.6, world.e_y[tid] / 1000.0)
+				if ev[1] == LOCAL:
+					effects.sparkle(tp)
+					var tr: Dictionary = Defs.TREASURES[ev[2]]
+					hud.toast("Treasure claimed: %s (%s)" % [tr["name"], tr["desc"]], 3.2)
+			"ko":
+				if world.e_owner[ev[1]] == LOCAL:
+					hud.toast("Your Pathfinder is down! Bring a unit close to revive them, or ransom at the Town Hall.", 4.0)
+			"revive":
+				if world.e_owner[ev[1]] == LOCAL:
+					hud.toast("Your Pathfinder is back on their feet")
+			"rail":
+				hud.toast("The Aether Rail is now a %s" % Defs.RAIL_LEVEL_NAMES[ev[2]], 3.0)
+			"rail_pay":
+				var b: int = ev[1]
+				if world.e_owner[b] == LOCAL:
+					effects.sparkle(Vector3(world.e_x[b] / 1000.0, 1.0, world.e_y[b] / 1000.0))
 
 
 func _fx_shot(a: int, t: int, ranged: bool) -> void:
 	if a >= world.entity_count or t >= world.entity_count:
+		return
+	if not fog.is_visible(world.e_x[a], world.e_y[a]) and not fog.is_visible(world.e_x[t], world.e_y[t]):
 		return
 	var tp := Vector3(world.e_x[t] / 1000.0, 0.5, world.e_y[t] / 1000.0)
 	if world.e_owner[t] == LOCAL and world.e_owner[a] != LOCAL:
@@ -282,6 +320,8 @@ func _pick(pos: Vector2) -> Dictionary:
 	for i in world.entity_count:
 		if world.e_alive[i] == 0 or world.e_kind[i] != Defs.K_UNIT:
 			continue
+		if world.e_owner[i] != LOCAL and not fog.is_visible(world.e_x[i], world.e_y[i]):
+			continue
 		var big := world.e_radius[i] > 350
 		var wp := unit_view.world_pos(i, alpha) + Vector3(0, 0.8 if big else 0.5, 0)
 		var d := rig.cam.unproject_position(wp).distance_to(pos)
@@ -295,11 +335,20 @@ func _pick(pos: Vector2) -> Dictionary:
 	for h in [0.0, 1.2]:
 		var gp := _plane_point(pos, h)
 		for b in world.building_ids:
-			if world.e_alive[b] == 1 and world.dist_to(b, int(gp.x * 1000), int(gp.z * 1000)) == 0:
+			if world.e_alive[b] == 1 and world.dist_to(b, int(gp.x * 1000), int(gp.z * 1000)) == 0 \
+					and (world.e_owner[b] == LOCAL or fog.is_explored(world.e_x[b], world.e_y[b])):
 				return {"kind": "building", "id": b, "point": g}
+	var gx := int(g.x * 1000)
+	var gz := int(g.z * 1000)
+	for t in world.treasure_ids:
+		if world.e_alive[t] == 1 and world.dist_to(t, gx, gz) < 600 and fog.is_explored(world.e_x[t], world.e_y[t]):
+			return {"kind": "treasure", "id": t, "point": g}
 	for n in world.node_ids:
-		if world.e_alive[n] == 1 and world.dist_to(n, int(g.x * 1000), int(g.z * 1000)) < 350:
+		if world.e_alive[n] == 1 and world.dist_to(n, gx, gz) < 350 and fog.is_explored(world.e_x[n], world.e_y[n]):
 			return {"kind": "node", "id": n, "point": g}
+	for sk in world.socket_ids:
+		if world.e_target[sk] == SimWorld.NO_ID and world.dist_to(sk, gx, gz) == 0 and fog.is_explored(world.e_x[sk], world.e_y[sk]):
+			return {"kind": "socket", "id": sk, "point": g}
 	for h in [0.0, 0.8]:
 		var tp := _plane_point(pos, h)
 		var tx := int(floor(tp.x))
@@ -379,6 +428,14 @@ func _update_marker(delta: float) -> void:
 
 # --- Input --------------------------------------------------------------------
 
+func _builders() -> Array[int]:
+	var out: Array[int] = []
+	for id in _own_units():
+		if world.e_type[id] == Defs.U_VILLAGER or world.e_type[id] == Defs.U_PATHFINDER:
+			out.append(id)
+	return out
+
+
 func _on_tap(pos: Vector2, from_mouse: bool) -> void:
 	if not running:
 		return
@@ -392,27 +449,27 @@ func _on_tap(pos: Vector2, from_mouse: bool) -> void:
 		amove_mode = false
 		_issue(hit, true)
 		return
+	var has_units := not _own_units().is_empty()
 	match hit["kind"]:
 		"unit":
 			var id: int = hit["id"]
-			if world.e_owner[id] == LOCAL or from_mouse or _own_units().is_empty():
+			if world.e_owner[id] == LOCAL or from_mouse or not has_units:
 				_select([id])
 			else:
 				_issue(hit)
 		"building":
 			var b: int = hit["id"]
-			var vills := _own_villagers()
 			var own := world.e_owner[b] == LOCAL
-			if own and not vills.is_empty() and not from_mouse and (world.e_state[b] == SimWorld.BS_FOUNDATION \
-					or Defs.BUILDINGS[world.e_type[b]].has("src")):
+			var works := world.e_state[b] == SimWorld.BS_FOUNDATION or Defs.BUILDINGS[world.e_type[b]].has("src")
+			if own and works and not _builders().is_empty() and not from_mouse:
 				_issue(hit)
-			elif not own and not _own_units().is_empty() and not from_mouse:
+			elif not own and world.is_enemy(LOCAL, world.e_owner[b]) and has_units and not from_mouse:
 				_issue(hit)
 			else:
 				_select([b])
-		"node", "tree":
-			if from_mouse or (_own_villagers().is_empty() and _selected_building() < 0):
-				if hit["kind"] == "node":
+		"node", "tree", "treasure", "socket":
+			if from_mouse or (not has_units and _selected_building() < 0):
+				if hit["kind"] == "node" or hit["kind"] == "treasure":
 					_select([hit["id"]])
 				elif from_mouse:
 					_select([])
@@ -421,7 +478,7 @@ func _on_tap(pos: Vector2, from_mouse: bool) -> void:
 		"ground":
 			if from_mouse:
 				_select([])
-			elif not _own_units().is_empty() or _selected_building() >= 0:
+			elif has_units or _selected_building() >= 0:
 				_issue(hit)
 
 
@@ -465,8 +522,9 @@ func _issue(hit: Dictionary, attack_move: bool = false) -> void:
 				_send({"t": "attack", "u": units, "e": e})
 				_marker_at(Vector3(world.e_x[e] / 1000.0, 0, world.e_y[e] / 1000.0), Color(1.0, 0.35, 0.3))
 				return
-			if kind == "building" and not vills.is_empty():
-				_send({"t": "repair", "u": vills, "e": e})
+			var bld := _builders()
+			if kind == "building" and not bld.is_empty() and world.e_owner[e] == LOCAL:
+				_send({"t": "repair", "u": bld, "e": e})
 				_marker_at(Vector3(world.e_x[e] / 1000.0, 0, world.e_y[e] / 1000.0), Color(1.0, 0.85, 0.3))
 				return
 		"node":
@@ -482,6 +540,23 @@ func _issue(hit: Dictionary, attack_move: bool = false) -> void:
 				_marker_at(Vector3(t.x + 0.5, 0, t.y + 0.5), Color(1.0, 0.85, 0.3))
 				_move_rest(units, vills, p)
 				return
+		"socket":
+			var sk: int = hit["id"]
+			var bt := Defs.B_STATION if world.e_type[sk] == Defs.SOCKET_RAIL else Defs.B_LODGE
+			var bld := _builders()
+			if not bld.is_empty():
+				var d: Dictionary = Defs.BUILDINGS[bt]
+				if world.players[LOCAL].can_afford(d["cost"]):
+					_send({"t": "build", "u": bld, "b": bt, "tx": world.e_tx[sk], "ty": world.e_ty[sk]})
+					_marker_at(Vector3(world.e_x[sk] / 1000.0, 0, world.e_y[sk] / 1000.0), Color(1.0, 0.85, 0.3))
+					hud.toast("Building a %s" % d["name"])
+				else:
+					hud.toast("A %s needs %s" % [d["name"], Defs.cost_text(d["cost"])])
+				return
+		"treasure":
+			var tr: int = hit["id"]
+			p = Vector3(world.e_x[tr] / 1000.0, 0, world.e_y[tr] / 1000.0)
+			attack_move = true
 	_send({"t": "move", "u": units, "x": clampi(int(p.x * 1000), 0, MAP_W * 1000 - 1),
 		"y": clampi(int(p.z * 1000), 0, MAP_H * 1000 - 1), "am": 1 if attack_move else 0})
 	_marker_at(p, Color(1.0, 0.4, 0.3) if attack_move else Color(0.55, 1.0, 0.9))
@@ -544,6 +619,8 @@ func _on_command_button(action: String, arg: int) -> void:
 			placing = arg
 			place_tile = Vector2i(-1, -1)
 			hud.show_placement(true)
+			if d.has("socket"):
+				hud.toast("Tap a free %s socket" % ("rail" if d["socket"] == "rail" else "native village"))
 			var c := rig.ground_point(get_viewport().get_visible_rect().size * 0.5)
 			_set_place_tile(c)
 		"train":
@@ -564,14 +641,26 @@ func _on_command_button(action: String, arg: int) -> void:
 				hud.toast("Advancing needs %s" % Defs.cost_text(Defs.AGE_COST[pl.age + 1]))
 				return
 			hud.show_ministers(pl.age + 1)
+		"ransom":
+			if not pl.can_afford([0, 0, 200]):
+				hud.toast("Ransom costs 200 gold")
+				return
+			_send({"t": "ransom"})
+		"rail_upgrade":
+			var next := world.rail_level + 1
+			if pl.age < next:
+				hud.toast("Needs the %s Age" % Defs.AGE_NAMES[next])
+				return
+			if not pl.can_afford(Defs.RAIL_UPGRADE_COST[next]):
+				hud.toast("Upgrading needs %s" % Defs.cost_text(Defs.RAIL_UPGRADE_COST[next]))
+				return
+			_send({"t": "rail_upgrade"})
 		"stop":
 			_send({"t": "stop", "u": _own_units()})
 		"amove":
 			amove_mode = not amove_mode
 			if amove_mode:
 				hud.toast("Tap where to attack-move")
-		"gather_hint":
-			hud.toast("Tap berries, elk, trees or a mine to gather")
 	_ui_t = 0.0
 
 
@@ -586,8 +675,12 @@ func _on_util(action: String) -> void:
 	match action:
 		"ship":
 			var pl := world.players[LOCAL]
-			if pl.renown >= pl.ship_cost() and pl.ship_card == SimWorld.NO_ID:
+			if pl.ship_card != SimWorld.NO_ID:
+				hud.toast("A shipment is already on its way")
+			elif pl.renown >= pl.ship_cost():
 				hud.show_cards(pl)
+			else:
+				hud.toast("Earn %d more Renown for the next shipment" % ((pl.ship_cost() - pl.renown) / Fx.ONE + 1))
 		"menu":
 			hud.show_pause_menu()
 		"idle":
@@ -596,11 +689,16 @@ func _on_util(action: String) -> void:
 			var ids: Array = []
 			for i in world.entity_count:
 				if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT and world.e_owner[i] == LOCAL \
-						and world.e_type[i] != Defs.U_VILLAGER:
+						and world.e_type[i] != Defs.U_VILLAGER and world.e_type[i] != Defs.U_PATHFINDER:
 					ids.append(i)
 			_select(ids)
 			if ids.is_empty():
 				hud.toast("No army yet - build a Barracks")
+		"hero":
+			var h := world.players[LOCAL].hero
+			if h >= 0 and world.e_alive[h] == 1:
+				_select([h])
+				rig.focus_on(unit_view.world_pos(h, 1.0))
 		"home":
 			_focus_home()
 		"place_ok":
@@ -610,11 +708,7 @@ func _on_util(action: String) -> void:
 
 
 func _next_idle() -> void:
-	var idle: Array[int] = []
-	for i in world.entity_count:
-		if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT and world.e_owner[i] == LOCAL \
-				and world.e_type[i] == Defs.U_VILLAGER and world.e_task[i] == SimWorld.TK_IDLE:
-			idle.append(i)
+	var idle := _idle_villagers()
 	if idle.is_empty():
 		hud.toast("No idle Settlers")
 		return
@@ -628,6 +722,15 @@ func _next_idle() -> void:
 	rig.focus_on(unit_view.world_pos(pick, 1.0))
 
 
+func _idle_villagers() -> Array[int]:
+	var idle: Array[int] = []
+	for i in world.entity_count:
+		if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT and world.e_owner[i] == LOCAL \
+				and world.e_type[i] == Defs.U_VILLAGER and world.e_task[i] == SimWorld.TK_IDLE:
+			idle.append(i)
+	return idle
+
+
 func _focus_home() -> void:
 	var hall := world._first_hall(LOCAL)
 	if hall >= 0:
@@ -638,6 +741,11 @@ func _focus_home() -> void:
 func _set_place_tile(p: Vector3) -> void:
 	var sz: int = Defs.BUILDINGS[placing]["size"]
 	place_tile = Vector2i(int(floor(p.x - sz * 0.5 + 0.5)), int(floor(p.z - sz * 0.5 + 0.5)))
+	if Defs.BUILDINGS[placing].has("socket"):
+		# Socket buildings snap to the nearest free socket.
+		var sk := world.nearest_socket(placing, int(p.x), int(p.z), 10)
+		if sk >= 0:
+			place_tile = Vector2i(world.e_tx[sk], world.e_ty[sk])
 	structure_view.show_ghost(placing, place_tile.x, place_tile.y,
 		world.can_place(LOCAL, placing, place_tile.x, place_tile.y), LOCAL)
 
@@ -648,11 +756,11 @@ func _confirm_place() -> void:
 	if not world.can_place(LOCAL, placing, place_tile.x, place_tile.y):
 		hud.toast("Can't build there")
 		return
-	var vills := _own_villagers()
-	if vills.is_empty():
+	var bld := _builders() if Defs.BUILDINGS[placing].has("socket") else _own_villagers()
+	if bld.is_empty():
 		_cancel_place()
 		return
-	_send({"t": "build", "u": vills, "b": placing, "tx": place_tile.x, "ty": place_tile.y})
+	_send({"t": "build", "u": bld, "b": placing, "tx": place_tile.x, "ty": place_tile.y})
 	var sz: int = Defs.BUILDINGS[placing]["size"]
 	_marker_at(Vector3(place_tile.x + sz * 0.5, 0, place_tile.y + sz * 0.5), Color(1.0, 0.85, 0.3))
 	_cancel_place()
@@ -671,8 +779,8 @@ func _on_game_over(winner: int) -> void:
 	var pl := world.players[LOCAL]
 	var mins := world.tick / 600
 	var secs := (world.tick / 10) % 60
-	var summary := "Time %d:%02d   Kills %d   Losses %d   Shipments %d\nGathered: %d food, %d wood, %d gold" % [
-		mins, secs, pl.kills, pl.losses, pl.ships_sent,
+	var summary := "Time %d:%02d   -   Kills %d   -   Losses %d\nShipments %d   -   Treasures %d\nGathered %d food, %d wood, %d gold" % [
+		mins, secs, pl.kills, pl.losses, pl.ships_sent, pl.treasures,
 		pl.gathered[0] / Fx.ONE, pl.gathered[1] / Fx.ONE, pl.gathered[2] / Fx.ONE]
 	hud.show_game_over(winner == LOCAL, summary)
 
@@ -680,6 +788,8 @@ func _on_game_over(winner: int) -> void:
 # --- Selection panel & command card -------------------------------------------
 
 func _task_text(i: int) -> String:
+	if world.e_hp[i] <= 0:
+		return "Knocked out - waiting for help"
 	match world.e_task[i]:
 		SimWorld.TK_IDLE:
 			return "Idle"
@@ -697,100 +807,159 @@ func _task_text(i: int) -> String:
 	return ""
 
 
+func _afford(cost: Array) -> Array:
+	var pl := world.players[LOCAL]
+	return [pl.res[0] >= int(cost[0]) * Fx.ONE, pl.res[1] >= int(cost[1]) * Fx.ONE, pl.res[2] >= int(cost[2]) * Fx.ONE]
+
+
+func _bportrait(b: int) -> String:
+	if world.e_type[b] == Defs.B_LODGE and int(world.lodge_tribe.get(b, 0)) == 1:
+		return "lodge1"
+	return "b%d" % world.e_type[b]
+
+
 func _refresh_selection_ui() -> void:
 	var pl := world.players[LOCAL]
+	hud.set_idle_count(_idle_villagers().size())
+	var hero := pl.hero
+	hud.set_hero_state(hero >= 0 and world.e_alive[hero] == 1 and world.e_hp[hero] <= 0)
 	var cmds: Array = []
+	structure_view.hide_flag()
 	if selected.is_empty():
-		hud.show_selection("", -1.0, "")
+		hud.show_selection({})
 		hud.set_commands(cmds)
-		if placing >= 0:
-			structure_view.show_ghost(placing, place_tile.x, place_tile.y,
-				world.can_place(LOCAL, placing, place_tile.x, place_tile.y), LOCAL)
-		structure_view.hide_flag()
 		return
 	var ids: Array = selected.keys()
 	ids.sort()
 	var first: int = ids[0]
 	var kind := world.e_kind[first]
-	structure_view.hide_flag()
 	if kind == Defs.K_UNIT:
 		var own := world.e_owner[first] == LOCAL
 		if ids.size() == 1:
 			var d: Dictionary = Defs.UNITS[world.e_type[first]]
 			var info := "%s\n%s" % [_task_text(first), d["desc"]]
-			if not own:
-				info = "Enemy  -  " + info
-			hud.show_selection("%s   %d/%d" % [d["name"], world.e_hp[first], world.e_maxhp[first]],
-				float(world.e_hp[first]) / world.e_maxhp[first], info)
+			if world.e_owner[first] == Defs.WILD:
+				info = "Wild guardian - " + info
+			elif not own:
+				info = "Enemy - " + info
+			hud.show_selection({"title": d["name"], "portrait": "u%d" % world.e_type[first],
+				"hp": float(maxi(world.e_hp[first], 0)) / world.e_maxhp[first],
+				"hp_text": "%d / %d" % [maxi(world.e_hp[first], 0), world.e_maxhp[first]], "info": info})
 		else:
 			var counts := {}
 			var hp := 0
 			var mhp := 0
 			for i in ids:
-				var n: String = Defs.UNITS[world.e_type[i]]["short"]
-				counts[n] = int(counts.get(n, 0)) + 1
-				hp += world.e_hp[i]
+				counts[world.e_type[i]] = int(counts.get(world.e_type[i], 0)) + 1
+				hp += maxi(world.e_hp[i], 0)
 				mhp += world.e_maxhp[i]
-			var parts: PackedStringArray = []
-			for n in counts:
-				parts.append("%d %s" % [counts[n], n])
-			hud.show_selection("%d units" % ids.size(), float(hp) / maxf(mhp, 1), ", ".join(parts))
+			var groups: Array = []
+			var main_type: int = counts.keys()[0]
+			for t in counts:
+				groups.append(["u%d" % t, counts[t]])
+				if counts[t] > counts[main_type]:
+					main_type = t
+			hud.show_selection({"title": "%d units" % ids.size(), "portrait": "u%d" % main_type,
+				"hp": float(hp) / maxf(mhp, 1), "hp_text": "%d / %d" % [hp, mhp], "groups": groups.slice(0, 6)})
 		if own:
 			if not _own_villagers().is_empty():
 				for bt in Defs.BUILD_MENU:
 					var bd: Dictionary = Defs.BUILDINGS[bt]
 					var age_ok := int(bd["age"]) <= pl.age
-					cmds.append({"label": bd["name"], "sub": Defs.cost_text(bd["cost"]) if age_ok else Defs.AGE_NAMES[bd["age"]] + " Age",
-						"action": "build", "arg": bt, "enabled": age_ok})
+					cmds.append({"label": bd["name"], "portrait": "b%d" % bt, "cost": bd["cost"],
+						"afford": _afford(bd["cost"]), "action": "build", "arg": bt, "enabled": age_ok,
+						"lock": "" if age_ok else "Age " + ["", "I", "II", "III"][bd["age"]]})
+			elif ids.size() == 1 and world.e_type[first] == Defs.U_PATHFINDER:
+				for bt in [Defs.B_LODGE, Defs.B_STATION]:
+					var bd: Dictionary = Defs.BUILDINGS[bt]
+					cmds.append({"label": bd["name"], "portrait": "b%d" % bt, "cost": bd["cost"],
+						"afford": _afford(bd["cost"]), "action": "build", "arg": bt})
 			if _own_units().size() > _own_villagers().size():
-				cmds.append({"label": "Attack", "sub": "move", "action": "amove", "toggled": amove_mode})
-			cmds.append({"label": "Stop", "action": "stop"})
+				cmds.append({"label": "Attack-move", "icon": "attack", "action": "amove", "toggled": amove_mode, "sub": "then tap"})
+			cmds.append({"label": "Stop", "icon": "stop", "action": "stop", "sub": ""})
 	elif kind == Defs.K_BUILDING:
 		var b := first
 		var bd: Dictionary = Defs.BUILDINGS[world.e_type[b]]
 		var own := world.e_owner[b] == LOCAL
 		var info := ""
-		if world.e_state[b] == SimWorld.BS_FOUNDATION:
-			info = "Under construction: %d%%" % (world.e_prog[b] * 100 / int(bd["time"]))
+		var title: String = bd["name"]
+		var progress := false
+		var hp_frac := float(world.e_hp[b]) / world.e_maxhp[b]
+		var hp_text := "%d / %d" % [world.e_hp[b], world.e_maxhp[b]]
+		if world.e_type[b] == Defs.B_VILLAGE:
+			var tribe: Dictionary = Defs.TRIBES[world.village_tribe.get(b, 0)]
+			title = tribe["name"]
+			info = "Free-folk village. %s\nBuild a Trading Lodge on the socket beside it." % tribe["desc"]
+			hp_frac = -1.0
+		elif world.e_type[b] == Defs.B_LODGE and world.lodge_tribe.has(b):
+			title = "%s Lodge" % Defs.TRIBES[world.lodge_tribe[b]]["name"]
+			info = Defs.TRIBES[world.lodge_tribe[b]]["desc"]
+		elif world.e_type[b] == Defs.B_STATION:
+			info = "%s: +%d gold and +%d Renown per caravan." % [Defs.RAIL_LEVEL_NAMES[world.rail_level],
+				Defs.RAIL_GOLD[world.rail_level], Defs.RAIL_RENOWN[world.rail_level]]
 		else:
 			info = bd["desc"]
+		if world.e_state[b] == SimWorld.BS_FOUNDATION:
+			var f := float(world.e_prog[b]) / int(bd["time"])
+			info = "Under construction"
+			hp_frac = f
+			hp_text = "%d%%" % int(f * 100)
+			progress = true
+		else:
 			var q: Array = world.queues.get(b, [])
 			if not q.is_empty():
 				var ud: Dictionary = Defs.UNITS[q[0]]
-				info += "\nTraining %s  %d%%" % [ud["name"], world.e_prog[b] * 100 / int(ud["time"])]
+				info = "Training %s  %d%%" % [ud["name"], world.e_prog[b] * 100 / int(ud["time"])]
 				if world.e_prog[b] == 0 and pl.pop + int(ud["pop"]) > pl.pop_cap and own:
-					info += "  (need Houses!)"
+					info += "  - need Houses!"
 				if q.size() > 1:
-					info += "  +%d queued" % (q.size() - 1)
+					info += "  (+%d queued)" % (q.size() - 1)
 			if own and world.rally.has(b):
 				var rp: Vector2i = world.rally[b]
 				structure_view.show_flag(Vector3(rp.x / 1000.0, 0, rp.y / 1000.0))
-			if own and not (bd["trains"] as Array).is_empty():
+			if own and not world.trains_of(b).is_empty() and q.is_empty():
 				info += "\nTap the map to set a rally point."
-		if not own:
-			info = "Enemy  -  " + info
-		hud.show_selection("%s   %d/%d" % [bd["name"], world.e_hp[b], world.e_maxhp[b]],
-			float(world.e_hp[b]) / world.e_maxhp[b], info)
+		if not own and world.e_owner[b] != Defs.GAIA:
+			info = "Enemy - " + info
+		hud.show_selection({"title": title, "portrait": _bportrait(b), "hp": hp_frac, "hp_text": hp_text,
+			"info": info, "progress": progress})
 		if own and world.e_state[b] == SimWorld.BS_ACTIVE:
 			var q: Array = world.queues.get(b, [])
-			for ut: int in bd["trains"]:
+			for ut: int in world.trains_of(b):
 				var ud: Dictionary = Defs.UNITS[ut]
 				var age_ok := int(ud["age"]) <= pl.age
-				cmds.append({"label": ud["short"], "sub": Defs.cost_text(ud["cost"]) if age_ok else Defs.AGE_NAMES[ud["age"]] + " Age",
-					"action": "train", "arg": ut, "enabled": age_ok, "badge": q.count(ut)})
+				cmds.append({"label": ud["short"], "portrait": "u%d" % ut, "cost": ud["cost"], "afford": _afford(ud["cost"]),
+					"action": "train", "arg": ut, "enabled": age_ok, "badge": q.count(ut),
+					"lock": "" if age_ok else "Age " + ["", "I", "II", "III"][ud["age"]]})
 			if world.e_type[b] == Defs.B_TOWN_HALL:
 				if pl.age < Defs.MAX_AGE:
-					var label := "Age Up"
-					var sub := "%s" % Defs.cost_text(Defs.AGE_COST[pl.age + 1])
-					if pl.aging_left > 0:
-						sub = "advancing..."
-					cmds.append({"label": label, "sub": sub, "action": "age", "enabled": pl.aging_left == 0})
+					var cost: Array = Defs.AGE_COST[pl.age + 1]
+					cmds.append({"label": "Age Up", "icon": "age", "cost": cost, "afford": _afford(cost),
+						"action": "age", "enabled": pl.aging_left == 0, "lock": "advancing" if pl.aging_left > 0 else ""})
+				if hero >= 0 and world.e_alive[hero] == 1 and world.e_hp[hero] <= 0:
+					cmds.append({"label": "Ransom Hero", "icon": "ransom", "cost": [0, 0, 200], "afford": _afford([0, 0, 200]),
+						"action": "ransom"})
+			if world.e_type[b] == Defs.B_STATION and world.rail_level < 3:
+				var next := world.rail_level + 1
+				var cost: Array = Defs.RAIL_UPGRADE_COST[next]
+				cmds.append({"label": Defs.RAIL_LEVEL_NAMES[next], "icon": "rail", "cost": cost, "afford": _afford(cost),
+					"action": "rail_upgrade", "enabled": pl.age >= next,
+					"lock": "" if pl.age >= next else "Age " + ["", "I", "II", "III"][next]})
 			if not q.is_empty():
-				cmds.append({"label": "Cancel", "sub": "last", "action": "cancel"})
+				cmds.append({"label": "Cancel", "icon": "cancel", "action": "cancel", "sub": "last in queue"})
 	elif kind == Defs.K_RESOURCE:
 		var nd: Dictionary = Defs.NODES[world.e_type[first]]
-		hud.show_selection(nd["name"], -1.0, "%d %s left" % [world.e_prog[first] / Fx.ONE,
-			Defs.RES_NAMES[Defs.SRC_RES[nd["src"]]]])
+		hud.show_selection({"title": nd["name"], "portrait": "n%d" % world.e_type[first],
+			"info": "%d %s left" % [world.e_prog[first] / Fx.ONE, Defs.RES_NAMES[Defs.SRC_RES[nd["src"]]]]})
+	elif kind == Defs.K_TREASURE:
+		var tr: Dictionary = Defs.TREASURES[world.e_type[first]]
+		var guards := 0
+		for g in world.treasure_guards[first]:
+			if world.e_alive[g] == 1:
+				guards += 1
+		var info := "Reward: %s\n" % tr["desc"]
+		info += "Guarded by %d - defeat them, then step onto it." % guards if guards > 0 else "Unguarded - send any unit to claim it!"
+		hud.show_selection({"title": tr["name"], "portrait": "t%d" % world.e_type[first], "info": info})
 	hud.set_commands(cmds)
 
 

@@ -50,7 +50,7 @@ func _run() -> void:
 	# Tap a settler.
 	var vills: Array[int] = []
 	for i in w.entity_count:
-		if w.e_alive[i] == 1 and w.e_kind[i] == Defs.K_UNIT and w.e_owner[i] == 0:
+		if w.e_alive[i] == 1 and w.e_kind[i] == Defs.K_UNIT and w.e_owner[i] == 0 and w.e_type[i] == Defs.U_VILLAGER:
 			vills.append(i)
 	m._on_tap(_screen_of(vills[0]), false)
 	check(m.selected.has(vills[0]) and m.selected.size() == 1, "tap selects a settler")
@@ -101,5 +101,17 @@ func _run() -> void:
 	m.hud.card_chosen.emit(2)
 	await _ticks(Defs.SHIP_DELAY + 3)
 	check(w.players[0].ships_sent == 1, "card shipped")
+	# Hero button selects the Pathfinder; tapping a socket with it builds there.
+	m._on_util("hero")
+	var hero := w.players[0].hero
+	check(m.selected.has(hero), "hero button selects the Pathfinder")
+	var sock := -1
+	for sid in w.socket_ids:
+		if w.e_type[sid] != Defs.SOCKET_RAIL and w.e_x[sid] < 72000:
+			sock = sid
+	w.players[0].res[1] = 1000 * Fx.ONE
+	m._issue({"kind": "socket", "id": sock, "point": Vector3(w.e_x[sock] / 1000.0, 0, w.e_y[sock] / 1000.0)})
+	await _ticks(3)
+	check(w.e_target[sock] >= 0 and w.e_task[hero] == SimWorld.TK_BUILD, "Pathfinder starts a Trading Lodge on the socket")
 	print("\nUI flow: %s" % ("all passed" if _fail == 0 else "%d failed" % _fail))
 	quit(1 if _fail > 0 else 0)

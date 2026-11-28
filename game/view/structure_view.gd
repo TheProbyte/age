@@ -5,8 +5,10 @@ extends Node3D
 ## Also draws the building placement ghost and the rally flag.
 
 var world: SimWorld
+var fog: FogOfWar
+var local_player := 0
 var _nodes: Dictionary = {} ## entity id -> Node3D
-var _mat: StandardMaterial3D
+var _mat: ShaderMaterial
 var _mesh_cache: Dictionary = {} ## "type:team" -> ArrayMesh
 var _ghost: MeshInstance3D
 var _ghost_mat: StandardMaterial3D
@@ -18,11 +20,7 @@ var _time := 0.0
 
 func setup(p_world: SimWorld) -> void:
 	world = p_world
-	_mat = StandardMaterial3D.new()
-	_mat.vertex_color_use_as_albedo = true
-	_mat.roughness = 1.0
-	_mat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
-	_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	_mat = MapView.world_material()
 	_ghost_mat = StandardMaterial3D.new()
 	_ghost_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_ghost_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -43,15 +41,25 @@ func setup(p_world: SimWorld) -> void:
 	add_child(_flag)
 
 
-func _mesh(kind: int, type: int, owner: int) -> ArrayMesh:
-	var key := "%d:%d:%d" % [kind, type, owner]
+func _mesh(kind: int, type: int, owner: int, variant: int = 0) -> ArrayMesh:
+	var key := "%d:%d:%d:%d" % [kind, type, owner, variant]
 	if _mesh_cache.has(key):
 		return _mesh_cache[key]
 	var m: ArrayMesh
+	var team := UnitView.team_color(owner)
 	if kind == Defs.K_BUILDING:
-		m = MeshKit.building_mesh(type, UnitView.TEAM_COLORS[owner % UnitView.TEAM_COLORS.size()])
+		if type == Defs.B_LODGE:
+			m = MeshKit.lodge(team, variant)
+		elif type == Defs.B_VILLAGE:
+			m = MeshKit.village(variant)
+		else:
+			m = MeshKit.building_mesh(type, team)
 	elif kind == Defs.K_RESOURCE:
 		m = MeshKit.node_mesh(type)
+	elif kind == Defs.K_TREASURE:
+		m = MeshKit.treasure(type)
+	elif kind == Defs.K_SOCKET:
+		m = MeshKit.socket_marker(type == Defs.SOCKET_RAIL)
 	else:
 		m = MeshKit.foundation(type)
 	m.surface_set_material(0, _mat)
@@ -63,16 +71,24 @@ func _mesh(kind: int, type: int, owner: int) -> ArrayMesh:
 func sync(delta: float) -> void:
 	_time += delta
 	var w := world
-	for list: Array[int] in [w.building_ids, w.node_ids]:
+	for list: Array[int] in [w.building_ids, w.node_ids, w.treasure_ids, w.socket_ids]:
 		for id in list:
 			var alive := w.e_alive[id] == 1
+			if alive and w.e_kind[id] == Defs.K_SOCKET and w.e_target[id] != SimWorld.NO_ID:
+				alive = false # occupied sockets hide their marker
 			if not alive:
 				if _nodes.has(id):
 					(_nodes[id] as Node3D).queue_free()
 					_nodes.erase(id)
 				continue
+			# Only show what the local player has scouted.
+			if fog != null and w.e_owner[id] != local_player and not fog.is_explored(w.e_x[id], w.e_y[id]):
+				if _nodes.has(id):
+					(_nodes[id] as Node3D).visible = false
+				continue
 			if not _nodes.has(id):
 				_nodes[id] = _create(id)
+			(_nodes[id] as Node3D).visible = true
 			_update(id, _nodes[id])
 	for b in _blades:
 		if is_instance_valid(b) and b.is_visible_in_tree():
@@ -86,8 +102,13 @@ func _create(id: int) -> Node3D:
 	add_child(root)
 	var mi := MeshInstance3D.new()
 	mi.name = "Body"
-	mi.mesh = _mesh(w.e_kind[id], w.e_type[id], w.e_owner[id])
+	var variant: int = w.lodge_tribe.get(id, w.village_tribe.get(id, 0))
+	mi.mesh = _mesh(w.e_kind[id], w.e_type[id], w.e_owner[id], variant)
 	root.add_child(mi)
+	if w.e_kind[id] == Defs.K_TREASURE:
+		var tr: int = w.e_type[id]
+		if tr == 3 or tr == 5:
+			mi.set_instance_shader_parameter("glow", 0.35)
 	if w.e_kind[id] == Defs.K_BUILDING:
 		# Doors face the middle of the map.
 		root.rotation.y = PI * 0.5 if w.e_x[id] < w.map.width * Fx.HALF else -PI * 0.5
@@ -123,6 +144,9 @@ func _update(id: int, root: Node3D) -> void:
 			site.visible = false
 			body.visible = true
 			body.scale = Vector3.ONE
+	elif w.e_kind[id] == Defs.K_TREASURE:
+		var body: Node3D = root.get_node("Body")
+		body.position.y = 0.06 + sin(_time * 2.0 + id) * 0.04
 	elif w.e_kind[id] == Defs.K_RESOURCE:
 		var amount: float = float(Defs.NODES[w.e_type[id]]["amount"]) * 1000.0
 		var frac := clampf(w.e_prog[id] / amount, 0.0, 1.0)
@@ -140,7 +164,8 @@ func _update(id: int, root: Node3D) -> void:
 func show_ghost(btype: int, tx: int, ty: int, valid: bool, owner: int) -> void:
 	if btype != _ghost_type:
 		_ghost_type = btype
-		var m := MeshKit.building_mesh(btype, UnitView.TEAM_COLORS[owner]).duplicate() as ArrayMesh
+		var m := (MeshKit.lodge(UnitView.team_color(owner), 0) if btype == Defs.B_LODGE \
+				else MeshKit.building_mesh(btype, UnitView.team_color(owner))).duplicate() as ArrayMesh
 		m.surface_set_material(0, _ghost_mat)
 		_ghost.mesh = m
 	var sz: int = Defs.BUILDINGS[btype]["size"]

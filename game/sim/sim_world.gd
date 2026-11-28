@@ -67,6 +67,9 @@ class Player:
 	var kills := 0
 	var losses := 0
 	var gathered := PackedInt64Array([0, 0, 0])
+	var tribes: Dictionary = {} ## tribe index -> true once allied
+	var treasures := 0
+	var hero := NO_ID
 
 	func ship_cost() -> int:
 		return (Defs.SHIP_BASE + Defs.SHIP_STEP * ships_sent) * Fx.ONE
@@ -128,6 +131,15 @@ var rally: Dictionary = {} ## building id -> Vector2i (milli)
 var town_halls: Array[int] = []
 var node_ids: Array[int] = []
 var building_ids: Array[int] = []
+var treasure_ids: Array[int] = []
+var socket_ids: Array[int] = []
+var treasure_guards: Dictionary = {} ## treasure id -> Array[int] guardian ids
+var lodge_tribe: Dictionary = {} ## lodge building id -> tribe index
+var village_tribe: Dictionary = {} ## native village building id -> tribe index
+var rail_level := 1
+var rail_len := 0 ## route length (milli)
+var _rail_seg_len := PackedInt32Array()
+var rail_socket_s := PackedInt32Array() ## route position of each rail socket
 
 var orders: Dictionary = {} ## order id -> MoveOrder
 var next_order_id: int = 1
@@ -191,12 +203,106 @@ func setup_skirmish(num_players: int = 2) -> void:
 		players.append(pl)
 	for sp in map.node_spawns:
 		add_node(sp[0], sp[1], sp[2])
+	for v in map.villages:
+		var vb := add_building(Defs.GAIA, Defs.B_VILLAGE, v[1], v[2], true)
+		village_tribe[vb] = v[0]
+		_add_socket(v[0], v[3], v[4])
+	for sk in map.rail_sockets:
+		_add_socket(Defs.SOCKET_RAIL, sk.x, sk.y)
+	_setup_rail()
+	for t in map.treasure_spawns:
+		_add_treasure(t[0], t[1], t[2])
 	for p in num_players:
 		var s := map.starts[p]
 		var hall := add_building(p, Defs.B_TOWN_HALL, s.x - 2, s.y - 2, true)
 		for i in Defs.START_VILLAGERS:
 			_spawn_near(hall, Defs.U_VILLAGER, p)
+		players[p].hero = _spawn_near(hall, Defs.U_PATHFINDER, p)
 	_update_pop()
+
+
+func _add_socket(kind: int, tx: int, ty: int) -> int:
+	var id := _new_entity(Defs.K_SOCKET, Defs.GAIA, kind, tx * Fx.ONE + Fx.ONE, ty * Fx.ONE + Fx.ONE)
+	e_tx[id] = tx
+	e_ty[id] = ty
+	e_radius[id] = Fx.ONE
+	e_target[id] = NO_ID # building on the socket
+	socket_ids.append(id)
+	return id
+
+
+func _add_treasure(type: int, tx: int, ty: int) -> int:
+	var id := _new_entity(Defs.K_TREASURE, Defs.GAIA, type, tx * Fx.ONE + Fx.HALF, ty * Fx.ONE + Fx.HALF)
+	e_tx[id] = tx
+	e_ty[id] = ty
+	e_radius[id] = 350
+	treasure_ids.append(id)
+	var guards: Array[int] = []
+	var k := 0
+	for pair: Array in Defs.TREASURES[type]["guards"]:
+		for _n in int(pair[1]):
+			var ang := k * 2.4
+			var gx := e_x[id] + int(cos(ang) * 1800.0)
+			var gy := e_y[id] + int(sin(ang) * 1800.0)
+			var t := map.nearest_passable(gx / Fx.ONE, gy / Fx.ONE)
+			var g := add_unit(Defs.WILD, int(pair[0]), t.x * Fx.ONE + Fx.HALF, t.y * Fx.ONE + Fx.HALF)
+			e_ax[g] = e_x[g]
+			e_ay[g] = e_y[g]
+			guards.append(g)
+			k += 1
+	treasure_guards[id] = guards
+	return id
+
+
+func _setup_rail() -> void:
+	_rail_seg_len.clear()
+	rail_len = 0
+	var path := map.rail_path
+	for k in path.size() - 1:
+		var d := Fx.length((path[k + 1].x - path[k].x) * Fx.ONE, (path[k + 1].y - path[k].y) * Fx.ONE)
+		_rail_seg_len.append(d)
+		rail_len += d
+	rail_socket_s.clear()
+	for sid in socket_ids:
+		if e_type[sid] != Defs.SOCKET_RAIL:
+			continue
+		# Route position nearest to the socket.
+		var best := 0
+		var best_d := 0x7FFFFFFF
+		var s := 0
+		while s <= rail_len:
+			var p := rail_point(s)
+			var d := Fx.length(p.x - e_x[sid], p.y - e_y[sid])
+			if d < best_d:
+				best_d = d
+				best = s
+			s += 250
+		rail_socket_s.append(best)
+
+
+## Point (milli) at distance s along the rail route.
+func rail_point(s: int) -> Vector2i:
+	var path := map.rail_path
+	for k in _rail_seg_len.size():
+		var L := _rail_seg_len[k]
+		if s <= L or k == _rail_seg_len.size() - 1:
+			s = clampi(s, 0, L)
+			var ax := path[k].x * Fx.ONE + Fx.HALF
+			var ay := path[k].y * Fx.ONE + Fx.HALF
+			var bx := path[k + 1].x * Fx.ONE + Fx.HALF
+			var by := path[k + 1].y * Fx.ONE + Fx.HALF
+			return Vector2i(ax + (bx - ax) * s / maxi(L, 1), ay + (by - ay) * s / maxi(L, 1))
+		s -= L
+	return Vector2i(0, 0)
+
+
+## Route position of caravan k at a tick (ping-pong along the route).
+func cart_s(k: int, at_tick: int) -> int:
+	if rail_len <= 0:
+		return 0
+	var cycle := rail_len * 2
+	var s := (at_tick * Defs.RAIL_SPEED + k * cycle / Defs.RAIL_CARTS) % cycle
+	return s if s < rail_len else cycle - s
 
 
 # --- Entity creation ----------------------------------------------------------
@@ -303,7 +409,11 @@ func _eject_units(tx: int, ty: int, sz: int) -> void:
 func _spawn_near(building: int, type: int, owner: int) -> int:
 	var tx := e_tx[building]
 	var ty := e_ty[building]
-	var sz: int = Defs.BUILDINGS[e_type[building]]["size"]
+	var sz := 1
+	if e_kind[building] == Defs.K_BUILDING:
+		sz = Defs.BUILDINGS[e_type[building]]["size"]
+	elif e_kind[building] == Defs.K_SOCKET:
+		sz = 2
 	# Prefer the side facing the rally point / map center.
 	var cx := map.width * Fx.HALF
 	if rally.has(building):
@@ -322,7 +432,8 @@ func _spawn_near(building: int, type: int, owner: int) -> int:
 					var jx := int(rng.next_u32() % 600) - 300
 					var jy := int(rng.next_u32() % 600) - 300
 					return add_unit(owner, type, c.x * Fx.ONE + Fx.HALF + jx, c.y * Fx.ONE + Fx.HALF + jy)
-	return add_unit(owner, type, e_x[building], e_y[building] + sz * Fx.HALF + 600)
+	var t := map.nearest_passable(tx, ty)
+	return add_unit(owner, type, t.x * Fx.ONE + Fx.HALF, t.y * Fx.ONE + Fx.HALF)
 
 
 # --- Stats --------------------------------------------------------------------
@@ -369,7 +480,8 @@ func is_enemy(a_owner: int, b_owner: int) -> bool:
 
 ## Distance from a point to an entity's edge (milli).
 func dist_to(i: int, px: int, py: int) -> int:
-	if e_kind[i] == Defs.K_UNIT or (e_kind[i] == Defs.K_RESOURCE and not Defs.NODES[e_type[i]]["blocks"]):
+	var k := e_kind[i]
+	if k == Defs.K_UNIT or k == Defs.K_TREASURE or (k == Defs.K_RESOURCE and not Defs.NODES[e_type[i]]["blocks"]):
 		return maxi(0, Fx.length(e_x[i] - px, e_y[i] - py) - e_radius[i])
 	var r := e_radius[i]
 	var dx := maxi(absi(px - e_x[i]) - r, 0)
@@ -433,6 +545,10 @@ func _apply(cmd: Dictionary) -> void:
 			_cmd_ship(p, int(cmd["c"]))
 		"rally":
 			_cmd_rally(p, int(cmd["e"]), int(cmd["x"]), int(cmd["y"]))
+		"ransom":
+			_cmd_ransom(p)
+		"rail_upgrade":
+			_cmd_rail_upgrade(p)
 		"resign":
 			_defeat(p)
 
@@ -442,7 +558,7 @@ func _own_units(p: int, ids: Array) -> Array[int]:
 	for v in ids:
 		var id := int(v)
 		if id >= 0 and id < entity_count and e_alive[id] == 1 and e_owner[id] == p \
-				and e_kind[id] == Defs.K_UNIT:
+				and e_kind[id] == Defs.K_UNIT and e_hp[id] > 0:
 			out.append(id)
 	return out
 
@@ -536,15 +652,56 @@ func can_place(player: int, btype: int, tx: int, ty: int) -> bool:
 	var d: Dictionary = Defs.BUILDINGS[btype]
 	if int(d["age"]) > players[player].age:
 		return false
+	if d.has("socket") and socket_at(btype, tx, ty) == NO_ID:
+		return false
 	return map.rect_is(tx, ty, int(d["size"]), SimMap.T_GRASS)
+
+
+## The free socket a socket building would occupy at (tx, ty), or NO_ID.
+func socket_at(btype: int, tx: int, ty: int) -> int:
+	var d: Dictionary = Defs.BUILDINGS[btype]
+	if not d.has("socket"):
+		return NO_ID
+	var rail: bool = d["socket"] == "rail"
+	for sid in socket_ids:
+		if e_tx[sid] == tx and e_ty[sid] == ty and e_target[sid] == NO_ID \
+				and (e_type[sid] == Defs.SOCKET_RAIL) == rail:
+			return sid
+	return NO_ID
+
+
+## Nearest free socket for a building type to a tile, within max_d tiles.
+func nearest_socket(btype: int, x: int, y: int, max_d: int = 8) -> int:
+	var d: Dictionary = Defs.BUILDINGS[btype]
+	if not d.has("socket"):
+		return NO_ID
+	var rail: bool = d["socket"] == "rail"
+	var best := NO_ID
+	var best_d := max_d * Fx.ONE
+	for sid in socket_ids:
+		if e_target[sid] != NO_ID or (e_type[sid] == Defs.SOCKET_RAIL) != rail:
+			continue
+		var dd := Fx.length(e_x[sid] - x * Fx.ONE, e_y[sid] - y * Fx.ONE)
+		if dd < best_d:
+			best_d = dd
+			best = sid
+	return best
+
+
+## Units a building can train (Trading Lodges train their tribe's warriors).
+func trains_of(b: int) -> Array:
+	if e_type[b] == Defs.B_LODGE:
+		return [Defs.TRIBES[lodge_tribe.get(b, 0)]["unit"]] if lodge_tribe.has(b) else []
+	return Defs.BUILDINGS[e_type[b]]["trains"]
 
 
 func _cmd_build(player: int, members: Array[int], btype: int, tx: int, ty: int) -> void:
 	if btype < 0 or btype >= Defs.BUILDINGS.size():
 		return
 	var builders: Array[int] = []
+	var socket_bld := Defs.BUILDINGS[btype].has("socket") if btype >= 0 and btype < Defs.BUILDINGS.size() else false
 	for id in members:
-		if e_type[id] == Defs.U_VILLAGER:
+		if e_type[id] == Defs.U_VILLAGER or (socket_bld and e_type[id] == Defs.U_PATHFINDER):
 			builders.append(id)
 	if builders.is_empty():
 		return
@@ -553,7 +710,12 @@ func _cmd_build(player: int, members: Array[int], btype: int, tx: int, ty: int) 
 	if not can_place(player, btype, tx, ty) or not pl.can_afford(d["cost"]):
 		return
 	pl.pay(d["cost"])
+	var sock := socket_at(btype, tx, ty)
 	var b := add_building(player, btype, tx, ty, false)
+	if sock != NO_ID:
+		e_target[sock] = b
+		if e_type[sock] != Defs.SOCKET_RAIL:
+			lodge_tribe[b] = e_type[sock]
 	_cmd_help_build(player, builders, b)
 
 
@@ -565,8 +727,9 @@ func _cmd_help_build(player: int, members: Array[int], target: int) -> void:
 		if Defs.BUILDINGS[e_type[target]].has("src"):
 			_cmd_gather(player, members, target, -1, -1)
 		return
+	var socket_bld: bool = Defs.BUILDINGS[e_type[target]].has("socket")
 	for id in members:
-		if e_type[id] != Defs.U_VILLAGER:
+		if e_type[id] != Defs.U_VILLAGER and not (socket_bld and e_type[id] == Defs.U_PATHFINDER):
 			continue
 		_set_idle(id)
 		e_task[id] = TK_BUILD
@@ -578,8 +741,7 @@ func _cmd_train(player: int, b: int, utype: int, n: int) -> void:
 		return
 	if e_state[b] != BS_ACTIVE:
 		return
-	var bd: Dictionary = Defs.BUILDINGS[e_type[b]]
-	if not (bd["trains"] as Array).has(utype):
+	if not trains_of(b).has(utype):
 		return
 	var ud: Dictionary = Defs.UNITS[utype]
 	var pl := players[player]
@@ -636,6 +798,42 @@ func _cmd_ship(player: int, deck_idx: int) -> void:
 	pl.used[deck_idx] = 1
 	pl.ship_card = pl.deck[deck_idx]
 	pl.ship_tick = tick + Defs.SHIP_DELAY
+
+
+func _cmd_ransom(player: int) -> void:
+	var pl := players[player]
+	var h := pl.hero
+	if h == NO_ID or e_alive[h] == 0 or e_hp[h] > 0:
+		return
+	var hall := _first_hall(player)
+	var cost := [0, 0, 200]
+	if hall == NO_ID or not pl.can_afford(cost):
+		return
+	pl.pay(cost)
+	var t := map.nearest_passable(e_tx[hall] + 5, e_ty[hall] + 2)
+	e_x[h] = t.x * Fx.ONE + Fx.HALF
+	e_y[h] = t.y * Fx.ONE + Fx.HALF
+	_revive(h)
+
+
+func _cmd_rail_upgrade(player: int) -> void:
+	if rail_level >= 3:
+		return
+	var pl := players[player]
+	var next := rail_level + 1
+	if pl.age < next:
+		return
+	var owns := false
+	for sid in socket_ids:
+		var b := e_target[sid]
+		if e_type[sid] == Defs.SOCKET_RAIL and b != NO_ID and e_alive[b] == 1 and e_owner[b] == player \
+				and e_state[b] == BS_ACTIVE:
+			owns = true
+	if not owns or not pl.can_afford(Defs.RAIL_UPGRADE_COST[next]):
+		return
+	pl.pay(Defs.RAIL_UPGRADE_COST[next])
+	rail_level = next
+	events.append(["rail", player, rail_level])
 
 
 func _cmd_rally(player: int, b: int, x: int, y: int) -> void:
@@ -783,6 +981,8 @@ func step() -> void:
 	_update_players()
 	_rebuild_spatial()
 	_update_buildings()
+	_update_rail()
+	_update_treasures()
 	_update_units()
 	_move_units()
 	_cleanup_dead()
@@ -885,7 +1085,7 @@ func _rebuild_spatial() -> void:
 		if e_alive[i] == 0:
 			continue
 		var kind := e_kind[i]
-		if kind == Defs.K_RESOURCE:
+		if kind != Defs.K_UNIT and kind != Defs.K_BUILDING:
 			continue
 		var c := (e_y[i] / Fx.ONE / COARSE) * _coarse_w + (e_x[i] / Fx.ONE / COARSE)
 		_coarse_next[i] = _coarse_head[c]
@@ -911,7 +1111,7 @@ func find_enemy(owner: int, x: int, y: int, radius: int, units_only: bool = fals
 		for cx in range(maxi(ccx - cr, 0), mini(ccx + cr, _coarse_w - 1) + 1):
 			var j := _coarse_head[cy * _coarse_w + cx]
 			while j != -1:
-				if is_enemy(owner, e_owner[j]):
+				if is_enemy(owner, e_owner[j]) and e_hp[j] > 0:
 					var d := dist_to(j, x, y)
 					if d <= radius:
 						if e_kind[j] == Defs.K_UNIT:
@@ -925,12 +1125,80 @@ func find_enemy(owner: int, x: int, y: int, radius: int, units_only: bool = fals
 	return best if best != NO_ID else best_b
 
 
+func _update_rail() -> void:
+	if rail_len <= 0:
+		return
+	for k in Defs.RAIL_CARTS:
+		var s0 := cart_s(k, tick - 1)
+		var s1 := cart_s(k, tick)
+		var lo := mini(s0, s1)
+		var hi := maxi(s0, s1)
+		var j := 0
+		for sid in socket_ids:
+			if e_type[sid] != Defs.SOCKET_RAIL:
+				continue
+			var ss := rail_socket_s[j]
+			j += 1
+			if ss < lo or ss >= hi or absi(s1 - s0) > Defs.RAIL_SPEED * 2:
+				continue
+			var b := e_target[sid]
+			if b == NO_ID or e_alive[b] == 0 or e_state[b] != BS_ACTIVE or e_owner[b] >= players.size():
+				continue
+			var pl := players[e_owner[b]]
+			pl.res[Defs.R_GOLD] += Defs.RAIL_GOLD[rail_level] * Fx.ONE
+			pl.gathered[Defs.R_GOLD] += Defs.RAIL_GOLD[rail_level] * Fx.ONE
+			pl.renown += Defs.RAIL_RENOWN[rail_level] * Fx.ONE
+			events.append(["rail_pay", b])
+
+
+func _update_treasures() -> void:
+	for t in treasure_ids:
+		if e_alive[t] == 0 or (tick + t) % 5 != 0:
+			continue
+		var guarded := false
+		for g in treasure_guards[t]:
+			if e_alive[g] == 1:
+				guarded = true
+				break
+		if guarded:
+			continue
+		# First player unit (lowest id) standing on it claims it.
+		var tx := e_x[t] / Fx.ONE
+		var ty := e_y[t] / Fx.ONE
+		var finder := NO_ID
+		for cy in range(ty - 1, ty + 2):
+			for cx in range(tx - 1, tx + 2):
+				if not map.in_bounds(cx, cy):
+					continue
+				var j := _cell_head[cy * map.width + cx]
+				while j != -1:
+					if e_owner[j] < players.size() and e_hp[j] > 0 \
+							and Fx.length(e_x[j] - e_x[t], e_y[j] - e_y[t]) < 1300 \
+							and (finder == NO_ID or j < finder):
+						finder = j
+					j = _cell_next[j]
+		if finder == NO_ID:
+			continue
+		var pl := players[e_owner[finder]]
+		var reward: Dictionary = Defs.TREASURES[e_type[t]]
+		_apply_effect(pl, reward, t)
+		if reward.has("renown"):
+			pl.renown += int(reward["renown"]) * Fx.ONE
+		pl.treasures += 1
+		e_alive[t] = 0
+		events.append(["treasure", pl.id, e_type[t], t])
+
+
 func _update_buildings() -> void:
 	for b in building_ids:
 		if e_alive[b] == 0 or e_state[b] != BS_ACTIVE:
 			continue
 		var owner := e_owner[b]
+		if owner >= players.size():
+			continue
 		var d: Dictionary = Defs.BUILDINGS[e_type[b]]
+		if e_type[b] == Defs.B_LODGE and (tick + b) % 10 == 0:
+			players[owner].renown += 2 * Fx.ONE
 		# Production.
 		var q: Array = queues[b]
 		if not q.is_empty():
@@ -993,6 +1261,9 @@ func _update_units() -> void:
 	for i in entity_count:
 		if e_alive[i] == 0 or e_kind[i] != Defs.K_UNIT:
 			continue
+		if e_hp[i] <= 0:
+			_think_knocked_out(i)
+			continue
 		if e_cd[i] > 0:
 			e_cd[i] -= 1
 		match e_task[i]:
@@ -1011,6 +1282,34 @@ func _update_units() -> void:
 				_think_build(i)
 
 
+## A knocked-out hero is revived by a friendly unit staying close.
+func _think_knocked_out(i: int) -> void:
+	var w := map.width
+	var tx := e_x[i] / Fx.ONE
+	var ty := e_y[i] / Fx.ONE
+	var helped := false
+	for cy in range(maxi(ty - 1, 0), mini(ty + 2, map.height)):
+		for cx in range(maxi(tx - 1, 0), mini(tx + 2, w)):
+			var j := _cell_head[cy * w + cx]
+			while j != -1:
+				if j != i and e_owner[j] == e_owner[i] and e_hp[j] > 0 \
+						and Fx.length(e_x[j] - e_x[i], e_y[j] - e_y[i]) < 1600:
+					helped = true
+				j = _cell_next[j]
+	if helped:
+		e_prog[i] += 1
+		if e_prog[i] >= 60:
+			_revive(i)
+
+
+func _revive(i: int) -> void:
+	e_hp[i] = e_maxhp[i] / 2
+	e_prog[i] = 0
+	e_state[i] = 0
+	_set_idle(i)
+	events.append(["revive", i])
+
+
 func _scan_due(i: int, period: int) -> bool:
 	return (tick + i) % period == 0
 
@@ -1024,8 +1323,9 @@ func _think_idle(i: int) -> void:
 		e_task[i] = TK_ATTACK
 		e_target[i] = t
 		e_flags[i] = F_AUTO_TARGET
-		e_ax[i] = e_x[i]
-		e_ay[i] = e_y[i]
+		if e_owner[i] != Defs.WILD: # guardians keep their lair as home
+			e_ax[i] = e_x[i]
+			e_ay[i] = e_y[i]
 
 
 func _think_amove(i: int) -> void:
@@ -1046,6 +1346,11 @@ func _think_amove(i: int) -> void:
 
 func _end_attack(i: int) -> void:
 	var flags := e_flags[i]
+	if e_owner[i] == Defs.WILD:
+		_set_idle(i)
+		e_task[i] = TK_MOVE
+		nav_to(i, e_ax[i], e_ay[i], 600)
+		return
 	if flags & F_RESUME_AMOVE:
 		e_target[i] = NO_ID
 		e_flags[i] = 0
@@ -1060,7 +1365,7 @@ func _end_attack(i: int) -> void:
 
 func _think_attack(i: int) -> void:
 	var t := e_target[i]
-	if not _valid_entity(t) or not is_enemy(e_owner[i], e_owner[t]):
+	if not _valid_entity(t) or not is_enemy(e_owner[i], e_owner[t]) or e_hp[t] <= 0:
 		# Look for the next target nearby before giving up.
 		var d0: Dictionary = Defs.UNITS[e_type[i]]
 		if e_type[i] != Defs.U_VILLAGER:
@@ -1121,12 +1426,13 @@ func _hit(attacker: int, target: int, base: int, mult: Dictionary, ranged: bool)
 	# Units under attack while idle or working fight back (villagers don't).
 	if e_kind[target] == Defs.K_UNIT and e_type[target] != Defs.U_VILLAGER \
 			and (e_task[target] == TK_IDLE or e_task[target] == TK_MOVE and e_mv[target] == MV_NONE):
-		if e_kind[attacker] == Defs.K_UNIT:
+		if e_kind[attacker] == Defs.K_UNIT and e_hp[target] > 0:
 			e_task[target] = TK_ATTACK
 			e_target[target] = attacker
 			e_flags[target] = F_AUTO_TARGET
-			e_ax[target] = e_x[target]
-			e_ay[target] = e_y[target]
+			if e_owner[target] != Defs.WILD:
+				e_ax[target] = e_x[target]
+				e_ay[target] = e_y[target]
 
 
 ## Gather source of a target: SRC_* for nodes/buildings, SRC_TREE for trees.
@@ -1292,7 +1598,12 @@ func _think_build(i: int) -> void:
 		e_prog[t] = 0
 		e_hp[t] = e_maxhp[t]
 		var cost: Array = d["cost"]
-		players[e_owner[i]].renown += (int(cost[0]) + int(cost[1]) + int(cost[2])) * Fx.ONE / Defs.RENOWN_BUILD_DIV
+		var pl := players[e_owner[i]]
+		pl.renown += (int(cost[0]) + int(cost[1]) + int(cost[2])) * Fx.ONE / Defs.RENOWN_BUILD_DIV
+		if lodge_tribe.has(t) and not pl.tribes.has(lodge_tribe[t]):
+			var tribe: Dictionary = Defs.TRIBES[lodge_tribe[t]]
+			pl.tribes[lodge_tribe[t]] = true
+			_apply_effect(pl, tribe, t)
 		events.append(["built", t])
 
 
@@ -1482,6 +1793,9 @@ func _kill(i: int) -> void:
 			var sz: int = Defs.BUILDINGS[e_type[i]]["size"]
 			map.set_rect(e_tx[i], e_ty[i], e_tx[i] + sz - 1, e_ty[i] + sz - 1, SimMap.T_GRASS)
 			queues[i] = []
+			for sid in socket_ids:
+				if e_target[sid] == i:
+					e_target[sid] = NO_ID
 		Defs.K_RESOURCE:
 			if Defs.NODES[e_type[i]]["blocks"]:
 				var sz: int = Defs.NODES[e_type[i]]["size"]
@@ -1490,7 +1804,15 @@ func _kill(i: int) -> void:
 
 func _cleanup_dead() -> void:
 	for i in entity_count:
-		if e_alive[i] == 1 and e_hp[i] <= 0 and e_kind[i] != Defs.K_RESOURCE:
+		if e_alive[i] == 1 and e_hp[i] <= 0 and (e_kind[i] == Defs.K_UNIT or e_kind[i] == Defs.K_BUILDING):
+			if e_kind[i] == Defs.K_UNIT and e_type[i] == Defs.U_PATHFINDER:
+				if e_state[i] == 0:
+					_set_idle(i)
+					e_state[i] = 1 # knocked out
+					e_prog[i] = 0
+					events.append(["ko", i])
+				e_hp[i] = 0
+				continue
 			_kill(i)
 
 
@@ -1576,4 +1898,5 @@ func state_hash() -> int:
 		hsh = Fx.hash_mix(hsh, pl.age)
 	hsh = Fx.hash_mix(hsh, rng.state)
 	hsh = Fx.hash_mix(hsh, map.version)
+	hsh = Fx.hash_mix(hsh, rail_level)
 	return hsh

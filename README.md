@@ -4,35 +4,46 @@ A mobile real-time strategy game for Android, built with Godot 4. It's set in an
 1700s flintlock-fantasy world, and its depth is inspired by Age of Empires III: ages, a card
 deck shipped from your Capital, an explorer hero, and hard unit counters.
 
-![Phase 1 base](docs/screenshots/phase1-base.png)
+![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: Phase 1 (core loop) is playable
+## Status: Phase 2 (frontier systems), playable
 
 You play a skirmish against an AI (Easy, Normal or Hard). Both sides are the Aurelian Empire.
 
-- **Economy**
-  - Food, Wood and Gold come from berries, elk, trees, gold mines, Mills and Plantations.
-  - Gathering needs no drop-off, as in AoE3.
-  - Forests recede as they're cut.
-- **Construction**: Settlers build Houses, Mills, Plantations, Barracks, Stables,
-  Foundries and Outposts. Sites rise from the ground as they're built.
-- **Military**: 7 unit types with a hard counter web.
-  - Fusilier, Chasseur and Pikeguard (infantry)
-  - Cuirassier and Dragoon (cavalry)
-  - Field Gun and Long Gun (artillery)
-- **Ages**: Expedition, then Colony, then Citadel. At each advance you choose one of three
-  **Ministers** for a reward.
-- **Capital shipments**: everything earns **Renown**. Spend it to ship 18 cards: resources,
-  settlers, troops, and economic or military upgrades.
-- **Skirmish AI**: it booms, times its age-ups, ships cards, builds counter-armies, defends
-  and attacks in waves.
-- **Win condition**: destroy the enemy Town Hall.
-- **Deterministic lockstep sim**: integer math, threaded flow fields built from map
-  snapshots, and state hashing. It's ready for multiplayer.
+**Phase 2 adds**
+- **Pathfinder hero**: scouts, fights treasure guardians and builds Trading Lodges and Rail
+  Stations. A hero is never killed, only knocked out. A friendly unit standing close revives
+  them, or you can ransom them at the Town Hall.
+- **Treasures**: 12 per map, guarded by wolves, grizzlies and bandits. Rewards include
+  resources, Renown, settlers or a gathering relic.
+- **Native tribes**: build a **Trading Lodge** beside a village.
+  - The **Antlered Nomads** give you Elk Lancer raiders.
+  - The **Hillforge Guild** gives you Ironbeard Gunners.
+  - Each tribe also grants an economic bonus.
+- **Aether Rail**: a trade route with caravans. A **Rail Station** earns gold and Renown each
+  time a caravan passes. You can upgrade the line to Steam Rail and then the Aether Express.
+- **Fog of war**: unexplored land is dark and enemies hide outside your sight. There's also
+  a **minimap** that rotates with the camera; tap or drag it to jump.
+- **New UI**:
+  - Parchment and wood panels, with Fredoka and Cinzel Decorative fonts
+  - Vector icons, plus portraits rendered from the game's own 3D models
+  - A Renown ring around the Ship button
+  - Layout that respects the safe area of phones with notches or rounded corners
+- **Faster pace**: units move about 60% faster. AI-vs-AI games reach Age II at about 4 min
+  and usually end within 15-20 min.
+
+**From Phase 1**
+- An economy with no drop-off.
+- 3 Ages, each with a choice of Ministers.
+- 18 Capital cards.
+- A hard counter web with 9 trainable military units.
+- A deterministic skirmish AI.
+- A lockstep-ready simulation.
 
 | | |
 |---|---|
-| ![Battle](docs/screenshots/phase1-battle.png) | ![Cards](docs/screenshots/phase1-cards.png) |
+| ![Hero](docs/screenshots/phase2-hero.png) | ![Cards](docs/screenshots/phase2-cards.png) |
+| ![Native village](docs/screenshots/phase2-village.png) | ![Battle](docs/screenshots/phase1-battle.png) |
 
 See the docs for the full plan:
 
@@ -57,12 +68,15 @@ See the docs for the full plan:
 | Double-tap your unit | Select all of that type on screen |
 | **Box** button, then drag | Box-select |
 | Tap ground / berries / elk / trees / mine | Move / gather (with Settlers) |
+| Tap a treasure | Send units to fight its guards and claim it |
+| Tap a free socket (village or rail) | Settlers or the Pathfinder build a Trading Lodge / Rail Station there |
 | Tap an enemy | Attack |
 | Tap your construction site, Mill or Plantation | Build / work it (with Settlers) |
 | Tap a building | Select it: train units, **Age Up** (Town Hall), and tap the map to set a rally point |
 | Command card (bottom right) | Build menu for Settlers; **Attack move** / **Stop** for troops |
 | **Ship** (top right, glows when ready) | Choose a Capital card |
-| **Idle** / **Army** / **Home** | Next idle Settler / select the army / jump to your base |
+| Round buttons (bottom right) | Box-select, next idle Settler (with count), army, Pathfinder, home |
+| Minimap | Tap or drag to move the camera |
 | One finger / pinch / twist | Pan / zoom / rotate the camera |
 
 On desktop: left-click selects, right-click commands, the mouse wheel zooms, WASD pans, and
@@ -103,6 +117,13 @@ secrets:
 - `ANDROID_RELEASE_KEYSTORE_PASSWORD`
 
 Never commit keystores.
+
+## Credits
+
+These fonts are under the SIL Open Font License 1.1. The licenses are in `game/ui/fonts/`.
+
+- **Fredoka** © The Fredoka Project Authors
+- **Cinzel Decorative** © Natanael Gama
 
 ## Layout
 

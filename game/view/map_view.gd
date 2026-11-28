@@ -98,25 +98,26 @@ func _build_ground(seed_value: int) -> void:
 			st.add_index(i3)
 			st.add_index(i2)
 	var mesh := st.commit()
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 1.0
-	mat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
-	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-	mesh.surface_set_material(0, mat)
+	mesh.surface_set_material(0, world_material())
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 
 
-func _scenery_material() -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 1.0
-	mat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
-	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-	return mat
+static var _world_mat: ShaderMaterial = null
+
+
+## Shared vertex-color toon material that respects the fog of war.
+static func world_material() -> ShaderMaterial:
+	if _world_mat == null:
+		_world_mat = ShaderMaterial.new()
+		_world_mat.shader = load("res://view/world.gdshader")
+	return _world_mat
+
+
+func _scenery_material() -> ShaderMaterial:
+	return world_material()
 
 
 func _build_scenery(seed_value: int) -> void:

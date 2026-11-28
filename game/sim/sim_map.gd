@@ -18,6 +18,13 @@ var wood: PackedInt32Array ## milli-wood left in each forest tile
 var starts: Array[Vector2i] = []
 ## Resource spawns: [node type, tile x, tile y] (top-left tile).
 var node_spawns: Array = []
+## Treasure spawns: [treasure type, tile x, tile y].
+var treasure_spawns: Array = []
+## Native villages: [tribe, village tx, ty, socket tx, ty].
+var villages: Array = []
+## Aether Rail polyline (tile coordinates) and station sockets (top-left).
+var rail_path: Array[Vector2i] = []
+var rail_sockets: Array[Vector2i] = []
 ## Bumped every time passability changes. Flow fields built on an older
 ## version are rebuilt.
 var version: int = 0
@@ -166,6 +173,10 @@ func _circle(cx: int, cy: int, r: int, kind: int, rng: DetRng, max_x: int) -> vo
 				terrain[idx(x, y)] = kind
 
 
+static func _mirror_x(x: int, size: int, w: int) -> int:
+	return w - x - size
+
+
 ## Builds a deterministic, mirrored 2-player map from a seed.
 static func generate(w: int, h: int, seed_value: int) -> SimMap:
 	var m := SimMap.new(w, h)
@@ -173,6 +184,7 @@ static func generate(w: int, h: int, seed_value: int) -> SimMap:
 	var half := w / 2
 	var s0 := Vector2i(20, h / 2)
 	m.starts = [s0, Vector2i(w - 1 - s0.x, s0.y)]
+	var reserved: Array[Vector3i] = [Vector3i(s0.x, s0.y, START_CLEAR_RADIUS + 4)]
 
 	# Forests and rocks on the left half; the right half is a mirror image.
 	var blob_count := (half * h) / 330
@@ -193,43 +205,80 @@ static func generate(w: int, h: int, seed_value: int) -> SimMap:
 	m._circle(s0.x - 13, s0.y + 9, 4, T_FOREST, rng, half)
 	m._circle(s0.x - 12, s0.y - 10, 3, T_FOREST, rng, half)
 	m._circle(s0.x + 4, s0.y + 15, 3, T_FOREST, rng, half)
-	# Clear the middle and a lane between the bases.
+	# A lane between the bases and an open middle.
 	for x in range(s0.x, half):
 		for y in range(h / 2 - 3, h / 2 + 4):
 			if m.terrain[m.idx(x, y)] == T_FOREST and (x + y) % 5 != 0:
 				m.terrain[m.idx(x, y)] = T_GRASS
 	m._circle(half, h / 2, 8, T_GRASS, null, half)
 
+	# Aether Rail along the north edge, with two station sockets per side.
+	var rail_left: Array[Vector2i] = [Vector2i(3, 15), Vector2i(26, 10), Vector2i(half - 1, 10)]
+	m._clear_polyline(rail_left, 2, half)
+	var socks_left: Array[Vector2i] = [Vector2i(16, 14), Vector2i(46, 12)]
+	for sk in socks_left:
+		m._clear_rect(sk.x - 1, sk.y - 1, sk.x + 2, sk.y + 2, half)
+		reserved.append(Vector3i(sk.x + 1, sk.y + 1, 4))
+	for pt in rail_left:
+		reserved.append(Vector3i(pt.x, pt.y, 3))
+
+	# Native villages: Antlered Nomads to the south, Hillforge Guild north.
+	var vill_left := [[0, 34, h - 40], [1, 42, 32]]
+	for v in vill_left:
+		var vx: int = v[1]
+		var vy: int = v[2]
+		m._circle(vx + 2, vy + 1, 6, T_GRASS, null, half)
+		m.villages.append([v[0], vx, vy, vx + 4, vy])
+		reserved.append(Vector3i(vx + 2, vy + 1, 8))
+
 	# Resources (left half; mirrored below).
 	var spawns: Array = []
-	# Berries near the base.
 	for i in 5:
 		spawns.append([Defs.N_BERRY, s0.x + 6 + (i % 3) * 2, s0.y - 8 - (i / 3) * 2])
-	# Home herd.
 	for i in 8:
 		spawns.append([Defs.N_DEER, s0.x + 8 + (i % 4) * 2, s0.y + 8 + (i / 4) * 2])
-	# Home mine and a second one further out.
 	spawns.append([Defs.N_MINE, s0.x - 7, s0.y - 4])
 	spawns.append([Defs.N_MINE, s0.x + 16, s0.y + 22])
 	spawns.append([Defs.N_MINE, s0.x + 18, s0.y - 24])
-	# Outer herds and mines.
-	for k in 3:
-		var hx := rng.range_int(s0.x + 12, half - 6)
-		var hy := rng.range_int(8, h - 8)
-		for i in 6:
-			spawns.append([Defs.N_DEER, hx + (i % 3) * 2, hy + (i / 3) * 2])
-	for k in 2:
-		spawns.append([Defs.N_MINE, rng.range_int(s0.x + 20, half - 6), rng.range_int(10, h - 12)])
 	spawns.append([Defs.N_MINE, half - 2, h / 2 - 10])
+	for k in 3:
+		var pos := m._free_spot(rng, s0.x + 12, half - 8, 10, h - 10, reserved, 6)
+		if pos.x < 0:
+			continue
+		reserved.append(Vector3i(pos.x + 2, pos.y + 1, 5))
+		for i in 6:
+			spawns.append([Defs.N_DEER, pos.x + (i % 3) * 2, pos.y + (i / 3) * 2])
+	for k in 2:
+		var pos := m._free_spot(rng, s0.x + 20, half - 6, 12, h - 14, reserved, 5)
+		if pos.x >= 0:
+			reserved.append(Vector3i(pos.x + 1, pos.y + 1, 4))
+			spawns.append([Defs.N_MINE, pos.x, pos.y])
+
+	# Treasures: easier ones near home, richer ones further out.
+	var tspawns: Array = []
+	for k in 6:
+		var pos := m._free_spot(rng, 6, half - 4, 8, h - 8, reserved, 6)
+		if pos.x < 0:
+			continue
+		reserved.append(Vector3i(pos.x, pos.y, 5))
+		var d := Vector2(pos - s0).length()
+		var t: int
+		if d < 34:
+			t = rng.range_int(0, 2)
+		elif d < 52:
+			t = [2, 4][rng.range_int(0, 2)]
+		else:
+			t = [3, 5, 2][rng.range_int(0, 3)]
+		tspawns.append([t, pos.x, pos.y])
+		m._circle(pos.x, pos.y, 2, T_GRASS, null, half)
 
 	# Clear land under and around each node.
 	for sp in spawns:
 		var nd: Dictionary = Defs.NODES[sp[0]]
 		var sz: int = nd["size"]
-		for y in range(sp[2] - 1, sp[2] + sz + 1):
-			for x in range(sp[1] - 1, mini(sp[1] + sz + 1, half)):
-				if m.in_bounds(x, y):
-					m.terrain[m.idx(x, y)] = T_GRASS
+		m._clear_rect(sp[1] - 1, sp[2] - 1, sp[1] + sz, sp[2] + sz, half)
+	for v in m.villages:
+		m._clear_rect(v[1] - 1, v[2] - 1, v[3] + 2, v[4] + 3, half)
 
 	# Mirror the left half onto the right half.
 	for y in h:
@@ -240,7 +289,21 @@ static func generate(w: int, h: int, seed_value: int) -> SimMap:
 	for sp in spawns:
 		var sz: int = Defs.NODES[sp[0]]["size"]
 		m.node_spawns.append([sp[0], sp[1], sp[2]])
-		m.node_spawns.append([sp[0], w - sp[1] - sz, sp[2]])
+		m.node_spawns.append([sp[0], _mirror_x(sp[1], sz, w), sp[2]])
+	for t in tspawns:
+		m.treasure_spawns.append([t[0], t[1], t[2]])
+		m.treasure_spawns.append([t[0], w - 1 - t[1], t[2]])
+	var vl := m.villages.duplicate()
+	m.villages = []
+	for v in vl:
+		m.villages.append(v)
+		m.villages.append([v[0], _mirror_x(v[1], 3, w), v[2], _mirror_x(v[3], 2, w), v[4]])
+	m.rail_path = rail_left.duplicate()
+	for k in range(rail_left.size() - 1, -1, -1):
+		m.rail_path.append(Vector2i(w - 1 - rail_left[k].x, rail_left[k].y))
+	m.rail_sockets = socks_left.duplicate()
+	for k in range(socks_left.size() - 1, -1, -1):
+		m.rail_sockets.append(Vector2i(_mirror_x(socks_left[k].x, 2, w), socks_left[k].y))
 
 	for i in w * h:
 		if m.terrain[i] == T_FOREST:
@@ -249,6 +312,40 @@ static func generate(w: int, h: int, seed_value: int) -> SimMap:
 	m._remove_unreachable(s0 + Vector2i(3, 3))
 	m.rebuild_neighbors()
 	return m
+
+
+func _clear_rect(x0: int, y0: int, x1: int, y1: int, max_x: int) -> void:
+	for y in range(y0, y1 + 1):
+		for x in range(x0, mini(x1 + 1, max_x)):
+			if in_bounds(x, y):
+				terrain[idx(x, y)] = T_GRASS
+
+
+func _clear_polyline(pts: Array[Vector2i], r: int, max_x: int) -> void:
+	for k in pts.size() - 1:
+		var a := pts[k]
+		var b := pts[k + 1]
+		var n := maxi(absi(b.x - a.x), absi(b.y - a.y))
+		for s in n + 1:
+			var p := a + (b - a) * s / maxi(n, 1)
+			_clear_rect(p.x - r, p.y - r, p.x + r, p.y + r, max_x)
+
+
+## A random spot in a box that keeps `gap` tiles from every reserved circle.
+func _free_spot(rng: DetRng, x0: int, x1: int, y0: int, y1: int, reserved: Array[Vector3i], gap: int) -> Vector2i:
+	for _try in 40:
+		var x := rng.range_int(x0, x1)
+		var y := rng.range_int(y0, y1)
+		var ok := true
+		for r in reserved:
+			var dx := x - r.x
+			var dy := y - r.y
+			if dx * dx + dy * dy < (r.z + gap) * (r.z + gap):
+				ok = false
+				break
+		if ok:
+			return Vector2i(x, y)
+	return Vector2i(-1, -1)
 
 
 ## Fills grass that can't be reached from `from` with forest, so every open

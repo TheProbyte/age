@@ -6,10 +6,19 @@ extends Node3D
 ## units, selection rings and health bars.
 
 const TEAM_COLORS: Array[Color] = [Color("3d6fd1"), Color("d14a3d"), Color("3dae5a"), Color("d1a53d")]
+const WILD_COLOR := Color("5a4a3e")
+
+
+static func team_color(owner: int) -> Color:
+	if owner < TEAM_COLORS.size():
+		return TEAM_COLORS[owner]
+	return WILD_COLOR
 const STRIDE := 16 ## 12 floats transform + 4 floats custom data
 const CORPSE_TIME := 6.0
 
 var world: SimWorld
+var fog: FogOfWar
+var local_player := 0
 var _mm: Array[MultiMesh] = []
 var _bufs: Array[PackedFloat32Array] = []
 var _caps: PackedInt32Array = PackedInt32Array()
@@ -31,6 +40,7 @@ func setup(p_world: SimWorld) -> void:
 	world = p_world
 	for c in TEAM_COLORS:
 		_team_lin.append(c.srgb_to_linear())
+	_team_lin.append(WILD_COLOR.srgb_to_linear())
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://view/unit.gdshader")
 	for t in Defs.UNITS.size():
@@ -153,6 +163,7 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 	for i in w.entity_count:
 		if w.e_alive[i] == 1 and w.e_kind[i] == Defs.K_UNIT:
 			_counts[w.e_type[i]] += 1
+	var team_n := _team_lin.size()
 	for c in _corpses:
 		_counts[c[0]] += 1
 	for t in _counts.size():
@@ -169,6 +180,8 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 			continue
 		var kind := w.e_kind[i]
 		if kind == Defs.K_UNIT:
+			if fog != null and w.e_owner[i] != local_player and not fog.is_visible(w.e_x[i], w.e_y[i]):
+				continue
 			var t := w.e_type[i]
 			var dx := float(_cur_x[i] - _prev_x[i])
 			var dz := float(_cur_y[i] - _prev_y[i])
@@ -194,10 +207,14 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 			elif w.e_task[i] == SimWorld.TK_GATHER or w.e_task[i] == SimWorld.TK_BUILD:
 				bob = absf(sin(_time * 7.0 + i)) * 0.04
 			var b := Basis(Vector3.UP, _yaw[i]).scaled(Vector3.ONE * 1.15)
+			if w.e_hp[i] <= 0:
+				# Knocked-out hero lies on the ground.
+				b = Basis(Vector3.UP, _yaw[i]) * Basis(Vector3.RIGHT, -PI * 0.5)
+				b = b.scaled(Vector3.ONE * 1.15)
 			var buf := _bufs[t]
 			var o := _counts[t] * STRIDE
 			_put(buf, o, b, p + Vector3(0, bob, 0))
-			var team := _team_lin[w.e_owner[i] % _team_lin.size()]
+			var team := _team_lin[mini(w.e_owner[i], team_n - 1)]
 			buf[o + 12] = team.r
 			buf[o + 13] = team.g
 			buf[o + 14] = team.b
@@ -213,6 +230,10 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 					float(w.e_hp[i]) / float(w.e_maxhp[i]), 0.0)
 				bars += 1
 		elif kind == Defs.K_BUILDING:
+			if w.e_owner[i] == Defs.GAIA:
+				continue
+			if fog != null and w.e_owner[i] != local_player and not fog.is_explored(w.e_x[i], w.e_y[i]):
+				continue
 			var sel_b := selected.has(i)
 			var sz: float = float(Defs.BUILDINGS[w.e_type[i]]["size"])
 			var bp := Vector3(w.e_x[i] / 1000.0, 0, w.e_y[i] / 1000.0)
@@ -226,7 +247,7 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 					frac = float(w.e_prog[i]) / float(Defs.BUILDINGS[w.e_type[i]]["time"])
 				_append_bar(bar_buf, bp + Vector3(0, sz * 0.55 + 1.6, 0), sz * 0.55, frac, 1.0 if found else 0.0)
 				bars += 1
-		elif kind == Defs.K_RESOURCE and selected.has(i):
+		elif (kind == Defs.K_RESOURCE or kind == Defs.K_TREASURE) and selected.has(i):
 			var rp := Vector3(w.e_x[i] / 1000.0, 0.04, w.e_y[i] / 1000.0)
 			_append_ring(ring_buf, rp, w.e_radius[i] / 1000.0 * 1.3 + 0.3, Color(1, 1, 1))
 			rings += 1
@@ -247,7 +268,7 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 		var buf := _bufs[t]
 		var o := _counts[t] * STRIDE
 		_put(buf, o, b, Vector3(c[2], 0.1 * tip - sink, c[3]))
-		var team := _team_lin[int(c[1]) % _team_lin.size()].darkened(0.25)
+		var team := _team_lin[mini(int(c[1]), _team_lin.size() - 1)].darkened(0.25)
 		buf[o + 12] = team.r
 		buf[o + 13] = team.g
 		buf[o + 14] = team.b

@@ -194,7 +194,7 @@ Durations are rough estimates for a small team working with AI coding help.
 |---|---|---|
 | **0. Tech spike** (1–2 wks) ✅ | Prove the risky parts | A Godot project builds an APK in CI. The camera and touch gestures work on a phone. 300 greybox units path across a map at 30 fps on a mid-range device. The fixed-point sim passes the determinism test. |
 | **1. Core loop** (4–6 wks) ✅ | One faction (Aurelian) vs an AI mirror | Villagers gather, build and train. Ages I–III and about 8 units work with the counter table. Capital shipments with a 25-card deck work. A player can win by destroying the Town Hall. |
-| **2. Frontier systems** (4–6 wks) | The full AoE3-like feature set | All 5 ages and Minister choices. Pathfinder and treasures, free-folk lodges, the Aether Rail, Aether Wells and fog of war. Full Aurelian roster and a second faction (Kossar). |
+| **2. Frontier systems** (4–6 wks) ✅ (second faction moved to 2b) | The full AoE3-like feature set | All 5 ages and Minister choices. Pathfinder and treasures, free-folk lodges, the Aether Rail, Aether Wells and fog of war. Full Aurelian roster and a second faction (Kossar). |
 | **3. LAN multiplayer** (2–3 wks) | Lockstep over ENet | 1v1 and 2v2 over the same Wi-Fi or a hotspot, with AI in empty slots. Desync detection and replays. |
 | **4. Online** (3–4 wks) | Cloudflare relay | Join-code lobbies, reconnect and basic matchmaking. |
 | **5. Content & polish** (ongoing) | Guild and Wildborn factions, Aether Surge, all modes, art pass, audio, deck builder UI, tutorial, campaign Act 1 | Public APK release v1.0 |

@@ -49,10 +49,12 @@ func think(w: SimWorld) -> void:
 		_military(w)
 		return
 	var vills := _units(w, true)
+	_hero(w)
 	_train_villagers(w, vills.size())
 	_assign_idle(w, vills)
 	_build(w, vills)
 	_age_up(w, vills.size())
+	_rail(w)
 	_ship(w)
 	_military(w)
 
@@ -66,10 +68,51 @@ func _cmd(w: SimWorld, c: Dictionary) -> void:
 func _units(w: SimWorld, villagers: bool) -> Array[int]:
 	var out: Array[int] = []
 	for i in w.entity_count:
-		if w.e_alive[i] == 1 and w.e_kind[i] == Defs.K_UNIT and w.e_owner[i] == p:
+		if w.e_alive[i] == 1 and w.e_kind[i] == Defs.K_UNIT and w.e_owner[i] == p \
+				and w.e_type[i] != Defs.U_PATHFINDER and w.e_hp[i] > 0:
 			if (w.e_type[i] == Defs.U_VILLAGER) == villagers:
 				out.append(i)
 	return out
+
+
+# --- Hero ---------------------------------------------------------------------
+
+func _hero(w: SimWorld) -> void:
+	var pl := w.players[p]
+	var h := pl.hero
+	if h < 0 or w.e_alive[h] == 0:
+		return
+	if w.e_hp[h] <= 0:
+		if difficulty >= NORMAL and pl.res[Defs.R_GOLD] >= 450 * Fx.ONE:
+			_cmd(w, {"t": "ransom"})
+		return
+	var hx := w.e_x[_hall]
+	var hy := w.e_y[_hall]
+	if w.e_hp[h] * 100 < w.e_maxhp[h] * 35:
+		if Fx.length(w.e_x[h] - hx, w.e_y[h] - hy) > 8 * Fx.ONE and w.e_task[h] != SimWorld.TK_MOVE:
+			_cmd(w, {"t": "move", "u": [h], "x": hx, "y": hy})
+		return
+	if w.e_task[h] != SimWorld.TK_IDLE:
+		return
+	# Nearest treasure whose guards the hero can handle.
+	var best := -1
+	var best_d := 60 * Fx.ONE
+	for t in w.treasure_ids:
+		if w.e_alive[t] == 0:
+			continue
+		var threat := 0
+		for g in w.treasure_guards[t]:
+			if w.e_alive[g] == 1:
+				var gd: Dictionary = Defs.UNITS[w.e_type[g]]
+				threat += int(gd["hp"]) * int(gd["atk"]) / 10
+		if threat > w.e_hp[h] * 3:
+			continue
+		var d := Fx.length(w.e_x[t] - hx, w.e_y[t] - hy)
+		if d < best_d:
+			best_d = d
+			best = t
+	if best >= 0:
+		_cmd(w, {"t": "move", "u": [h], "x": w.e_x[best], "y": w.e_y[best], "am": 1})
 
 
 func _villager_cap() -> int:
@@ -208,6 +251,10 @@ func _build(w: SimWorld, vills: Array[int]) -> void:
 		want = Defs.B_BARRACKS
 	elif difficulty >= NORMAL and pl.age >= 2 and w.count_buildings(p, Defs.B_OUTPOST) < 1 and n >= 20:
 		want = Defs.B_OUTPOST
+	elif n >= 13 and _owned_sockets(w, false) == 0 and _free_socket(w, Defs.B_LODGE) >= 0:
+		want = Defs.B_LODGE
+	elif n >= 16 and _owned_sockets(w, true) < 1 + pl.age / 2 and _free_socket(w, Defs.B_STATION) >= 0:
+		want = Defs.B_STATION
 	elif pl.age >= 2 and _floating(pl) > 900:
 		# Banking too much: add production.
 		if w.count_buildings(p, Defs.B_BARRACKS) < 3:
@@ -220,12 +267,39 @@ func _build(w: SimWorld, vills: Array[int]) -> void:
 	if int(d["age"]) > pl.age or not pl.can_afford(d["cost"]):
 		return
 	var spot := _find_spot(w, want)
+	if Defs.BUILDINGS[want].has("socket"):
+		var sid := _free_socket(w, want)
+		spot = Vector2i(w.e_tx[sid], w.e_ty[sid]) if sid >= 0 else Vector2i(-1, -1)
 	if spot.x < 0:
 		return
 	var builders := _pick_builders(w, vills, 2 if want == Defs.B_HOUSE else 3)
 	if builders.is_empty():
 		return
 	_cmd(w, {"t": "build", "u": builders, "b": want, "tx": spot.x, "ty": spot.y})
+
+
+func _owned_sockets(w: SimWorld, rail: bool) -> int:
+	var n := 0
+	for sid in w.socket_ids:
+		var b := w.e_target[sid]
+		if b >= 0 and w.e_alive[b] == 1 and w.e_owner[b] == p and (w.e_type[sid] == Defs.SOCKET_RAIL) == rail:
+			n += 1
+	return n
+
+
+## Nearest free socket for a lodge/station within reach of our base.
+func _free_socket(w: SimWorld, btype: int) -> int:
+	var rail: bool = Defs.BUILDINGS[btype]["socket"] == "rail"
+	var best := -1
+	var best_d := 50 * Fx.ONE
+	for sid in w.socket_ids:
+		if w.e_target[sid] != SimWorld.NO_ID or (w.e_type[sid] == Defs.SOCKET_RAIL) != rail:
+			continue
+		var d := Fx.length(w.e_x[sid] - w.e_x[_hall], w.e_y[sid] - w.e_y[_hall])
+		if d < best_d:
+			best_d = d
+			best = sid
+	return best
 
 
 func _floating(pl: SimWorld.Player) -> int:
@@ -325,6 +399,13 @@ func _age_up(w: SimWorld, vills: int) -> void:
 	_cmd(w, {"t": "age", "e": _hall, "m": m})
 
 
+func _rail(w: SimWorld) -> void:
+	var pl := w.players[p]
+	if w.rail_level < 3 and pl.age > w.rail_level and _owned_sockets(w, true) > 0 \
+			and pl.can_afford(Defs.RAIL_UPGRADE_COST[w.rail_level + 1]) and _floating(pl) > 1500:
+		_cmd(w, {"t": "rail_upgrade"})
+
+
 func _age_need(next_age: int) -> int:
 	if next_age == 2:
 		return [16, 14, 13][difficulty]
@@ -358,7 +439,10 @@ func _ship(w: SimWorld) -> void:
 func _threat(w: SimWorld) -> int:
 	if _hall < 0:
 		return -1
-	return w.find_enemy(p, w.e_x[_hall], w.e_y[_hall], 22 * Fx.ONE, true)
+	var t := w.find_enemy(p, w.e_x[_hall], w.e_y[_hall], 22 * Fx.ONE, true)
+	if t >= 0 and w.e_owner[t] >= w.players.size():
+		return -1
+	return t
 
 
 func _military(w: SimWorld) -> void:
@@ -413,7 +497,7 @@ func _train_army(w: SimWorld, pl: SimWorld.Player) -> void:
 	for b in w.building_ids:
 		if w.e_alive[b] == 0 or w.e_owner[b] != p or w.e_state[b] != SimWorld.BS_ACTIVE:
 			continue
-		var trains: Array = Defs.BUILDINGS[w.e_type[b]]["trains"]
+		var trains: Array = w.trains_of(b)
 		if trains.is_empty() or w.e_type[b] == Defs.B_TOWN_HALL:
 			continue
 		var q: Array = w.queues[b]
@@ -439,7 +523,8 @@ func _train_army(w: SimWorld, pl: SimWorld.Player) -> void:
 func _enemy_mix(w: SimWorld) -> Dictionary:
 	var mix := {}
 	for i in w.entity_count:
-		if w.e_alive[i] == 1 and w.e_kind[i] == Defs.K_UNIT and w.is_enemy(p, w.e_owner[i]):
+		if w.e_alive[i] == 1 and w.e_kind[i] == Defs.K_UNIT and w.is_enemy(p, w.e_owner[i]) \
+				and w.e_owner[i] < w.players.size():
 			var tags: int = Defs.UNITS[w.e_type[i]]["tags"]
 			mix[tags] = int(mix.get(tags, 0)) + 1
 	return mix

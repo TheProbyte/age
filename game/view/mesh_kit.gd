@@ -224,8 +224,121 @@ static func long_gun() -> ArrayMesh:
 	return _gun(1.25, 0.3, Color("4a4f57"))
 
 
+static func pathfinder() -> ArrayMesh:
+	var coat := Color("6b4a2f")
+	return combine(_legs(Color("4a3a2a")) + [
+		[cyl(0.15, 0.24, 0.5), at(Vector3(0, 0.36, 0)), coat],
+		[box(Vector3(0.07, 0.4, 0.22)), at(Vector3(0, 0.44, 0.05), Vector3(0, 0, 35)), TEAM],
+		[cyl(0.06, 0.06, 0.26, 5), at(Vector3(-0.21, 0.45, 0.02), Vector3(0, 0, -12)), coat],
+		[cyl(0.06, 0.06, 0.26, 5), at(Vector3(0.21, 0.45, 0.02), Vector3(0, 0, 12)), coat],
+		[box(Vector3(0.36, 0.5, 0.04)), at(Vector3(0, 0.42, -0.18), Vector3(10, 0, 0)), TEAM],
+		[ball(0.17, 7, 4), at(Vector3(0, 0.76, 0.02)), SKIN],
+		[box(Vector3(0.05, 0.05, 0.03)), at(Vector3(-0.06, 0.79, 0.18)), DARK],
+		[box(Vector3(0.05, 0.05, 0.03)), at(Vector3(0.06, 0.79, 0.18)), DARK],
+		[cyl(0.3, 0.3, 0.03, 10), at(Vector3(0, 0.9, 0)), Color("4a3a2a")],
+		[cyl(0.12, 0.15, 0.16, 8), at(Vector3(0, 0.99, 0)), Color("4a3a2a")],
+		[cyl(0.0, 0.05, 0.36, 4), at(Vector3(0.14, 1.12, -0.06), Vector3(0, 0, -30)), Color("e04a3a")],
+		[cyl(0.06, 0.06, 0.02, 5), at(Vector3(-0.1, 0.55, 0.18), Vector3(90, 0, 0)), Color("f2c14e")],
+		[box(Vector3(0.05, 0.05, 0.7)), at(Vector3(-0.16, 0.6, -0.12), Vector3(-55, 0, 25)), WOOD],
+	])
+
+
+static func elk_lancer() -> ArrayMesh:
+	var y := 0.78
+	var elk := Color("9a6a42")
+	var parts: Array = _horse(elk)
+	parts += [
+		[box(Vector3(0.03, 0.34, 0.03)), at(Vector3(-0.1, 1.2, 0.6), Vector3(0, 0, 25)), Color("e8dcc2")],
+		[box(Vector3(0.03, 0.34, 0.03)), at(Vector3(0.1, 1.2, 0.6), Vector3(0, 0, -25)), Color("e8dcc2")],
+		[box(Vector3(0.2, 0.03, 0.03)), at(Vector3(-0.18, 1.32, 0.6)), Color("e8dcc2")],
+		[box(Vector3(0.2, 0.03, 0.03)), at(Vector3(0.18, 1.32, 0.6)), Color("e8dcc2")],
+	]
+	parts += _rider(y)
+	parts += [
+		[cyl(0.17, 0.19, 0.16, 8), at(Vector3(0, y + 0.73, 0)), Color("c9a77a")],
+		[box(Vector3(0.035, 0.035, 1.6)), at(Vector3(0.26, y + 0.45, 0.4), Vector3(-8, 0, 0)), WOOD],
+		[cyl(0.0, 0.05, 0.22, 4), at(Vector3(0.26, y + 0.58, 1.22), Vector3(82, 0, 0)), STEEL],
+		[box(Vector3(0.12, 0.08, 0.02)), at(Vector3(0.26, y + 0.55, 1.0)), TEAM],
+	]
+	return combine(parts)
+
+
+static func ironbeard() -> ArrayMesh:
+	var iron := Color("6c727a")
+	return combine([
+		[box(Vector3(0.11, 0.16, 0.12)), at(Vector3(-0.08, 0.08, 0)), Color("5a4632")],
+		[box(Vector3(0.11, 0.16, 0.12)), at(Vector3(0.08, 0.08, 0)), Color("5a4632")],
+		[cyl(0.2, 0.24, 0.38), at(Vector3(0, 0.34, 0)), TEAM],
+		[cyl(0.21, 0.23, 0.08), at(Vector3(0, 0.3, 0)), Color("4a3a2a")],
+		[cyl(0.07, 0.07, 0.24, 5), at(Vector3(-0.25, 0.38, 0.02), Vector3(0, 0, -14)), TEAM],
+		[cyl(0.07, 0.07, 0.24, 5), at(Vector3(0.25, 0.38, 0.02), Vector3(0, 0, 14)), TEAM],
+		[ball(0.18, 7, 4), at(Vector3(0, 0.66, 0.02)), SKIN],
+		[box(Vector3(0.05, 0.05, 0.03)), at(Vector3(-0.06, 0.7, 0.18)), DARK],
+		[box(Vector3(0.05, 0.05, 0.03)), at(Vector3(0.06, 0.7, 0.18)), DARK],
+		[box(Vector3(0.26, 0.26, 0.14)), at(Vector3(0, 0.5, 0.14), Vector3(-10, 0, 0)), Color("d8d2c4")],
+		[ball(0.2, 7, 3), at(Vector3(0, 0.78, 0), Vector3.ZERO, Vector3(1, 0.7, 1)), iron],
+		[cyl(0.0, 0.04, 0.12, 4), at(Vector3(0, 0.95, 0)), iron],
+		[cyl(0.04, 0.07, 0.6, 6), at(Vector3(0.26, 0.48, 0.12), Vector3(-70, 0, 0)), Color("7a6a5a")],
+	])
+
+
+static func _quad_beast(body: Color, length: float, height: float, girth: float) -> Array:
+	var parts: Array = []
+	var lh := height * 0.45
+	for lx in [-girth * 0.35, girth * 0.35]:
+		for lz in [-length * 0.32, length * 0.32]:
+			parts.append([box(Vector3(girth * 0.22, lh, girth * 0.22)), at(Vector3(lx, lh * 0.5, lz)), body.darkened(0.2)])
+	parts.append([box(Vector3(girth, height * 0.5, length)), at(Vector3(0, lh + height * 0.22, 0)), body])
+	return parts
+
+
+static func wolf() -> ArrayMesh:
+	var c := Color("8d8f94")
+	return combine(_quad_beast(c, 0.7, 0.5, 0.24) + [
+		[box(Vector3(0.18, 0.18, 0.24)), at(Vector3(0, 0.5, 0.42)), c],
+		[box(Vector3(0.1, 0.09, 0.16)), at(Vector3(0, 0.45, 0.58)), c.lightened(0.2)],
+		[cyl(0.0, 0.05, 0.1, 3), at(Vector3(-0.06, 0.63, 0.4)), c],
+		[cyl(0.0, 0.05, 0.1, 3), at(Vector3(0.06, 0.63, 0.4)), c],
+		[box(Vector3(0.06, 0.06, 0.3)), at(Vector3(0, 0.42, -0.45), Vector3(30, 0, 0)), c],
+		[box(Vector3(0.03, 0.03, 0.02)), at(Vector3(-0.05, 0.53, 0.54)), Color("f2c14e")],
+		[box(Vector3(0.03, 0.03, 0.02)), at(Vector3(0.05, 0.53, 0.54)), Color("f2c14e")],
+	])
+
+
+static func bear() -> ArrayMesh:
+	var c := Color("6b4a32")
+	return combine(_quad_beast(c, 1.0, 0.8, 0.5) + [
+		[ball(0.4, 7, 4), at(Vector3(0, 0.75, -0.1), Vector3.ZERO, Vector3(1.1, 0.9, 1.3)), c],
+		[ball(0.22, 7, 4), at(Vector3(0, 0.78, 0.55)), c],
+		[box(Vector3(0.14, 0.12, 0.16)), at(Vector3(0, 0.72, 0.74)), Color("a07a58")],
+		[ball(0.07, 5, 2), at(Vector3(-0.14, 0.97, 0.52)), c],
+		[ball(0.07, 5, 2), at(Vector3(0.14, 0.97, 0.52)), c],
+	])
+
+
+static func bandit() -> ArrayMesh:
+	var red := Color("a32b2b")
+	return combine(_legs(Color("4a3a2a")) + _torso(Color("3a3330")) + [
+		[box(Vector3(0.3, 0.07, 0.3)), at(Vector3(0, 0.66, 0.06)), red],
+		[cyl(0.2, 0.2, 0.03, 8), at(Vector3(0, 0.88, 0)), Color("2d2a33")],
+		[cyl(0.12, 0.14, 0.14, 8), at(Vector3(0, 0.95, 0)), Color("2d2a33")],
+	] + _musket())
+
+
 static func unit_mesh(type: int) -> ArrayMesh:
 	match type:
+		Defs.U_PATHFINDER:
+			return pathfinder()
+		Defs.U_ELK_LANCER:
+			return elk_lancer()
+		Defs.U_IRONBEARD:
+			return ironbeard()
+		Defs.U_WOLF:
+			return wolf()
+		Defs.U_BEAR:
+			return bear()
+		Defs.U_BANDIT:
+			return bandit()
 		Defs.U_VILLAGER:
 			return villager()
 		Defs.U_FUSILIER:
@@ -464,8 +577,144 @@ static func outpost(team: Color) -> ArrayMesh:
 	return combine(parts)
 
 
+static func lodge(team: Color, tribe: int) -> ArrayMesh:
+	if tribe == 1:
+		return combine([
+			[box(Vector3(1.8, 0.15, 1.8)), at(Vector3(0, 0.07, 0)), Color("8d877a")],
+			[box(Vector3(1.4, 0.8, 1.2)), at(Vector3(0, 0.55, 0)), STONE],
+			[box(Vector3(0.4, 0.55, 0.05)), at(Vector3(0, 0.42, 0.61)), TIMBER],
+			[box(Vector3(0.25, 0.9, 0.25)), at(Vector3(0.45, 1.2, -0.3)), Color("7a6f66")],
+			[box(Vector3(0.3, 0.2, 0.2)), at(Vector3(-0.6, 0.25, 0.75)), DARK],
+			[box(Vector3(0.05, 1.3, 0.05)), at(Vector3(-0.7, 0.65, 0.7)), TIMBER],
+			[box(Vector3(0.4, 0.26, 0.03)), at(Vector3(-0.48, 1.15, 0.7)), team],
+		] + _gable(1.5, 1.3, 0.5, 0.95, Color("6c727a")))
+	return combine([
+		[cyl(0.95, 0.95, 0.08, 10), at(Vector3(0, 0.04, 0)), Color("b89b6a")],
+		[cyl(0.0, 0.75, 1.5, 7), at(Vector3(0, 0.78, 0)), Color("e8dcc2")],
+		[cyl(0.0, 0.2, 0.4, 7), at(Vector3(0, 1.45, 0)), Color("9a6a42")],
+		[box(Vector3(0.3, 0.45, 0.04)), at(Vector3(0, 0.25, 0.6), Vector3(-25, 0, 0)), Color("6b4a2f")],
+		[cyl(0.72, 0.6, 0.1, 7), at(Vector3(0, 0.7, 0)), team],
+		[box(Vector3(0.05, 1.4, 0.05)), at(Vector3(0.75, 0.7, 0.6)), TIMBER],
+		[box(Vector3(0.3, 0.03, 0.03)), at(Vector3(0.75, 1.45, 0.6), Vector3(0, 0, 30)), Color("e8dcc2")],
+		[box(Vector3(0.3, 0.03, 0.03)), at(Vector3(0.75, 1.45, 0.6), Vector3(0, 0, -30)), Color("e8dcc2")],
+	])
+
+
+static func station(team: Color) -> ArrayMesh:
+	return combine([
+		[box(Vector3(1.8, 0.25, 1.6)), at(Vector3(0, 0.12, 0)), STONE],
+		[box(Vector3(1.4, 0.7, 0.8)), at(Vector3(0, 0.6, -0.3)), WALL],
+		[box(Vector3(0.35, 0.5, 0.05)), at(Vector3(0, 0.5, 0.11)), TIMBER],
+		[box(Vector3(0.06, 0.9, 0.06)), at(Vector3(-0.7, 0.7, 0.6)), TIMBER],
+		[box(Vector3(0.06, 0.9, 0.06)), at(Vector3(0.7, 0.7, 0.6)), TIMBER],
+		[box(Vector3(1.7, 0.08, 1.0)), at(Vector3(0, 1.15, 0.25), Vector3(-12, 0, 0)), team],
+		[box(Vector3(0.5, 0.18, 0.04)), at(Vector3(0, 1.25, -0.71)), Color("f2c14e")],
+		[cyl(0.07, 0.07, 0.4, 6), at(Vector3(0.45, 1.25, -0.4)), Color("3fe0d0")],
+	])
+
+
+static func village(tribe: int) -> ArrayMesh:
+	var parts: Array = [[cyl(1.6, 1.6, 0.06, 12), at(Vector3(0, 0.03, 0)), Color("b89b6a")]]
+	if tribe == 1:
+		for pp in [Vector3(-0.7, 0, -0.6), Vector3(0.8, 0, -0.3), Vector3(-0.2, 0, 0.8)]:
+			parts.append([box(Vector3(0.9, 0.6, 0.8)), at(pp + Vector3(0, 0.3, 0)), STONE])
+			parts.append([cyl(0.0, 0.7, 0.4, 4), at(pp + Vector3(0, 0.8, 0), Vector3(0, 45, 0)), Color("6c727a")])
+		parts.append([box(Vector3(0.3, 0.25, 0.2)), at(Vector3(0.6, 0.12, 0.7)), DARK])
+		parts.append([cyl(0.12, 0.14, 0.9, 6), at(Vector3(0.5, 1.2, -0.5)), Color("7a6f66")])
+	else:
+		for pp in [Vector3(-0.7, 0, -0.5), Vector3(0.8, 0, -0.4), Vector3(0.0, 0, 0.7)]:
+			parts.append([cyl(0.0, 0.55, 1.2, 7), at(pp + Vector3(0, 0.6, 0)), Color("e8dcc2")])
+			parts.append([cyl(0.0, 0.15, 0.3, 7), at(pp + Vector3(0, 1.25, 0)), Color("9a6a42")])
+			parts.append([cyl(0.5, 0.42, 0.12, 7), at(pp + Vector3(0, 0.55, 0)), Color("b23a3a")])
+		parts.append([cyl(0.06, 0.06, 1.7, 5), at(Vector3(-0.1, 0.85, -0.05)), Color("8a5a3b")])
+		parts.append([box(Vector3(0.5, 0.04, 0.04)), at(Vector3(-0.1, 1.65, -0.05), Vector3(0, 0, 30)), Color("e8dcc2")])
+		parts.append([box(Vector3(0.5, 0.04, 0.04)), at(Vector3(-0.1, 1.65, -0.05), Vector3(0, 0, -30)), Color("e8dcc2")])
+	parts.append([cyl(0.25, 0.3, 0.12, 8), at(Vector3(0.2, 0.06, 0.0)), Color("5a4a3a")])
+	parts.append([cyl(0.0, 0.15, 0.3, 5), at(Vector3(0.2, 0.25, 0.0)), Color("f29a3a")])
+	return combine(parts)
+
+
+static func treasure(type: int) -> ArrayMesh:
+	var gold := Color("f2c14e")
+	match type:
+		0:
+			return combine([
+				[box(Vector3(0.9, 0.3, 0.6)), at(Vector3(0, 0.35, 0), Vector3(0, 0, 8)), Color("8a5a3b")],
+				[cyl(0.22, 0.22, 0.05, 8), at(Vector3(-0.35, 0.22, 0.33), Vector3(90, 0, 0)), Color("5a3a22")],
+				[cyl(0.22, 0.22, 0.05, 8), at(Vector3(0.35, 0.18, 0.33), Vector3(90, 0, 0)), Color("5a3a22")],
+				[box(Vector3(0.4, 0.3, 0.3)), at(Vector3(-0.1, 0.62, 0)), Color("b8955a")],
+				[box(Vector3(0.25, 0.2, 0.25)), at(Vector3(0.25, 0.58, 0.05)), Color("a07a48")],
+			])
+		3:
+			return combine([
+				[box(Vector3(0.9, 0.2, 0.9)), at(Vector3(0, 0.1, 0)), STONE],
+				[box(Vector3(0.35, 0.9, 0.35)), at(Vector3(0, 0.6, 0)), Color("b0aa9b")],
+				[ball(0.2, 6, 3), at(Vector3(0, 1.2, 0)), Color("3fe0d0")],
+			])
+		4:
+			return combine([
+				[cyl(0.0, 0.6, 0.9, 4), at(Vector3(0, 0.45, 0), Vector3(0, 45, 0)), Color("d9c9a3")],
+				[box(Vector3(0.3, 0.2, 0.3)), at(Vector3(0.6, 0.1, 0.3)), Color("8a5a3b")],
+				[cyl(0.0, 0.1, 0.25, 5), at(Vector3(0.0, 0.12, 0.7)), Color("f29a3a")],
+			])
+		5:
+			return combine([
+				[cyl(0.35, 0.45, 0.4, 8), at(Vector3(0, 0.2, 0)), STONE],
+				[cyl(0.12, 0.15, 0.5, 6), at(Vector3(0, 0.65, 0)), Color("b0aa9b")],
+				[ball(0.22, 7, 4), at(Vector3(0, 1.05, 0)), Color("8af2e8")],
+				[cyl(0.32, 0.32, 0.04, 10), at(Vector3(0, 1.05, 0), Vector3(70, 0, 0)), gold],
+			])
+	return combine([
+		[box(Vector3(0.6, 0.35, 0.4)), at(Vector3(0, 0.18, 0)), Color("8a5a3b")],
+		[box(Vector3(0.62, 0.14, 0.42)), at(Vector3(0, 0.42, -0.02), Vector3(-20, 0, 0)), Color("7a4a2b")],
+		[box(Vector3(0.64, 0.05, 0.05)), at(Vector3(0, 0.25, 0.2)), gold],
+		[box(Vector3(0.1, 0.12, 0.04)), at(Vector3(0, 0.3, 0.21)), gold],
+		[ball(0.09, 5, 2), at(Vector3(-0.15, 0.4, 0.05)), gold],
+		[ball(0.08, 5, 2), at(Vector3(0.12, 0.42, 0.08)), gold],
+	])
+
+
+## Rail car by route level: wagon, steam engine, aether express.
+static func rail_cart(level: int) -> ArrayMesh:
+	var wheel := Color("3a2f28")
+	var parts: Array = []
+	for wx in [-0.3, 0.3]:
+		for wz in [-0.25, 0.25]:
+			parts.append([cyl(0.14, 0.14, 0.05, 8), at(Vector3(wx, 0.14, wz), Vector3(90, 0, 0)), wheel])
+	if level <= 1:
+		parts += [
+			[box(Vector3(0.9, 0.3, 0.5)), at(Vector3(0, 0.35, 0)), Color("8a5a3b")],
+			[ball(0.32, 6, 3), at(Vector3(0, 0.55, 0), Vector3.ZERO, Vector3(1.4, 0.8, 0.85)), Color("e8dcc2")],
+		]
+	else:
+		var body := Color("3a4048") if level == 2 else Color("2a3a48")
+		parts += [
+			[cyl(0.22, 0.22, 0.8, 8), at(Vector3(0, 0.45, 0), Vector3(0, 0, 90)), body],
+			[cyl(0.06, 0.09, 0.3, 6), at(Vector3(0.25, 0.75, 0)), DARK],
+			[box(Vector3(0.3, 0.4, 0.45)), at(Vector3(-0.32, 0.5, 0)), Color("b23a3a")],
+		]
+		if level == 3:
+			parts.append([cyl(0.24, 0.24, 0.1, 8), at(Vector3(0.05, 0.45, 0), Vector3(0, 0, 90)), Color("3fe0d0")])
+			parts.append([cyl(0.24, 0.24, 0.1, 8), at(Vector3(-0.15, 0.45, 0), Vector3(0, 0, 90)), Color("3fe0d0")])
+	return combine(parts)
+
+
+static func socket_marker(rail: bool) -> ArrayMesh:
+	var c := Color("f2c14e") if rail else Color("e8dcc2")
+	var parts: Array = []
+	for k in 4:
+		var a := k * 90.0
+		var d := Vector3(sin(deg_to_rad(a)), 0, cos(deg_to_rad(a)))
+		parts.append([box(Vector3(1.6, 0.04, 0.12)), Transform3D(Basis(Vector3.UP, deg_to_rad(a)), d * 0.85 + Vector3(0, 0.03, 0)), c])
+	parts.append([box(Vector3(0.08, 0.7, 0.08)), at(Vector3(0.8, 0.35, 0.8)), TIMBER])
+	parts.append([box(Vector3(0.35, 0.22, 0.03)), at(Vector3(0.62, 0.62, 0.8)), c])
+	return combine(parts)
+
+
 static func building_mesh(type: int, team: Color) -> ArrayMesh:
 	match type:
+		Defs.B_STATION:
+			return station(team)
 		Defs.B_TOWN_HALL:
 			return town_hall(team)
 		Defs.B_HOUSE:

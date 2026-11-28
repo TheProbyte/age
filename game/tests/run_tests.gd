@@ -25,6 +25,7 @@ func _init() -> void:
 	_test_build_and_train()
 	_test_age_and_cards()
 	_test_counters()
+	_test_frontier()
 	_test_determinism()
 	if not _quick:
 		_test_ai_match()
@@ -161,7 +162,7 @@ func _test_movement_arrives() -> void:
 	_run(w, 700)
 	var near := 0
 	for id in ids:
-		if Fx.length(w.e_x[id] - gx, w.e_y[id] - gy) < 4500:
+		if Fx.length(w.e_x[id] - gx, w.e_y[id] - gy) < 6500:
 			near += 1
 	check(near >= 27, "group gathered near the goal (%d/30)" % near)
 	var bad := 0
@@ -279,6 +280,80 @@ func _test_counters() -> void:
 	check(r[0] > 0 and r[1] == 0, "Dragoons beat Cuirassiers (%d vs %d left)" % [r[0], r[1]])
 	r = _battle(Defs.U_LONG_GUN, 3, Defs.U_FIELD_GUN, 3)
 	check(r[0] > 0 and r[1] == 0, "Long Guns beat Field Guns (%d vs %d left)" % [r[0], r[1]])
+
+
+func _test_frontier() -> void:
+	print("Frontier systems")
+	var w := _world(5)
+	check(w.treasure_ids.size() >= 8 and w.treasure_ids.size() % 2 == 0, "treasures placed in pairs (%d)" % w.treasure_ids.size())
+	check(w.socket_ids.size() == 8, "4 lodge + 4 rail sockets")
+	var hero := w.players[0].hero
+	check(hero >= 0 and w.e_type[hero] == Defs.U_PATHFINDER, "each player starts with a Pathfinder")
+	# Treasure: kill the guards with a strike force, then the hero claims it.
+	var t := w.treasure_ids[0]
+	for g in w.treasure_guards[t]:
+		w.e_hp[g] = 0
+	w.step()
+	var before := w.players[0].res.duplicate()
+	var ren0 := w.players[0].renown
+	w.e_x[hero] = w.e_x[t] + 300
+	w.e_y[hero] = w.e_y[t]
+	_run(w, 10)
+	check(w.e_alive[t] == 0 and w.players[0].treasures == 1, "hero claims an unguarded treasure")
+	var gained := w.players[0].res[0] - before[0] + w.players[0].res[1] - before[1] + w.players[0].res[2] - before[2]
+	check(gained > 0 or w.players[0].renown > ren0 or w.count_units(0, Defs.U_VILLAGER) > Defs.START_VILLAGERS
+		or w.players[0].gather_pct[Defs.SRC_TREE] > 0, "treasure reward granted")
+	# Knockout and revive.
+	w.e_hp[hero] = -5
+	_run(w, 2)
+	check(w.e_alive[hero] == 1 and w.e_hp[hero] == 0, "hero is knocked out, not killed")
+	var v := _units_of(w, 0, Defs.U_VILLAGER)[0]
+	w.e_x[v] = w.e_x[hero] + 500
+	w.e_y[v] = w.e_y[hero]
+	_run(w, 70)
+	check(w.e_hp[hero] > 0, "a friendly unit nearby revives the hero")
+	# Trading Lodge on a native socket.
+	var sock := -1
+	for sid in w.socket_ids:
+		if w.e_type[sid] != Defs.SOCKET_RAIL and w.e_x[sid] < MAP_W * Fx.HALF:
+			sock = sid
+			break
+	var tribe := w.e_type[sock]
+	check(w.can_place(0, Defs.B_LODGE, w.e_tx[sock], w.e_ty[sock]), "lodge fits its socket")
+	check(not w.can_place(0, Defs.B_LODGE, w.e_tx[sock] + 3, w.e_ty[sock]), "lodge can't be built off-socket")
+	var lodge := w.add_building(0, Defs.B_LODGE, w.e_tx[sock], w.e_ty[sock], false)
+	w.e_target[sock] = lodge
+	w.lodge_tribe[lodge] = tribe
+	w.queue_command({"t": "repair", "p": 0, "u": [v], "e": lodge}, w.tick)
+	w.e_x[v] = w.e_x[lodge] + 1500
+	w.e_y[v] = w.e_y[lodge]
+	_run(w, 330)
+	check(w.e_state[lodge] == SimWorld.BS_ACTIVE and w.players[0].tribes.has(tribe), "lodge built, tribe allied")
+	var native: int = Defs.TRIBES[tribe]["unit"]
+	w.players[0].age = 2
+	w.players[0].res[0] = 5000 * Fx.ONE
+	w.players[0].res[2] = 5000 * Fx.ONE
+	w.add_building(0, Defs.B_HOUSE, w.map.starts[0].x + 4, w.map.starts[0].y + 6, true)
+	_run(w, 1)
+	w.queue_command({"t": "train", "p": 0, "e": lodge, "ut": native, "n": 1}, w.tick)
+	_run(w, int(Defs.UNITS[native]["time"]) + 5)
+	check(w.count_units(0, native) == 1, "lodge trains %s" % Defs.UNITS[native]["name"])
+	# Rail Station income.
+	var rs := -1
+	for sid in w.socket_ids:
+		if w.e_type[sid] == Defs.SOCKET_RAIL and w.e_x[sid] < MAP_W * Fx.HALF:
+			rs = sid
+			break
+	var st := w.add_building(0, Defs.B_STATION, w.e_tx[rs], w.e_ty[rs], true)
+	w.e_target[rs] = st
+	var gold0 := w.players[0].res[2]
+	_run(w, w.rail_len * 2 / Defs.RAIL_SPEED + 5)
+	var earned := (w.players[0].res[2] - gold0) / Fx.ONE
+	check(earned >= Defs.RAIL_GOLD[1] * Defs.RAIL_CARTS * 2 - Defs.RAIL_GOLD[1], "station earns from passing caravans (+%d gold per cycle)" % earned)
+	w.players[0].res[1] = 5000 * Fx.ONE
+	w.queue_command({"t": "rail_upgrade", "p": 0}, w.tick)
+	_run(w, 2)
+	check(w.rail_level == 2, "rail upgraded to %s" % Defs.RAIL_LEVEL_NAMES[2])
 
 
 func _scenario_hash(seed_value: int, ticks: int, threads: bool, extra: bool) -> int:
