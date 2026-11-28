@@ -10,7 +10,7 @@ signal util_pressed(action: String)
 signal box_mode_toggled(on: bool)
 signal card_chosen(deck_idx: int)
 signal minister_chosen(idx: int)
-signal start_game(difficulty: int)
+signal start_game(difficulty: int, faction: int)
 signal restart_pressed
 signal resign_pressed
 
@@ -46,6 +46,12 @@ var _stats: Label
 var _box: Panel
 var _blocking: Array[Control] = []
 var _dialog: Control = null
+var portrait := false
+var _res_bar: Control
+var _banner_box: Control
+var _top_right: Control
+var _mini_frame: Control
+var _br_box: Control
 
 
 func _ready() -> void:
@@ -104,7 +110,33 @@ func _apply_safe_area() -> void:
 	_safe.offset_bottom = -b
 
 
+## Positions the HUD blocks inside the safe area for landscape or portrait.
+func _apply_layout() -> void:
+	var S := _safe.size
+	portrait = S.y > S.x
+	_cmd_grid.columns = 4 if portrait else 5
+	for c: Control in [_res_bar, _banner_box, _top_right, _mini_frame, _sel_panel, _br_box, _toast_panel, _place_bar]:
+		c.size = c.get_combined_minimum_size()
+	_res_bar.position = Vector2.ZERO
+	_top_right.position = Vector2(S.x - _top_right.size.x, 0)
+	var banner_y := 0.0 if not portrait else _res_bar.size.y + 10
+	_banner_box.position = Vector2((S.x - _banner_box.size.x) * 0.5, banner_y)
+	var below_top := maxf(banner_y + _banner_box.size.y, _top_right.size.y if portrait else 0.0)
+	_br_box.position = S - _br_box.size
+	_mini_frame.position = Vector2(0, S.y - _mini_frame.size.y)
+	if portrait:
+		_sel_panel.size.x = minf(S.x, maxf(_sel_panel.size.x, 420))
+		var bottom_h := maxf(_mini_frame.size.y, _br_box.size.y)
+		_sel_panel.position = Vector2(0, S.y - bottom_h - 10 - _sel_panel.size.y)
+	else:
+		_sel_panel.position = Vector2(_mini_frame.size.x + 10, S.y - _sel_panel.size.y)
+	_toast_panel.position = Vector2((S.x - _toast_panel.size.x) * 0.5, below_top + 12 + (40 if not portrait else 0))
+	_place_bar.position = Vector2((S.x - _place_bar.size.x) * 0.5, below_top + 70)
+	_stats.position = Vector2(4, _res_bar.size.y + 4 if not portrait else banner_y + _banner_box.size.y + 4)
+
+
 func _process(delta: float) -> void:
+	_apply_layout()
 	if _toast_t > 0.0:
 		_toast_t -= delta
 		_toast_panel.modulate.a = clampf(_toast_t * 2.0, 0.0, 1.0)
@@ -174,6 +206,7 @@ func _build_top_left() -> void:
 	bar.add_theme_stylebox_override("panel", T.wood_panel(16, 10))
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_safe.add_child(bar)
+	_res_bar = bar
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	bar.add_child(row)
@@ -191,14 +224,11 @@ func _build_top_left() -> void:
 
 
 func _build_top_center() -> void:
-	var holder := CenterContainer.new()
-	holder.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_safe.add_child(holder)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 4)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	holder.add_child(v)
+	_safe.add_child(v)
+	_banner_box = v
 	var banner := PanelContainer.new()
 	banner.add_theme_stylebox_override("panel", T.box(T.PARCH, T.WOOD, 4, 22, 6, 12))
 	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -232,12 +262,11 @@ func _build_top_center() -> void:
 
 func _build_top_right() -> void:
 	var row := HBoxContainer.new()
-	row.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	row.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	row.alignment = BoxContainer.ALIGNMENT_END
 	row.add_theme_constant_override("separation", 10)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_safe.add_child(row)
+	_top_right = row
 	_ship = ShipButton.new()
 	_ship.pressed.connect(func() -> void: util_pressed.emit("ship"))
 	row.add_child(_ship)
@@ -271,16 +300,11 @@ func set_stats(text: String) -> void:
 # --- Toast ----------------------------------------------------------------------
 
 func _build_toast() -> void:
-	var holder := CenterContainer.new()
-	holder.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	holder.position = Vector2(0, 96)
-	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_safe.add_child(holder)
 	_toast_panel = PanelContainer.new()
 	_toast_panel.add_theme_stylebox_override("panel", T.box(T.WOOD, T.BRASS_DARK, 3, 18, 6, 14))
 	_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast_panel.visible = false
-	holder.add_child(_toast_panel)
+	_safe.add_child(_toast_panel)
 	_toast = T.label("", 19, T.CREAM, T.bold_font())
 	_toast_panel.add_child(_toast)
 
@@ -294,17 +318,10 @@ func toast(text: String, secs: float = 2.6) -> void:
 # --- Bottom left: minimap + selection -------------------------------------------
 
 func _build_bottom_left() -> void:
-	var row := HBoxContainer.new()
-	row.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	row.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	row.alignment = BoxContainer.ALIGNMENT_END
-	row.add_theme_constant_override("separation", 10)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_safe.add_child(row)
 	var frame := PanelContainer.new()
 	frame.add_theme_stylebox_override("panel", T.box(T.WOOD, T.WOOD_DARK, 4, 16, 8, 6))
-	frame.size_flags_vertical = Control.SIZE_SHRINK_END
-	row.add_child(frame)
+	_safe.add_child(frame)
+	_mini_frame = frame
 	minimap = Minimap.new()
 	minimap.custom_minimum_size = Vector2(172, 172)
 	frame.add_child(minimap)
@@ -316,7 +333,7 @@ func _build_bottom_left() -> void:
 	_sel_panel.custom_minimum_size = Vector2(360, 0)
 	_sel_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_sel_panel.visible = false
-	row.add_child(_sel_panel)
+	_safe.add_child(_sel_panel)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
 	_sel_panel.add_child(h)
@@ -402,13 +419,11 @@ func show_selection(data: Dictionary) -> void:
 
 func _build_bottom_right() -> void:
 	var box := VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	box.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	box.alignment = BoxContainer.ALIGNMENT_END
 	box.add_theme_constant_override("separation", 8)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_safe.add_child(box)
+	_br_box = box
 	var utils := HBoxContainer.new()
 	utils.alignment = BoxContainer.ALIGNMENT_END
 	utils.add_theme_constant_override("separation", 8)
@@ -472,15 +487,10 @@ func show_box(rect: Rect2, active: bool) -> void:
 # --- Placement bar ----------------------------------------------------------------
 
 func _build_placement() -> void:
-	var holder := CenterContainer.new()
-	holder.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	holder.position = Vector2(0, 150)
-	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_safe.add_child(holder)
 	_place_bar = PanelContainer.new()
 	_place_bar.add_theme_stylebox_override("panel", T.parchment_panel(18, 10))
 	_place_bar.visible = false
-	holder.add_child(_place_bar)
+	_safe.add_child(_place_bar)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 12)
 	_place_bar.add_child(h)
@@ -564,21 +574,65 @@ func _row(v: Control, sep: int = 14) -> HBoxContainer:
 	return h
 
 
-func show_start_menu() -> void:
+var _menu_faction := 0
+
+
+func show_start_menu(faction: int = 0) -> void:
+	_menu_faction = faction
 	var v := _open_dialog("Iron Frontier",
-		"Lead the Aurelian Empire into the Verdant Expanse. Gather, build and advance through the Ages, claim treasures with your Pathfinder, ally with native tribes, run the Aether Rail - and bring down the rival Town Hall.",
+		"Claim the Verdant Expanse. Gather, build and advance through the Ages, claim treasures with your Pathfinder, ally with native tribes, run the Aether Rail - and bring down the rival Town Hall.",
 		false)
-	var h := _row(v)
+	v.add_child(T.label("Choose your faction", 18, T.INK, T.bold_font()))
+	(v.get_child(v.get_child_count() - 1) as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var fr := _row(v)
+	var reps := ["u%d" % Defs.U_FUSILIER, "u%d" % Defs.U_K_SABER]
+	for f in Defs.FACTIONS.size():
+		var ff := f
+		var fac: Dictionary = Defs.FACTIONS[f]
+		var tile := Button.new()
+		tile.custom_minimum_size = Vector2(330, 128)
+		tile.focus_mode = Control.FOCUS_NONE
+		if f == faction:
+			tile.add_theme_stylebox_override("normal", T.box(T.CREAM, T.BRASS, 5, 14, 6, 8))
+			tile.add_theme_stylebox_override("hover", T.box(T.CREAM, T.BRASS, 5, 14, 6, 8))
+		tile.pressed.connect(func() -> void: show_start_menu(ff))
+		_block(tile)
+		var h := HBoxContainer.new()
+		h.set_anchors_preset(Control.PRESET_FULL_RECT)
+		h.offset_left = 8
+		h.offset_right = -8
+		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tile.add_child(h)
+		var tr := TextureRect.new()
+		tr.texture = Portraits.get_tex(reps[f])
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.custom_minimum_size = Vector2(96, 110)
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(tr)
+		var tv := VBoxContainer.new()
+		tv.alignment = BoxContainer.ALIGNMENT_CENTER
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(tv)
+		tv.add_child(T.label(fac["name"], 20, T.INK, T.title_font()))
+		var d := T.label(fac["desc"], 13, T.INK_SOFT)
+		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		d.custom_minimum_size = Vector2(180, 0)
+		tv.add_child(d)
+		fr.add_child(tile)
+	v.add_child(T.label("Choose your opponent", 18, T.INK, T.bold_font()))
+	(v.get_child(v.get_child_count() - 1) as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var h2 := _row(v)
 	var names := ["Easy", "Normal", "Hard"]
-	var swords := [1, 2, 3]
 	for d in 3:
 		var dd := d
 		var tile := Button.new()
-		tile.custom_minimum_size = Vector2(170, 120)
+		tile.custom_minimum_size = Vector2(150, 96)
 		tile.focus_mode = Control.FOCUS_NONE
 		tile.pressed.connect(func() -> void:
 			close_dialog()
-			start_game.emit(dd))
+			start_game.emit(dd, _menu_faction))
 		_block(tile)
 		var tv := VBoxContainer.new()
 		tv.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -589,15 +643,12 @@ func show_start_menu() -> void:
 		icons.alignment = BoxContainer.ALIGNMENT_CENTER
 		icons.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tv.add_child(icons)
-		for k in swords[d]:
-			icons.add_child(Icons.IconRect.new("sword", 34))
-		var l := T.label(names[d], 24, T.INK, T.title_font())
+		for k in d + 1:
+			icons.add_child(Icons.IconRect.new("sword", 30))
+		var l := T.label(names[d], 22, T.INK, T.title_font())
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		tv.add_child(l)
-		h.add_child(tile)
-	var help := T.label("Tap to select - tap the ground to move - tap resources with Settlers to gather.\nOne finger pans, pinch zooms, twist rotates. Use the Box button to drag-select.", 14, T.INK_SOFT)
-	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(help)
+		h2.add_child(tile)
 
 
 func show_pause_menu() -> void:
@@ -687,12 +738,14 @@ func show_cards(pl: SimWorld.Player) -> void:
 		grid.add_child(b)
 
 
-func show_ministers(next_age: int) -> void:
+func show_ministers(next_age: int, faction: int = 0) -> void:
 	var cost: Array = Defs.AGE_COST[next_age]
+	var leader: String = Defs.FACTIONS[faction]["leader"]
 	var v := _open_dialog("Advance to the %s Age" % Defs.AGE_NAMES[next_age],
-		"Cost: %s. Choose a Minister - each brings a reward when the Age is reached." % Defs.cost_text(cost))
+		"Cost: %s. Choose an %s - their reward arrives when the Age is reached." % [Defs.cost_text(cost), leader] if leader == "Ataman"
+		else "Cost: %s. Choose a %s - their reward arrives when the Age is reached." % [Defs.cost_text(cost), leader])
 	var h := _row(v)
-	var opts: Array = Defs.MINISTERS[next_age]
+	var opts: Array = Defs.leaders(faction)[next_age]
 	for k in opts.size():
 		var m: Dictionary = opts[k]
 		var idx := k

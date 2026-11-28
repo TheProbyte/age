@@ -26,6 +26,7 @@ func _init() -> void:
 	_test_age_and_cards()
 	_test_counters()
 	_test_frontier()
+	_test_kossar()
 	_test_determinism()
 	if not _quick:
 		_test_ai_match()
@@ -42,10 +43,10 @@ func check(cond: bool, label: String) -> void:
 		printerr("  FAIL ", label)
 
 
-func _world(seed_value: int = 7) -> SimWorld:
+func _world(seed_value: int = 7, factions: Array = []) -> SimWorld:
 	var m := SimMap.generate(MAP_W, MAP_H, seed_value)
 	var w := SimWorld.new(m, seed_value * 31 + 1)
-	w.setup_skirmish()
+	w.setup_skirmish(2, factions)
 	return w
 
 
@@ -251,6 +252,36 @@ func _test_age_and_cards() -> void:
 	check(w.count_units(0, Defs.U_FUSILIER) == 5, "a used card can't be shipped again")
 
 
+func _test_kossar() -> void:
+	print("Kossar Hosts")
+	var w := _world(7, [Defs.F_KOSSAR, Defs.F_AURELIAN])
+	check(w.count_units(0, Defs.U_K_HERDER) == Defs.START_VILLAGERS, "Kossar start with Herders")
+	check(w.count_units(1, Defs.U_VILLAGER) == Defs.START_VILLAGERS, "Aurelians start with Settlers")
+	var hall := w._first_hall(0)
+	check(w.trains_of(hall) == [Defs.U_K_HERDER], "Great Yurt trains Herders")
+	var bar := w.add_building(0, Defs.B_BARRACKS, w.map.starts[0].x + 4, w.map.starts[0].y + 6, true)
+	check(w.trains_of(bar).has(Defs.U_K_MUSKET) and not w.trains_of(bar).has(Defs.U_FUSILIER), "War Camp has the Kossar roster")
+	check(Defs.building_name(Defs.B_BARRACKS, Defs.F_KOSSAR) == "War Camp", "faction building names")
+	var deck_ok := true
+	for c in w.players[0].deck:
+		if Defs.CARDS[c].has("units"):
+			var ut: int = Defs.CARDS[c]["units"][0][0]
+			if ut == Defs.U_FUSILIER or ut == Defs.U_CUIRASSIER or ut == Defs.U_VILLAGER:
+				deck_ok = false
+	check(deck_ok and w.players[0].deck.size() == 18, "Kossar deck ships Kossar units")
+	var pl := w.players[0]
+	pl.res[0] = 2000 * Fx.ONE
+	w.queue_command({"t": "age", "p": 0, "e": hall, "m": 0}, 0)
+	_run(w, Defs.AGE_TIME[2] + 3)
+	check(pl.age == 2 and pl.gather_pct[Defs.SRC_HUNT] == 15, "Ataman of the Herds: lasting +15% food")
+	var r := _battle(Defs.U_K_HORSE_ARCHER, 6, Defs.U_K_IRONHORN, 4)
+	check(r[0] > 0 and r[1] == 0, "Horse Archers beat Ironhorns (%d vs %d left)" % [r[0], r[1]])
+	r = _battle(Defs.U_K_SABER, 4, Defs.U_FIELD_GUN, 2)
+	check(r[0] > 0 and r[1] == 0, "Saber Riders overrun Field Guns (%d vs %d left)" % [r[0], r[1]])
+	r = _battle(Defs.U_K_MUSKET, 10, Defs.U_K_SABER, 5)
+	check(r[0] > 0 and r[1] == 0, "Steppe Musketeers beat Saber Riders (%d vs %d left)" % [r[0], r[1]])
+
+
 ## Two armies of equal cost fight in the open; returns survivors [a, b].
 func _battle(type_a: int, n_a: int, type_b: int, n_b: int) -> Array[int]:
 	var w := _world(3)
@@ -380,8 +411,8 @@ func _test_determinism() -> void:
 
 
 func _test_ai_match() -> void:
-	print("AI vs AI match")
-	var w := _world(9)
+	print("AI vs AI match (Kossar vs Aurelian)")
+	var w := _world(9, [Defs.F_KOSSAR, Defs.F_AURELIAN])
 	var ais := [SkirmishAI.new(0, 1, SkirmishAI.NORMAL), SkirmishAI.new(1, 2, SkirmishAI.NORMAL)]
 	var worst := 0
 	var total := 0
@@ -404,8 +435,8 @@ func _test_ai_match() -> void:
 				milestones[key] = ticks / 10
 		if ticks % 3000 == 0:
 			print("       %2d min: P0 age %d, %d vills, %d army, pop %d/%d | P1 age %d, %d vills, %d army  (avg %.2f ms/tick)" % [
-				ticks / 600, w.players[0].age, w.count_units(0, Defs.U_VILLAGER),
-				w.count_units(0) - w.count_units(0, Defs.U_VILLAGER), w.players[0].pop, w.players[0].pop_cap,
+				ticks / 600, w.players[0].age, w.count_units(0, Defs.U_K_HERDER),
+				w.count_units(0) - w.count_units(0, Defs.U_K_HERDER), w.players[0].pop, w.players[0].pop_cap,
 				w.players[1].age, w.count_units(1, Defs.U_VILLAGER),
 				w.count_units(1) - w.count_units(1, Defs.U_VILLAGER), total / 1000.0 / ticks])
 	print("       milestones (s): ", milestones)

@@ -99,6 +99,13 @@ const U_IRONBEARD := 10
 const U_WOLF := 11
 const U_BEAR := 12
 const U_BANDIT := 13
+const U_K_HERDER := 14
+const U_K_MUSKET := 15
+const U_K_BOWMAN := 16
+const U_K_SABER := 17
+const U_K_HORSE_ARCHER := 18
+const U_K_IRONHORN := 19
+const U_K_OX_GUN := 20
 
 ## atk: damage per hit. rng: attack range (0 = melee contact).
 ## cd: ticks between attacks. mdmg: melee damage ranged units use up close.
@@ -115,7 +122,7 @@ const UNITS: Array[Dictionary] = [
 	{
 		"name": "Fusilier", "short": "Fusilier", "tags": T_LINE | T_INFANTRY | T_MILITARY,
 		"hp": 160, "speed": 170, "radius": 260, "cost": [100, 0, 30], "pop": 1, "time": 220,
-		"atk": 21, "rng": 6000, "cd": 30, "mdmg": 15, "mult": {T_HCAV: 200, T_RCAV: 150, T_LCAV: 150, T_BUILDING: 25},
+		"atk": 21, "rng": 6000, "cd": 30, "mdmg": 15, "mult": {T_HCAV: 200, T_RCAV: 150, T_LCAV: 150, T_BUILDING: 55},
 		"rr": 20, "mr": 0, "los": 9000, "age": 2,
 		"desc": "Line infantry. Strong vs cavalry. Weak vs skirmishers and artillery.",
 	},
@@ -123,7 +130,7 @@ const UNITS: Array[Dictionary] = [
 		"name": "Chasseur", "short": "Chasseur", "tags": T_SKIRM | T_INFANTRY | T_MILITARY,
 		"hp": 110, "speed": 178, "radius": 260, "cost": [60, 60, 0], "pop": 1, "time": 220,
 		"atk": 16, "rng": 8000, "cd": 30, "mdmg": 8,
-		"mult": {T_LINE: 300, T_HAND: 250, T_HCAV: 60, T_RCAV: 60, T_BUILDING: 25},
+		"mult": {T_LINE: 300, T_HAND: 250, T_HCAV: 60, T_RCAV: 60, T_BUILDING: 55},
 		"rr": 20, "mr": 0, "los": 10000, "age": 2,
 		"desc": "Skirmisher. Shreds infantry. Weak vs cavalry.",
 	},
@@ -139,7 +146,7 @@ const UNITS: Array[Dictionary] = [
 		"name": "Cuirassier", "short": "Cuirassier", "tags": T_HCAV | T_CAVALRY | T_MILITARY,
 		"hp": 320, "speed": 290, "radius": 380, "cost": [120, 0, 90], "pop": 2, "time": 300,
 		"atk": 26, "rng": 0, "cd": 15, "mdmg": 26,
-		"mult": {T_SKIRM: 200, T_ARTILLERY: 250, T_VILLAGER: 150, T_LCAV: 150, T_BUILDING: 50},
+		"mult": {T_SKIRM: 200, T_ARTILLERY: 250, T_VILLAGER: 150, T_LCAV: 150, T_BUILDING: 80},
 		"rr": 25, "mr": 0, "los": 9000, "age": 2,
 		"desc": "Heavy cavalry. Crushes skirmishers and artillery. Weak vs pikes and line infantry.",
 	},
@@ -147,7 +154,7 @@ const UNITS: Array[Dictionary] = [
 		"name": "Dragoon", "short": "Dragoon", "tags": T_RCAV | T_CAVALRY | T_MILITARY,
 		"hp": 240, "speed": 280, "radius": 380, "cost": [100, 100, 0], "pop": 2, "time": 280,
 		"atk": 18, "rng": 6000, "cd": 25, "mdmg": 12,
-		"mult": {T_HCAV: 300, T_HAND: 150, T_BUILDING: 25},
+		"mult": {T_HCAV: 300, T_HAND: 150, T_BUILDING: 55},
 		"rr": 10, "mr": 30, "los": 10000, "age": 2,
 		"desc": "Ranged cavalry. Strong vs heavy cavalry. Weak vs infantry.",
 	},
@@ -178,7 +185,7 @@ const UNITS: Array[Dictionary] = [
 		"name": "Elk Lancer", "short": "Elk Lancer", "tags": T_LCAV | T_CAVALRY | T_MILITARY,
 		"hp": 210, "speed": 320, "radius": 380, "cost": [90, 0, 70], "pop": 2, "time": 260,
 		"atk": 17, "rng": 0, "cd": 12, "mdmg": 17,
-		"mult": {T_VILLAGER: 250, T_RCAV: 200, T_ARTILLERY: 250, T_SKIRM: 150, T_BUILDING: 30},
+		"mult": {T_VILLAGER: 250, T_RCAV: 200, T_ARTILLERY: 250, T_SKIRM: 150, T_BUILDING: 60},
 		"rr": 15, "mr": 10, "los": 11000, "age": 2,
 		"desc": "Antlered Nomad raider. Fastest unit. Hunts villagers, artillery and dragoons. Weak vs pikes and line infantry.",
 	},
@@ -208,6 +215,61 @@ const UNITS: Array[Dictionary] = [
 		"atk": 14, "rng": 6000, "cd": 30, "mdmg": 10, "mult": {},
 		"rr": 10, "mr": 0, "los": 5000, "age": 99, "desc": "Treasure guardian.",
 	},
+	{
+		"name": "Herder", "short": "Herder", "tags": T_VILLAGER, "hp": 150,
+		"speed": 185, "radius": 260, "cost": [100, 0, 0], "pop": 1, "time": 160,
+		"atk": 6, "rng": 0, "cd": 15, "mdmg": 6, "mult": {T_BUILDING: 50},
+		"rr": 0, "mr": 0, "los": 7000, "age": 1,
+		"desc": "Kossar worker. Gathers resources and raises yurts.",
+	},
+	{
+		"name": "Steppe Musketeer", "short": "Musketeer", "tags": T_LINE | T_INFANTRY | T_MILITARY,
+		"hp": 135, "speed": 178, "radius": 260, "cost": [80, 20, 0], "pop": 1, "time": 190,
+		"atk": 18, "rng": 6000, "cd": 30, "mdmg": 13,
+		"mult": {T_HCAV: 200, T_RCAV: 150, T_LCAV: 150, T_BUILDING: 55},
+		"rr": 15, "mr": 0, "los": 9000, "age": 1,
+		"desc": "Cheap line infantry, available early. Strong vs cavalry. Weak vs skirmishers.",
+	},
+	{
+		"name": "Steppe Archer", "short": "Archer", "tags": T_SKIRM | T_INFANTRY | T_MILITARY,
+		"hp": 100, "speed": 185, "radius": 260, "cost": [50, 50, 0], "pop": 1, "time": 200,
+		"atk": 14, "rng": 8500, "cd": 26, "mdmg": 7,
+		"mult": {T_LINE: 300, T_HAND: 250, T_HCAV: 60, T_RCAV: 60, T_LCAV: 60, T_BUILDING: 45},
+		"rr": 15, "mr": 0, "los": 10000, "age": 2,
+		"desc": "Skirmisher with a recurve bow. Shreds infantry. Weak vs cavalry.",
+	},
+	{
+		"name": "Saber Rider", "short": "Saber", "tags": T_LCAV | T_CAVALRY | T_MILITARY,
+		"hp": 190, "speed": 320, "radius": 380, "cost": [80, 0, 50], "pop": 2, "time": 220,
+		"atk": 15, "rng": 0, "cd": 11, "mdmg": 15,
+		"mult": {T_VILLAGER: 250, T_RCAV: 150, T_ARTILLERY: 250, T_SKIRM: 150, T_BUILDING: 60},
+		"rr": 15, "mr": 10, "los": 11000, "age": 2,
+		"desc": "Light raider. Hunts villagers, skirmishers and guns. Weak vs line infantry.",
+	},
+	{
+		"name": "Horse Archer", "short": "H. Archer", "tags": T_RCAV | T_CAVALRY | T_MILITARY,
+		"hp": 210, "speed": 300, "radius": 380, "cost": [90, 70, 0], "pop": 2, "time": 250,
+		"atk": 15, "rng": 7000, "cd": 22, "mdmg": 10,
+		"mult": {T_HCAV: 280, T_HAND: 150, T_BUILDING: 45},
+		"rr": 10, "mr": 30, "los": 11000, "age": 2,
+		"desc": "Ranged cavalry. Strong vs heavy cavalry. Weak vs infantry.",
+	},
+	{
+		"name": "Ironhorn Lancer", "short": "Ironhorn", "tags": T_HCAV | T_CAVALRY | T_MILITARY,
+		"hp": 360, "speed": 285, "radius": 400, "cost": [130, 0, 100], "pop": 2, "time": 300,
+		"atk": 28, "rng": 0, "cd": 15, "mdmg": 28,
+		"mult": {T_SKIRM: 200, T_ARTILLERY: 250, T_VILLAGER: 150, T_LCAV: 150, T_BUILDING: 80},
+		"rr": 25, "mr": 0, "los": 9000, "age": 2,
+		"desc": "Heavy horned cavalry. Crushes skirmishers and guns. Weak vs line infantry and horse archers.",
+	},
+	{
+		"name": "War-Ox Gun", "short": "Ox Gun", "tags": T_FART | T_ARTILLERY | T_MILITARY,
+		"hp": 280, "speed": 165, "radius": 440, "cost": [0, 140, 140], "pop": 3, "time": 340,
+		"atk": 40, "rng": 10000, "cd": 45, "mdmg": 6,
+		"mult": {T_INFANTRY: 300, T_CAVALRY: 70, T_BUILDING: 200},
+		"rr": 70, "mr": 0, "los": 11000, "age": 3,
+		"desc": "Ox-drawn field gun. Faster than other artillery. Blasts infantry and buildings.",
+	},
 ]
 
 # --- Buildings ----------------------------------------------------------------
@@ -225,7 +287,7 @@ const B_VILLAGE := 10
 
 const BUILDINGS: Array[Dictionary] = [
 	{
-		"name": "Town Hall", "size": 4, "hp": 3000, "cost": [0, 600, 400], "time": 900,
+		"name": "Town Hall", "size": 4, "hp": 2600, "cost": [0, 600, 400], "time": 900,
 		"pop": 10, "age": 99, "trains": [U_VILLAGER], "atk": 16, "rng": 7000, "cd": 20,
 		"rr": 30, "desc": "Trains Settlers and advances Ages. Fires on nearby enemies.",
 	},
@@ -339,7 +401,36 @@ const CARDS: Array[Dictionary] = [
 	{"name": "Cuirassier Squadron", "age": 3, "units": [[U_CUIRASSIER, 4]], "desc": "4 Cuirassiers"},
 	{"name": "Fortified Masonry", "age": 3, "bld_hp": 40, "desc": "Buildings +40% HP"},
 	{"name": "Veteran Drill", "age": 3, "buff": {"tags": T_MILITARY, "hp": 20, "atk": 20}, "desc": "All military +20% HP and attack"},
+	# Kossar Hosts (18+)
+	{"name": "Herder Families", "age": 1, "units": [[U_K_HERDER, 3]], "desc": "3 Herders"},
+	{"name": "Steppe Hunt", "age": 1, "gather": {SRC_HUNT: 20, SRC_BERRY: 10}, "desc": "+20% hunting, +10% berries"},
+	{"name": "Musket Levy", "age": 1, "units": [[U_K_MUSKET, 5]], "desc": "5 Steppe Musketeers"},
+	{"name": "Khan's Tribute", "age": 2, "res": [0, 0, 500], "desc": "500 Gold"},
+	{"name": "Saber Band", "age": 2, "units": [[U_K_SABER, 4]], "desc": "4 Saber Riders"},
+	{"name": "Horse Archer Troop", "age": 2, "units": [[U_K_HORSE_ARCHER, 3]], "desc": "3 Horse Archers"},
+	{"name": "Hardy Steppe Horses", "age": 2, "buff": {"tags": T_CAVALRY, "hp": 15, "atk": 10}, "desc": "Cavalry +15% HP, +10% attack"},
+	{"name": "Herder Clans", "age": 2, "units": [[U_K_HERDER, 5]], "desc": "5 Herders"},
+	{"name": "Silk Road Gold", "age": 3, "res": [0, 0, 1000], "desc": "1000 Gold"},
+	{"name": "War-Ox Train", "age": 3, "units": [[U_K_OX_GUN, 2]], "desc": "2 War-Ox Guns"},
+	{"name": "Ironhorn Host", "age": 3, "units": [[U_K_IRONHORN, 4]], "desc": "4 Ironhorn Lancers"},
+	{"name": "Stockade Walls", "age": 3, "bld_hp": 40, "desc": "Buildings +40% HP"},
+	{"name": "Kurultai Veterans", "age": 3, "buff": {"tags": T_MILITARY, "hp": 18, "atk": 18}, "desc": "All military +18% HP and attack"},
 ]
+
+# --- Atamans: the Kossar choose a war-leader when advancing an Age. Their
+# boons are lasting bonuses more often than one-off gifts.
+const ATAMANS: Dictionary = {
+	2: [
+		{"name": "Ataman of the Herds", "gather": {SRC_HUNT: 15, SRC_BERRY: 15, SRC_MILL: 15}, "desc": "+15% food gathering"},
+		{"name": "Ataman of Riders", "buff": {"tags": T_CAVALRY, "hp": 12, "atk": 12}, "desc": "Cavalry +12% HP and attack"},
+		{"name": "Ataman of Raiders", "units": [[U_K_SABER, 4]], "desc": "4 Saber Riders"},
+	],
+	3: [
+		{"name": "Ataman of Gold", "gather": {SRC_MINE: 20, SRC_PLANT: 20}, "desc": "+20% gold gathering"},
+		{"name": "Ataman of Guns", "units": [[U_K_OX_GUN, 2]], "desc": "2 War-Ox Guns"},
+		{"name": "Grand Ataman", "buff": {"tags": T_MILITARY, "hp": 10, "atk": 10}, "desc": "All military +10% HP and attack"},
+	],
+}
 
 # --- Ministers (chosen when advancing an Age) ----------------------------------
 const MINISTERS: Dictionary = {
@@ -377,3 +468,51 @@ static func cost_text(cost: Array) -> String:
 		if int(cost[r]) > 0:
 			parts.append("%d %s" % [cost[r], RES_NAMES[r][0]])
 	return " ".join(parts) if parts.size() > 0 else "free"
+
+
+# --- Factions -----------------------------------------------------------------
+const F_AURELIAN := 0
+const F_KOSSAR := 1
+
+const FACTIONS: Array[Dictionary] = [
+	{
+		"name": "Aurelian Empire", "villager": U_VILLAGER, "leader": "Minister",
+		"desc": "Disciplined musket lines, pikes and heavy guns. A steady, defensive economy.",
+		"trains": {
+			B_TOWN_HALL: [U_VILLAGER],
+			B_BARRACKS: [U_PIKEGUARD, U_FUSILIER, U_CHASSEUR],
+			B_STABLE: [U_DRAGOON, U_CUIRASSIER],
+			B_FOUNDRY: [U_FIELD_GUN, U_LONG_GUN],
+		},
+		"cards": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
+		"names": {},
+	},
+	{
+		"name": "Kossar Hosts", "villager": U_K_HERDER, "leader": "Ataman",
+		"desc": "Fast steppe cavalry, early muskets and lasting Ataman bonuses. Raid, outmaneuver, overwhelm.",
+		"trains": {
+			B_TOWN_HALL: [U_K_HERDER],
+			B_BARRACKS: [U_K_MUSKET, U_K_BOWMAN],
+			B_STABLE: [U_K_SABER, U_K_HORSE_ARCHER, U_K_IRONHORN],
+			B_FOUNDRY: [U_K_OX_GUN, U_LONG_GUN],
+		},
+		"cards": [0, 1, 18, 19, 4, 20, 6, 21, 22, 23, 24, 11, 25, 26, 27, 28, 29, 30],
+		"names": {
+			B_TOWN_HALL: "Great Yurt", B_HOUSE: "Yurt", B_BARRACKS: "War Camp",
+			B_STABLE: "Horse Corral", B_FOUNDRY: "Gun Yard",
+		},
+	},
+]
+
+
+static func is_villager(type: int) -> bool:
+	return (int(UNITS[type]["tags"]) & T_VILLAGER) != 0
+
+
+static func building_name(type: int, faction: int) -> String:
+	var names: Dictionary = FACTIONS[clampi(faction, 0, FACTIONS.size() - 1)]["names"]
+	return names.get(type, BUILDINGS[type]["name"])
+
+
+static func leaders(faction: int) -> Dictionary:
+	return ATAMANS if faction == F_KOSSAR else MINISTERS

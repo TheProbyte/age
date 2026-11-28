@@ -6,7 +6,7 @@ extends RefCounted
 
 const VISIBLE := 255
 const EXPLORED := 118
-const HIDDEN := 28
+const HIDDEN := 0
 
 var w: int
 var h: int

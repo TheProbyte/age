@@ -19,12 +19,6 @@ var _enemy_hall := -1
 
 ## Gatherer share targets (percent) per age: food, wood, gold.
 const RATIOS := {1: [60, 32, 8], 2: [45, 30, 25], 3: [38, 25, 37]}
-const CARD_PRIORITY: Array[String] = [
-	"Colonists", "Settler Wagon Train", "Provisions", "Royal Hunt", "Surveyed Forests",
-	"Timber Barge", "Fusilier Company", "Mill Charters", "Bayonet Drill", "Dragoon Troop",
-	"Lumber Fleet", "Royal Treasury", "Pike Levy", "Veteran Drill", "Cuirassier Squadron",
-	"Founders' Gift", "Crown Gold", "Fortified Masonry",
-]
 
 
 func _init(player: int, seed_value: int, p_difficulty: int = NORMAL) -> void:
@@ -70,7 +64,7 @@ func _units(w: SimWorld, villagers: bool) -> Array[int]:
 	for i in w.entity_count:
 		if w.e_alive[i] == 1 and w.e_kind[i] == Defs.K_UNIT and w.e_owner[i] == p \
 				and w.e_type[i] != Defs.U_PATHFINDER and w.e_hp[i] > 0:
-			if (w.e_type[i] == Defs.U_VILLAGER) == villagers:
+			if (Defs.is_villager(w.e_type[i])) == villagers:
 				out.append(i)
 	return out
 
@@ -131,7 +125,7 @@ func _train_villagers(w: SimWorld, count: int) -> void:
 			and not pl.can_afford(Defs.AGE_COST[pl.age + 1]):
 		return
 	if q.size() < 2 and pl.res[Defs.R_FOOD] >= 100 * Fx.ONE:
-		_cmd(w, {"t": "train", "e": _hall, "ut": Defs.U_VILLAGER, "n": 1})
+		_cmd(w, {"t": "train", "e": _hall, "ut": w.villager_type(p), "n": 1})
 
 
 func _gatherer_counts(w: SimWorld, vills: Array[int]) -> Array[int]:
@@ -417,20 +411,43 @@ func _ship(w: SimWorld) -> void:
 	if pl.ship_card != SimWorld.NO_ID or pl.renown < pl.ship_cost():
 		return
 	var under_attack := _threat(w) != -1
-	for name in CARD_PRIORITY:
-		for k in pl.deck.size():
-			var card: Dictionary = Defs.CARDS[pl.deck[k]]
-			if card["name"] != name or pl.used[k] == 1 or int(card["age"]) > pl.age:
-				continue
-			if under_attack and not card.has("units"):
-				continue
-			_cmd(w, {"t": "ship", "c": k})
-			return
-	# Under attack with no military card left: ship anything legal.
+	var best := -1
+	var best_rank := -1000
 	for k in pl.deck.size():
-		if pl.used[k] == 0 and int(Defs.CARDS[pl.deck[k]]["age"]) <= pl.age:
-			_cmd(w, {"t": "ship", "c": k})
-			return
+		var card: Dictionary = Defs.CARDS[pl.deck[k]]
+		if pl.used[k] == 1 or int(card["age"]) > pl.age:
+			continue
+		var rank := _card_rank(card, pl.age, under_attack) + rng.range_int(0, 8)
+		if rank > best_rank:
+			best_rank = rank
+			best = k
+	if best >= 0:
+		_cmd(w, {"t": "ship", "c": best})
+
+
+## How much the AI wants a card right now.
+func _card_rank(card: Dictionary, age: int, under_attack: bool) -> int:
+	var rank := 0
+	if card.has("units"):
+		var ut: int = card["units"][0][0]
+		if Defs.is_villager(ut):
+			rank = 100 if age <= 2 else 40
+		else:
+			rank = 60 + int(card["age"]) * 10
+			if under_attack:
+				rank += 80
+	elif card.has("gather"):
+		rank = 90 if age == 1 else 55
+	elif card.has("res"):
+		var res: Array = card["res"]
+		rank = 70 if int(res[0]) + int(res[1]) > 0 else 50 + int(res[2]) / 50
+	elif card.has("buff"):
+		rank = 45 + int(card["age"]) * 10
+	else:
+		rank = 30
+	if under_attack and not card.has("units"):
+		rank -= 60
+	return rank
 
 
 # --- Military -----------------------------------------------------------------
@@ -457,6 +474,9 @@ func _military(w: SimWorld) -> void:
 		for u in army:
 			if w.e_task[u] == SimWorld.TK_ATTACK:
 				continue
+			# Only troops near home answer a raid; an attack in progress continues.
+			if Fx.length(w.e_x[u] - w.e_x[_hall], w.e_y[u] - w.e_y[_hall]) > 45 * Fx.ONE:
+				continue
 			# Already heading to the fight.
 			if w.e_task[u] == SimWorld.TK_AMOVE and Fx.length(w.e_ax[u] - tx, w.e_ay[u] - ty) < 10 * Fx.ONE:
 				continue
@@ -476,6 +496,9 @@ func _military(w: SimWorld) -> void:
 		wave += 1
 		last_attack = w.tick
 		_cmd(w, {"t": "move", "u": army, "x": w.e_x[_enemy_hall], "y": w.e_y[_enemy_hall], "am": 1})
+	elif not idle.is_empty() and _near(w, idle, _enemy_hall, 26 * Fx.ONE).size() >= 3:
+		# Troops that made it to the enemy base finish the job.
+		_cmd(w, {"t": "attack", "u": _near(w, idle, _enemy_hall, 26 * Fx.ONE), "e": _enemy_hall})
 	elif not idle.is_empty() and w.tick - last_attack > 300:
 		# Gather idle troops in front of the base.
 		var fx := w.e_x[_hall] + (6000 if w.e_x[_hall] < w.map.width * Fx.HALF else -6000)
@@ -487,6 +510,14 @@ func _military(w: SimWorld) -> void:
 			_cmd(w, {"t": "move", "u": far, "x": fx, "y": w.e_y[_hall]})
 
 
+func _near(w: SimWorld, units: Array[int], target: int, dist: int) -> Array[int]:
+	var out: Array[int] = []
+	for u in units:
+		if Fx.length(w.e_x[u] - w.e_x[target], w.e_y[u] - w.e_y[target]) < dist:
+			out.append(u)
+	return out
+
+
 func _train_army(w: SimWorld, pl: SimWorld.Player) -> void:
 	if pl.age < 2 and _threat(w) == -1:
 		return
@@ -494,6 +525,12 @@ func _train_army(w: SimWorld, pl: SimWorld.Player) -> void:
 	var saving: bool = pl.aging_left == 0 and pl.age < Defs.MAX_AGE \
 			and _units(w, true).size() >= _age_need(pl.age + 1)
 	var enemy_tags := _enemy_mix(w)
+	# Our own mix, to keep the army varied.
+	var own := {}
+	var own_n := 0
+	for u in _units(w, false):
+		own[w.e_type[u]] = int(own.get(w.e_type[u], 0)) + 1
+		own_n += 1
 	for b in w.building_ids:
 		if w.e_alive[b] == 0 or w.e_owner[b] != p or w.e_state[b] != SimWorld.BS_ACTIVE:
 			continue
@@ -512,6 +549,10 @@ func _train_army(w: SimWorld, pl: SimWorld.Player) -> void:
 			if saving and pl.res[Defs.R_FOOD] < 1400 * Fx.ONE:
 				continue
 			var score := _counter_score(ut, enemy_tags) + rng.range_int(0, 60)
+			# Armies need something that can knock down buildings.
+			score += (Defs.mult_vs(ud["mult"], Defs.T_BUILDING) - 100) / 3
+			if own_n >= 6:
+				score -= int(own.get(ut, 0)) * 120 / own_n
 			if score > best_score:
 				best_score = score
 				best = ut

@@ -53,7 +53,8 @@ func _mesh(kind: int, type: int, owner: int, variant: int = 0) -> ArrayMesh:
 		elif type == Defs.B_VILLAGE:
 			m = MeshKit.village(variant)
 		else:
-			m = MeshKit.building_mesh(type, team)
+			var fac := world.players[owner].faction if owner < world.players.size() else 0
+			m = MeshKit.building_mesh_for(type, team, fac)
 	elif kind == Defs.K_RESOURCE:
 		m = MeshKit.node_mesh(type)
 	elif kind == Defs.K_TREASURE:
@@ -165,7 +166,7 @@ func show_ghost(btype: int, tx: int, ty: int, valid: bool, owner: int) -> void:
 	if btype != _ghost_type:
 		_ghost_type = btype
 		var m := (MeshKit.lodge(UnitView.team_color(owner), 0) if btype == Defs.B_LODGE \
-				else MeshKit.building_mesh(btype, UnitView.team_color(owner))).duplicate() as ArrayMesh
+				else MeshKit.building_mesh_for(btype, UnitView.team_color(owner), world.players[owner].faction)).duplicate() as ArrayMesh
 		m.surface_set_material(0, _ghost_mat)
 		_ghost.mesh = m
 	var sz: int = Defs.BUILDINGS[btype]["size"]

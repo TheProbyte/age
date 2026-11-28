@@ -47,6 +47,7 @@ class MoveOrder:
 
 class Player:
 	var id: int
+	var faction := Defs.F_AURELIAN
 	var res := PackedInt64Array([0, 0, 0]) ## milli-resources
 	var age := 1
 	var aging_left := 0 ## ticks of age research left (0 = not researching)
@@ -190,14 +191,15 @@ func _init(p_map: SimMap, seed_value: int) -> void:
 
 
 ## Standard 1v1 start: Town Halls, settlers, resources and starting stockpiles.
-func setup_skirmish(num_players: int = 2) -> void:
+func setup_skirmish(num_players: int = 2, factions: Array = []) -> void:
 	for p in num_players:
 		var pl := Player.new()
 		pl.id = p
+		pl.faction = int(factions[p]) if p < factions.size() else Defs.F_AURELIAN
 		pl.gather_pct.resize(Defs.SRC_COUNT)
 		for r in 3:
 			pl.res[r] = Defs.START_RES[r] * Fx.ONE
-		for c in Defs.CARDS.size():
+		for c: int in Defs.FACTIONS[pl.faction]["cards"]:
 			pl.deck.append(c)
 		pl.used.resize(pl.deck.size())
 		players.append(pl)
@@ -216,7 +218,7 @@ func setup_skirmish(num_players: int = 2) -> void:
 		var s := map.starts[p]
 		var hall := add_building(p, Defs.B_TOWN_HALL, s.x - 2, s.y - 2, true)
 		for i in Defs.START_VILLAGERS:
-			_spawn_near(hall, Defs.U_VILLAGER, p)
+			_spawn_near(hall, villager_type(p), p)
 		players[p].hero = _spawn_near(hall, Defs.U_PATHFINDER, p)
 	_update_pop()
 
@@ -626,7 +628,7 @@ func _cmd_attack(player: int, members: Array[int], target: int) -> void:
 
 func _cmd_gather(player: int, members: Array[int], target: int, tx: int, ty: int) -> void:
 	for id in members:
-		if e_type[id] != Defs.U_VILLAGER:
+		if not Defs.is_villager(e_type[id]):
 			continue
 		if target >= 0:
 			if not _valid_entity(target):
@@ -688,11 +690,21 @@ func nearest_socket(btype: int, x: int, y: int, max_d: int = 8) -> int:
 	return best
 
 
-## Units a building can train (Trading Lodges train their tribe's warriors).
+## Units a building can train: by its owner's faction, and Trading Lodges
+## train their tribe's warriors.
 func trains_of(b: int) -> Array:
 	if e_type[b] == Defs.B_LODGE:
 		return [Defs.TRIBES[lodge_tribe.get(b, 0)]["unit"]] if lodge_tribe.has(b) else []
+	var owner := e_owner[b]
+	if owner < players.size():
+		var by_faction: Dictionary = Defs.FACTIONS[players[owner].faction]["trains"]
+		if by_faction.has(e_type[b]):
+			return by_faction[e_type[b]]
 	return Defs.BUILDINGS[e_type[b]]["trains"]
+
+
+func villager_type(p: int) -> int:
+	return Defs.FACTIONS[players[p].faction]["villager"]
 
 
 func _cmd_build(player: int, members: Array[int], btype: int, tx: int, ty: int) -> void:
@@ -701,7 +713,7 @@ func _cmd_build(player: int, members: Array[int], btype: int, tx: int, ty: int) 
 	var builders: Array[int] = []
 	var socket_bld := Defs.BUILDINGS[btype].has("socket") if btype >= 0 and btype < Defs.BUILDINGS.size() else false
 	for id in members:
-		if e_type[id] == Defs.U_VILLAGER or (socket_bld and e_type[id] == Defs.U_PATHFINDER):
+		if Defs.is_villager(e_type[id]) or (socket_bld and e_type[id] == Defs.U_PATHFINDER):
 			builders.append(id)
 	if builders.is_empty():
 		return
@@ -729,7 +741,7 @@ func _cmd_help_build(player: int, members: Array[int], target: int) -> void:
 		return
 	var socket_bld: bool = Defs.BUILDINGS[e_type[target]].has("socket")
 	for id in members:
-		if e_type[id] != Defs.U_VILLAGER and not (socket_bld and e_type[id] == Defs.U_PATHFINDER):
+		if not Defs.is_villager(e_type[id]) and not (socket_bld and e_type[id] == Defs.U_PATHFINDER):
 			continue
 		_set_idle(id)
 		e_task[id] = TK_BUILD
@@ -780,7 +792,7 @@ func _cmd_age(player: int, b: int, minister: int) -> void:
 		return
 	pl.pay(cost)
 	pl.aging_left = Defs.AGE_TIME[next]
-	pl.aging_minister = clampi(minister, 0, (Defs.MINISTERS[next] as Array).size() - 1)
+	pl.aging_minister = clampi(minister, 0, (Defs.leaders(pl.faction)[next] as Array).size() - 1)
 	pl.aging_hall = b
 
 
@@ -1029,7 +1041,7 @@ func _update_players() -> void:
 				pl.aging_left -= 1
 				if pl.aging_left == 0:
 					pl.age += 1
-					var m: Dictionary = (Defs.MINISTERS[pl.age] as Array)[pl.aging_minister]
+					var m: Dictionary = (Defs.leaders(pl.faction)[pl.age] as Array)[pl.aging_minister]
 					_apply_effect(pl, m, pl.aging_hall)
 					pl.renown += 100 * Fx.ONE
 					events.append(["age", pl.id, pl.age])
@@ -1229,7 +1241,7 @@ func _send_to_rally(b: int, u: int) -> void:
 		return
 	var rp: Vector2i = rally[b]
 	# Rallying a villager onto a resource or foundation puts it to work.
-	if e_type[u] == Defs.U_VILLAGER:
+	if Defs.is_villager(e_type[u]):
 		for n in node_ids:
 			if e_alive[n] == 1 and dist_to(n, rp.x, rp.y) < 400:
 				e_task[u] = TK_GATHER
@@ -1315,7 +1327,7 @@ func _scan_due(i: int, period: int) -> bool:
 
 
 func _think_idle(i: int) -> void:
-	if e_type[i] == Defs.U_VILLAGER or not _scan_due(i, 6):
+	if Defs.is_villager(e_type[i]) or not _scan_due(i, 6):
 		return
 	var d: Dictionary = Defs.UNITS[e_type[i]]
 	var t := find_enemy(e_owner[i], e_x[i], e_y[i], int(d["los"]))
@@ -1368,7 +1380,7 @@ func _think_attack(i: int) -> void:
 	if not _valid_entity(t) or not is_enemy(e_owner[i], e_owner[t]) or e_hp[t] <= 0:
 		# Look for the next target nearby before giving up.
 		var d0: Dictionary = Defs.UNITS[e_type[i]]
-		if e_type[i] != Defs.U_VILLAGER:
+		if not Defs.is_villager(e_type[i]):
 			var nt := find_enemy(e_owner[i], e_x[i], e_y[i], int(d0["los"]))
 			if nt != NO_ID:
 				e_target[i] = nt
@@ -1424,7 +1436,7 @@ func _hit(attacker: int, target: int, base: int, mult: Dictionary, ranged: bool)
 					else Defs.BUILDINGS[e_type[target]]["cost"]
 			players[killer].renown += (int(cost[0]) + int(cost[1]) + int(cost[2])) * Fx.ONE / Defs.RENOWN_KILL_DIV
 	# Units under attack while idle or working fight back (villagers don't).
-	if e_kind[target] == Defs.K_UNIT and e_type[target] != Defs.U_VILLAGER \
+	if e_kind[target] == Defs.K_UNIT and not Defs.is_villager(e_type[target]) \
 			and (e_task[target] == TK_IDLE or e_task[target] == TK_MOVE and e_mv[target] == MV_NONE):
 		if e_kind[attacker] == Defs.K_UNIT and e_hp[target] > 0:
 			e_task[target] = TK_ATTACK

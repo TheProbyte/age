@@ -34,6 +34,24 @@ var _known := 0
 var _time := 0.0
 var _team_lin: Array[Color] = []
 var _corpses: Array = [] ## [type, owner, x, z, yaw, age]
+var _atk: Dictionary = {} ## unit id -> seconds since its last shot
+
+
+## Linear team colors for the unit shader's palette (index = owner, 4 = wild).
+static func team_palette() -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for c in TEAM_COLORS + [WILD_COLOR, WILD_COLOR]:
+		var l: Color = (c as Color).srgb_to_linear()
+		out.append(Vector3(l.r, l.g, l.b))
+	return out
+
+
+static func team_index(owner: int) -> int:
+	return owner if owner < TEAM_COLORS.size() else TEAM_COLORS.size()
+
+
+func on_shot(i: int) -> void:
+	_atk[i] = 0.0
 
 
 func setup(p_world: SimWorld) -> void:
@@ -43,6 +61,7 @@ func setup(p_world: SimWorld) -> void:
 	_team_lin.append(WILD_COLOR.srgb_to_linear())
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://view/unit.gdshader")
+	mat.set_shader_parameter("team_colors", team_palette())
 	for t in Defs.UNITS.size():
 		var mesh := MeshKit.unit_mesh(t)
 		mesh.surface_set_material(0, mat)
@@ -158,6 +177,10 @@ static func _put(buf: PackedFloat32Array, o: int, b: Basis, p: Vector3) -> void:
 func render(alpha: float, delta: float, selected: Dictionary) -> void:
 	_time += delta
 	var w := world
+	for k in _atk.keys():
+		_atk[k] = float(_atk[k]) + delta
+		if _atk[k] > 1.2:
+			_atk.erase(k)
 	_counts.fill(0)
 	# Count first so buffers are big enough.
 	for i in w.entity_count:
@@ -214,10 +237,16 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 			var buf := _bufs[t]
 			var o := _counts[t] * STRIDE
 			_put(buf, o, b, p + Vector3(0, bob, 0))
-			var team := _team_lin[mini(w.e_owner[i], team_n - 1)]
-			buf[o + 12] = team.r
-			buf[o + 13] = team.g
-			buf[o + 14] = team.b
+			var anim := 0.0
+			if moving:
+				anim = 1.0
+			elif _atk.has(i):
+				anim = 3.0 + minf(float(_atk[i]) / 0.9, 0.99)
+			elif (w.e_task[i] == SimWorld.TK_GATHER or w.e_task[i] == SimWorld.TK_BUILD) and w.e_mv[i] == SimWorld.MV_NONE:
+				anim = 2.0
+			buf[o + 12] = team_index(w.e_owner[i])
+			buf[o + 13] = fmod(i * 0.618034, 1.0)
+			buf[o + 14] = anim
 			var sel := selected.has(i)
 			buf[o + 15] = 1.0 if sel else 0.0
 			_counts[t] += 1
@@ -268,10 +297,9 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 		var buf := _bufs[t]
 		var o := _counts[t] * STRIDE
 		_put(buf, o, b, Vector3(c[2], 0.1 * tip - sink, c[3]))
-		var team := _team_lin[mini(int(c[1]), _team_lin.size() - 1)].darkened(0.25)
-		buf[o + 12] = team.r
-		buf[o + 13] = team.g
-		buf[o + 14] = team.b
+		buf[o + 12] = team_index(int(c[1]))
+		buf[o + 13] = 0.0
+		buf[o + 14] = 0.0
 		buf[o + 15] = 0.0
 		_counts[t] += 1
 	_corpses = keep

@@ -147,6 +147,55 @@ func _build_scenery(seed_value: int) -> void:
 	var rmesh := MeshKit.rock()
 	rmesh.surface_set_material(0, mat)
 	_add_multimesh(rmesh, rock_xf)
+	_build_decor(rng, mat)
+
+
+## Grass tufts, wildflowers and pebbles scattered over open ground.
+func _build_decor(rng: RandomNumberGenerator, mat: Material) -> void:
+	var tuft := MeshKit.combine([
+		[MeshKit.cyl(0.0, 0.05, 0.28, 3), MeshKit.at(Vector3(0, 0.12, 0), Vector3(0, 0, 12)), Color("6f9e45")],
+		[MeshKit.cyl(0.0, 0.05, 0.22, 3), MeshKit.at(Vector3(0.06, 0.1, 0.04), Vector3(10, 0, -18)), Color("82b352")],
+		[MeshKit.cyl(0.0, 0.04, 0.2, 3), MeshKit.at(Vector3(-0.05, 0.09, -0.03), Vector3(-12, 0, 8)), Color("5e8c3c")],
+	])
+	var flowers: Array[ArrayMesh] = []
+	for c in [Color("f2e46a"), Color("f0f0ea"), Color("d86ab8"), Color("e8873a")]:
+		flowers.append(MeshKit.combine([
+			[MeshKit.box(Vector3(0.02, 0.16, 0.02)), MeshKit.at(Vector3(0, 0.08, 0)), Color("5e8c3c")],
+			[MeshKit.ball(0.05, 5, 2), MeshKit.at(Vector3(0, 0.17, 0)), c],
+			[MeshKit.box(Vector3(0.02, 0.12, 0.02)), MeshKit.at(Vector3(0.08, 0.06, 0.05)), Color("5e8c3c")],
+			[MeshKit.ball(0.045, 5, 2), MeshKit.at(Vector3(0.08, 0.13, 0.05)), c],
+		]))
+	var pebble := MeshKit.combine([[MeshKit.ball(0.08, 5, 2), MeshKit.at(Vector3(0, 0.02, 0), Vector3.ZERO, Vector3(1.4, 0.6, 1)), Color("a8a191")]])
+	var meshes: Array[ArrayMesh] = [tuft, pebble]
+	meshes.append_array(flowers)
+	var lists: Array = []
+	for _m in meshes:
+		lists.append([])
+	for y in map.height:
+		for x in map.width:
+			if map.get_tile(x, y) != SimMap.T_GRASS:
+				continue
+			var r := rng.randf()
+			var near_forest := map.get_tile(clampi(x + 1, 0, map.width - 1), y) == SimMap.T_FOREST \
+					or map.get_tile(clampi(x - 1, 0, map.width - 1), y) == SimMap.T_FOREST
+			var kind := -1
+			if r < (0.35 if near_forest else 0.12):
+				kind = 0
+			elif r < 0.16:
+				kind = 2 + rng.randi() % 4
+			elif r < 0.17:
+				kind = 1
+			if kind < 0:
+				continue
+			var sc := rng.randf_range(0.8, 1.3)
+			var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc))
+			(lists[kind] as Array).append(Transform3D(b, Vector3(x + rng.randf(), 0, y + rng.randf())))
+	for k in meshes.size():
+		meshes[k].surface_set_material(0, mat)
+		_add_multimesh(meshes[k], lists[k])
+	for c in get_children():
+		if c is MultiMeshInstance3D and (c as MultiMeshInstance3D).multimesh.mesh in meshes:
+			(c as MultiMeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _add_multimesh(mesh: Mesh, xfs: Array) -> MultiMesh:

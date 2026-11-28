@@ -14,12 +14,16 @@ static func get_tex(key: String) -> Texture2D:
 
 
 ## Renders all portraits. Call once; it takes a couple of frames.
-static func build(host: Node, team: Color) -> void:
-	if ready or DisplayServer.get_name() == "headless":
+static func build(host: Node, team: Color, faction: int = 0) -> void:
+	if ready:
+		return
+	if DisplayServer.get_name() == "headless":
+		ready = true
 		return
 	var jobs: Array = []
 	var unit_mat := ShaderMaterial.new()
 	unit_mat.shader = load("res://view/unit.gdshader")
+	unit_mat.set_shader_parameter("team_colors", UnitView.team_palette())
 	var vmat := StandardMaterial3D.new()
 	vmat.vertex_color_use_as_albedo = true
 	vmat.roughness = 1.0
@@ -34,7 +38,7 @@ static func build(host: Node, team: Color) -> void:
 		elif b == Defs.B_VILLAGE:
 			m = MeshKit.village(0)
 		else:
-			m = MeshKit.building_mesh(b, team)
+			m = MeshKit.building_mesh_for(b, team, faction)
 		jobs.append(["b%d" % b, m, false])
 	jobs.append(["lodge1", MeshKit.lodge(team, 1), false])
 	for n in Defs.NODES.size():
@@ -61,8 +65,7 @@ static func build(host: Node, team: Color) -> void:
 			mm.mesh = mesh
 			mm.instance_count = 1
 			mm.set_instance_transform(0, Transform3D.IDENTITY)
-			var lin := team.srgb_to_linear()
-			mm.set_instance_custom_data(0, Color(lin.r, lin.g, lin.b, -1.0))
+			mm.set_instance_custom_data(0, Color(0.0, 0.0, 0.0, -1.0))
 			var mmi := MultiMeshInstance3D.new()
 			mmi.multimesh = mm
 			holder = mmi

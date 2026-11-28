@@ -6,31 +6,45 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: Phase 2 (frontier systems), playable
+## Status: Phase 3 (polish + second faction), playable
 
-You play a skirmish against an AI (Easy, Normal or Hard). Both sides are the Aurelian Empire.
+**Phase 3 adds**
+- **Portrait and landscape**: the game follows how you hold the phone. The HUD reflows for
+  each orientation, and the camera frames tall screens correctly.
+- **Second faction, the Kossar Hosts**
+  - **Units**: Herders, Steppe Musketeers (available in Age I), Steppe Archers, Saber Riders,
+    Horse Archers, Ironhorn Lancers and War-Ox Guns.
+  - **Buildings**: yurt camps, including a Great Yurt, War Camp, Horse Corral and Gun Yard.
+  - **Atamans**: their age-up leaders, whose boons are lasting bonuses.
+  - **Cards**: their own Capital deck.
+  - You pick your faction on the start screen, and the AI plays the other one.
+- **Animation**
+  - Procedural, without skeletons: soldiers walk and swing their arms, Settlers chop and
+    build, muskets recoil and horses gallop.
+  - Guns roll on spinning wheels and their barrels kick back.
+- **Effects**: musket tracers, arcing cannonballs with impact dust, chimney smoke, and grass
+  tufts, wildflowers and pebbles on the ground.
+- **Quality**
+  - Fog of war has soft, rounded edges. Explored land fades to a cool dusk, and unexplored
+    land is a deep navy.
+  - Soft shadows, kept sharp at every zoom level.
+- **Balance**: buildings take realistic damage, and the AI keeps diverse armies and finishes
+  off enemy Town Halls.
 
-**Phase 2 adds**
-- **Pathfinder hero**: scouts, fights treasure guardians and builds Trading Lodges and Rail
-  Stations. A hero is never killed, only knocked out. A friendly unit standing close revives
-  them, or you can ransom them at the Town Hall.
-- **Treasures**: 12 per map, guarded by wolves, grizzlies and bandits. Rewards include
-  resources, Renown, settlers or a gathering relic.
-- **Native tribes**: build a **Trading Lodge** beside a village.
-  - The **Antlered Nomads** give you Elk Lancer raiders.
-  - The **Hillforge Guild** gives you Ironbeard Gunners.
-  - Each tribe also grants an economic bonus.
-- **Aether Rail**: a trade route with caravans. A **Rail Station** earns gold and Renown each
-  time a caravan passes. You can upgrade the line to Steam Rail and then the Aether Express.
-- **Fog of war**: unexplored land is dark and enemies hide outside your sight. There's also
-  a **minimap** that rotates with the camera; tap or drag it to jump.
-- **New UI**:
-  - Parchment and wood panels, with Fredoka and Cinzel Decorative fonts
-  - Vector icons, plus portraits rendered from the game's own 3D models
-  - A Renown ring around the Ship button
-  - Layout that respects the safe area of phones with notches or rounded corners
-- **Faster pace**: units move about 60% faster. AI-vs-AI games reach Age II at about 4 min
-  and usually end within 15-20 min.
+![Kossar camp](docs/screenshots/phase3-kossar.png)
+
+| | |
+|---|---|
+| ![Battle](docs/screenshots/phase3-battle.png) | ![Start menu](docs/screenshots/phase3-menu.png) |
+| ![Portrait](docs/screenshots/phase3-portrait.png) | ![Hero](docs/screenshots/phase2-hero.png) |
+
+**From Phase 2**
+- The Pathfinder hero.
+- Guarded treasures.
+- Native tribes (Trading Lodges).
+- The Aether Rail with Rail Stations.
+- Fog of war and a minimap.
+- The storybook UI.
 
 **From Phase 1**
 - An economy with no drop-off.
@@ -39,11 +53,6 @@ You play a skirmish against an AI (Easy, Normal or Hard). Both sides are the Aur
 - A hard counter web with 9 trainable military units.
 - A deterministic skirmish AI.
 - A lockstep-ready simulation.
-
-| | |
-|---|---|
-| ![Hero](docs/screenshots/phase2-hero.png) | ![Cards](docs/screenshots/phase2-cards.png) |
-| ![Native village](docs/screenshots/phase2-village.png) | ![Battle](docs/screenshots/phase1-battle.png) |
 
 See the docs for the full plan:
 

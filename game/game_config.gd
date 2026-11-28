@@ -5,3 +5,4 @@ extends RefCounted
 static var difficulty := SkirmishAI.NORMAL
 static var skip_menu := false
 static var map_seed := 0
+static var faction := 0

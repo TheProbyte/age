@@ -197,6 +197,7 @@ Durations are rough estimates for a small team working with AI coding help.
 | **2. Frontier systems** (4–6 wks) ✅ (second faction moved to 2b) | The full AoE3-like feature set | All 5 ages and Minister choices. Pathfinder and treasures, free-folk lodges, the Aether Rail, Aether Wells and fog of war. Full Aurelian roster and a second faction (Kossar). |
 | **3. LAN multiplayer** (2–3 wks) | Lockstep over ENet | 1v1 and 2v2 over the same Wi-Fi or a hotspot, with AI in empty slots. Desync detection and replays. |
 | **4. Online** (3–4 wks) | Cloudflare relay | Join-code lobbies, reconnect and basic matchmaking. |
+| **2b. Polish + Kossar faction** ✅ | Portrait mode, procedural animation, soft fog/shadows, Kossar Hosts | Done in v0.4 |
 | **5. Content & polish** (ongoing) | Guild and Wildborn factions, Aether Surge, all modes, art pass, audio, deck builder UI, tutorial, campaign Act 1 | Public APK release v1.0 |
 
 ---

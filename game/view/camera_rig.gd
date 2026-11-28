@@ -73,6 +73,11 @@ func zoom_by(factor: float, focus: Vector2) -> void:
 	_clamp()
 
 
+## In portrait the zoom value describes the visible width (the short side).
+func set_portrait(on: bool) -> void:
+	cam.keep_aspect = Camera3D.KEEP_WIDTH if on else Camera3D.KEEP_HEIGHT
+
+
 func set_zoom(z: float) -> void:
 	zoom = clampf(z, ZOOM_MIN, ZOOM_MAX)
 	cam.size = zoom

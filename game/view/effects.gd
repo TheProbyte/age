@@ -6,7 +6,7 @@ extends Node3D
 const MAX := 600
 
 var _mm: MultiMesh
-var _p: Array = [] ## [pos, vel, age, life, size0, size1, color]
+var _p: Array = [] ## [pos, vel, age, life, size0, size1, color, gravity, delay]
 
 
 func _ready() -> void:
@@ -29,10 +29,37 @@ func _ready() -> void:
 	add_child(mmi)
 
 
-func emit(pos: Vector3, vel: Vector3, life: float, size0: float, size1: float, color: Color) -> void:
+func emit(pos: Vector3, vel: Vector3, life: float, size0: float, size1: float, color: Color,
+		gravity: float = 0.0, delay: float = 0.0) -> void:
 	if _p.size() >= MAX:
 		_p.pop_front()
-	_p.append([pos, vel, 0.0, life, size0, size1, color])
+	_p.append([pos, vel, -delay, life, size0, size1, color, gravity, delay])
+
+
+## A quick bright streak from a musket to its target.
+func tracer(from: Vector3, to: Vector3) -> void:
+	var d := to - from
+	for k in 5:
+		var t := (k + 1) / 6.0
+		emit(from + d * t, Vector3.ZERO, 0.06 + t * 0.05, 0.05, 0.02, Color(1.0, 0.95, 0.7, 0.9), 0.0, t * 0.05)
+
+
+## A cannonball arcing to its target, with a dust burst on impact.
+func cannonball(from: Vector3, to: Vector3) -> void:
+	var flight := clampf(from.distance_to(to) / 14.0, 0.25, 0.8)
+	var g := 9.0
+	var v := (to - from) / flight
+	v.y += g * flight * 0.5
+	emit(from, v, flight, 0.13, 0.13, Color(0.12, 0.11, 0.1, 1.0), g)
+	for k in 6:
+		var dv := Vector3(randf_range(-0.8, 0.8), randf_range(0.4, 1.2), randf_range(-0.8, 0.8))
+		emit(to, dv, randf_range(0.6, 1.1), 0.2, 0.7, Color(0.55, 0.45, 0.35, 0.9), 0.0, flight)
+
+
+## Gentle chimney smoke.
+func chimney(pos: Vector3) -> void:
+	emit(pos, Vector3(randf_range(-0.05, 0.05), 0.35, randf_range(-0.05, 0.05)), randf_range(2.0, 2.8),
+		0.08, 0.38, Color(0.85, 0.84, 0.82, 0.5))
 
 
 func smoke(pos: Vector3, dir: Vector3, big: bool = false) -> void:
@@ -70,12 +97,19 @@ func _process(delta: float) -> void:
 		if age >= life:
 			continue
 		keep.append(p)
+		if age < 0.0:
+			continue # still waiting to appear
 		var k := age / life
 		var vel: Vector3 = p[1]
 		p[0] = (p[0] as Vector3) + vel * delta
-		p[1] = vel * (1.0 - delta * 1.8) + Vector3(0, 0.15 * delta, 0)
+		var grav: float = p[7]
+		if grav > 0.0:
+			p[1] = vel - Vector3(0, grav * delta, 0)
+		else:
+			p[1] = vel * (1.0 - delta * 1.8) + Vector3(0, 0.15 * delta, 0)
 		var s := lerpf(p[4], p[5], 1.0 - (1.0 - k) * (1.0 - k))
 		var c: Color = p[6]
+		var fade := 1.0 - k if grav <= 0.0 else 1.0
 		var pos: Vector3 = p[0]
 		var o := n * 16
 		buf[o] = s
@@ -87,7 +121,7 @@ func _process(delta: float) -> void:
 		buf[o + 12] = c.r
 		buf[o + 13] = c.g
 		buf[o + 14] = c.b
-		buf[o + 15] = c.a * (1.0 - k)
+		buf[o + 15] = c.a * fade
 		n += 1
 	_p = keep
 	_mm.buffer = buf

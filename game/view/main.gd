@@ -47,6 +47,8 @@ var _idle_cursor := -1
 var _alert_t := 0.0
 var _last_alert := -100000
 var _game_over_shown := false
+var _sun: DirectionalLight3D
+var _menu_pending := false
 
 
 func _ready() -> void:
@@ -56,7 +58,9 @@ func _ready() -> void:
 		map_seed = int(_args["seed"])
 	var map := SimMap.generate(MAP_W, MAP_H, map_seed)
 	world = SimWorld.new(map, map_seed * 7 + 3)
-	world.setup_skirmish(2)
+	if _args.has("faction"):
+		GameConfig.faction = int(_args["faction"])
+	world.setup_skirmish(2, [GameConfig.faction, 1 - GameConfig.faction])
 
 	_build_environment()
 	map_view = MapView.new()
@@ -83,12 +87,14 @@ func _ready() -> void:
 	add_child(rig)
 	_focus_home()
 
+	get_tree().root.size_changed.connect(_on_window_resized)
+	_on_window_resized()
 	hud = Hud.new()
 	add_child(hud)
 	hud.minimap.setup(world, fog, rig)
 	hud.minimap.jump_to.connect(func(p: Vector3) -> void: rig.focus_on(p))
 	fog.update(world, LOCAL)
-	Portraits.build(self, UnitView.team_color(LOCAL))
+	Portraits.build(self, UnitView.team_color(LOCAL), GameConfig.faction)
 	touch = TouchInput.new()
 	touch.rig = rig
 	touch.hud = hud
@@ -109,10 +115,19 @@ func _ready() -> void:
 	unit_view.snapshot()
 	structure_view.sync(0.0)
 	if GameConfig.skip_menu or _args.has("autostart"):
-		_start(GameConfig.difficulty)
+		_begin(GameConfig.difficulty)
 	else:
-		hud.show_start_menu()
+		_menu_pending = true
 	_apply_scripted_args()
+
+
+## Switches the UI's design resolution and camera framing between landscape
+## and portrait.
+func _on_window_resized() -> void:
+	var win := DisplayServer.window_get_size()
+	var tall := win.y > win.x
+	get_tree().root.content_scale_size = Vector2i(720, 1280) if tall else Vector2i(1280, 720)
+	rig.set_portrait(tall)
 
 
 func _connect_signals() -> void:
@@ -132,7 +147,18 @@ func _connect_signals() -> void:
 	hud.resign_pressed.connect(func() -> void: _send({"t": "resign"}))
 
 
-func _start(difficulty: int) -> void:
+## From the start menu: restart with the chosen faction if it changed.
+func _start(difficulty: int, faction: int = -1) -> void:
+	GameConfig.difficulty = difficulty
+	if faction >= 0 and faction != GameConfig.faction:
+		GameConfig.faction = faction
+		GameConfig.skip_menu = true
+		get_tree().reload_current_scene()
+		return
+	_begin(difficulty)
+
+
+func _begin(difficulty: int) -> void:
 	GameConfig.difficulty = difficulty
 	ai = SkirmishAI.new(1, world.rng.state ^ 0x5bd1e995, difficulty)
 	running = true
@@ -163,14 +189,20 @@ func _build_environment() -> void:
 	sun.shadow_enabled = true
 	sun.shadow_opacity = 0.55
 	sun.shadow_blur = 1.5
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 80.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 60.0
+	sun.shadow_normal_bias = 1.2
+	sun.shadow_bias = 0.04
 	add_child(sun)
+	_sun = sun
 
 
 # --- Frame loop ---------------------------------------------------------------
 
 func _process(delta: float) -> void:
+	if _menu_pending and Portraits.ready:
+		_menu_pending = false
+		hud.show_start_menu(GameConfig.faction)
 	if running:
 		_accum += delta
 		var steps := 0
@@ -184,6 +216,8 @@ func _process(delta: float) -> void:
 	unit_view.render(alpha, delta, selected)
 	structure_view.sync(delta)
 	rail_view.render(alpha)
+	# Keep shadow detail matched to the zoom level.
+	_sun.directional_shadow_max_distance = clampf(rig.zoom * 2.6, 24.0, 140.0)
 	_update_marker(delta)
 	_alert_t = maxf(_alert_t - delta, 0.0)
 	hud.update_top(world.players[LOCAL], _alert_t > 0.0)
@@ -191,11 +225,41 @@ func _process(delta: float) -> void:
 	if _ui_t <= 0.0:
 		_ui_t = 0.25
 		_refresh_selection_ui()
+	_ambient_fx(delta)
 	if _frame % 15 == 0:
 		hud.set_stats("FPS %d  sim %.1f ms  tick %d  #%08x" % [
 			Engine.get_frames_per_second(), _sim_ms, world.tick, world.state_hash()])
 	_frame += 1
 	_check_screenshot()
+
+
+var _chimney_t := 0.0
+
+
+## Chimney smoke from visible houses and Town Halls.
+func _ambient_fx(delta: float) -> void:
+	_chimney_t -= delta
+	if _chimney_t > 0.0:
+		return
+	_chimney_t = 0.35
+	for b in world.building_ids:
+		if world.e_alive[b] == 0 or world.e_state[b] != SimWorld.BS_ACTIVE or (b + _frame) % 4 != 0:
+			continue
+		var t := world.e_type[b]
+		if t != Defs.B_HOUSE and t != Defs.B_TOWN_HALL and t != Defs.B_FOUNDRY:
+			continue
+		if not fog.is_visible(world.e_x[b], world.e_y[b]):
+			continue
+		var side := 1.0 if world.e_x[b] < MAP_W * 500 else -1.0
+		var p := Vector3(world.e_x[b] / 1000.0, 0, world.e_y[b] / 1000.0)
+		match t:
+			Defs.B_HOUSE:
+				p += Vector3(-0.25 * side, 1.6, -0.4)
+			Defs.B_TOWN_HALL:
+				p += Vector3(-0.5 * side, 3.3, -0.9)
+			_:
+				p += Vector3(-0.6 * side, 2.9, -0.75)
+		effects.chimney(p)
 
 
 func _sim_step() -> void:
@@ -233,7 +297,7 @@ func _handle_events() -> void:
 							effects.dust(p + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * sz * 0.4, 5, sz * 0.7,
 								Color(0.6, 0.55, 0.5, 0.85))
 						if world.e_owner[id] == LOCAL:
-							hud.toast("%s destroyed!" % Defs.BUILDINGS[world.e_type[id]]["name"])
+							hud.toast("%s destroyed!" % Defs.building_name(world.e_type[id], world.players[LOCAL].faction))
 			"tree":
 				map_view.hide_tree(ev[1], ev[2])
 				hud.minimap.tree_cut(ev[1], ev[2])
@@ -242,7 +306,7 @@ func _handle_events() -> void:
 				var b: int = ev[1]
 				effects.dust(Vector3(world.e_x[b] / 1000.0, 0, world.e_y[b] / 1000.0), 6, 1.5)
 				if world.e_owner[b] == LOCAL:
-					hud.toast("%s completed" % Defs.BUILDINGS[world.e_type[b]]["name"])
+					hud.toast("%s completed" % Defs.building_name(world.e_type[b], world.players[LOCAL].faction))
 			"ship":
 				if ev[1] == LOCAL:
 					var hall := world._first_hall(LOCAL)
@@ -283,6 +347,8 @@ func _handle_events() -> void:
 func _fx_shot(a: int, t: int, ranged: bool) -> void:
 	if a >= world.entity_count or t >= world.entity_count:
 		return
+	if world.e_kind[a] == Defs.K_UNIT:
+		unit_view.on_shot(a)
 	if not fog.is_visible(world.e_x[a], world.e_y[a]) and not fog.is_visible(world.e_x[t], world.e_y[t]):
 		return
 	var tp := Vector3(world.e_x[t] / 1000.0, 0.5, world.e_y[t] / 1000.0)
@@ -308,7 +374,9 @@ func _fx_shot(a: int, t: int, ranged: bool) -> void:
 	var muzzle := ap + dir * (0.9 if arty else 0.45) + Vector3(0, 0.55 if arty else (1.4 if cav else 0.75), 0)
 	effects.smoke(muzzle, dir, arty)
 	if arty:
-		effects.dust(tp + Vector3(0, -0.4, 0), 6, 1.2, Color(0.55, 0.45, 0.35, 0.9))
+		effects.cannonball(muzzle, tp + Vector3(0, -0.4, 0))
+	else:
+		effects.tracer(muzzle, tp + Vector3(0, 0.1, 0))
 
 
 # --- Picking ------------------------------------------------------------------
@@ -380,7 +448,7 @@ func _own_units() -> Array[int]:
 func _own_villagers() -> Array[int]:
 	var out: Array[int] = []
 	for id in _own_units():
-		if world.e_type[id] == Defs.U_VILLAGER:
+		if Defs.is_villager(world.e_type[id]):
 			out.append(id)
 	return out
 
@@ -431,7 +499,7 @@ func _update_marker(delta: float) -> void:
 func _builders() -> Array[int]:
 	var out: Array[int] = []
 	for id in _own_units():
-		if world.e_type[id] == Defs.U_VILLAGER or world.e_type[id] == Defs.U_PATHFINDER:
+		if Defs.is_villager(world.e_type[id]) or world.e_type[id] == Defs.U_PATHFINDER:
 			out.append(id)
 	return out
 
@@ -600,7 +668,7 @@ func _on_box(rect: Rect2) -> void:
 		var sp := rig.cam.unproject_position(unit_view.world_pos(i, alpha) + Vector3(0, 0.4, 0))
 		if rect.grow(8.0).has_point(sp):
 			ids.append(i)
-			if world.e_type[i] != Defs.U_VILLAGER:
+			if not Defs.is_villager(world.e_type[i]):
 				military.append(i)
 	# Boxing an army with a few villagers in it selects just the army.
 	_select(military if military.size() >= 3 and military.size() * 2 >= ids.size() else ids)
@@ -640,7 +708,7 @@ func _on_command_button(action: String, arg: int) -> void:
 			if not pl.can_afford(Defs.AGE_COST[pl.age + 1]):
 				hud.toast("Advancing needs %s" % Defs.cost_text(Defs.AGE_COST[pl.age + 1]))
 				return
-			hud.show_ministers(pl.age + 1)
+			hud.show_ministers(pl.age + 1, pl.faction)
 		"ransom":
 			if not pl.can_afford([0, 0, 200]):
 				hud.toast("Ransom costs 200 gold")
@@ -689,7 +757,7 @@ func _on_util(action: String) -> void:
 			var ids: Array = []
 			for i in world.entity_count:
 				if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT and world.e_owner[i] == LOCAL \
-						and world.e_type[i] != Defs.U_VILLAGER and world.e_type[i] != Defs.U_PATHFINDER:
+						and not Defs.is_villager(world.e_type[i]) and world.e_type[i] != Defs.U_PATHFINDER:
 					ids.append(i)
 			_select(ids)
 			if ids.is_empty():
@@ -726,7 +794,7 @@ func _idle_villagers() -> Array[int]:
 	var idle: Array[int] = []
 	for i in world.entity_count:
 		if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT and world.e_owner[i] == LOCAL \
-				and world.e_type[i] == Defs.U_VILLAGER and world.e_task[i] == SimWorld.TK_IDLE:
+				and Defs.is_villager(world.e_type[i]) and world.e_task[i] == SimWorld.TK_IDLE:
 			idle.append(i)
 	return idle
 
@@ -866,7 +934,7 @@ func _refresh_selection_ui() -> void:
 				for bt in Defs.BUILD_MENU:
 					var bd: Dictionary = Defs.BUILDINGS[bt]
 					var age_ok := int(bd["age"]) <= pl.age
-					cmds.append({"label": bd["name"], "portrait": "b%d" % bt, "cost": bd["cost"],
+					cmds.append({"label": Defs.building_name(bt, pl.faction), "portrait": "b%d" % bt, "cost": bd["cost"],
 						"afford": _afford(bd["cost"]), "action": "build", "arg": bt, "enabled": age_ok,
 						"lock": "" if age_ok else "Age " + ["", "I", "II", "III"][bd["age"]]})
 			elif ids.size() == 1 and world.e_type[first] == Defs.U_PATHFINDER:
@@ -882,7 +950,7 @@ func _refresh_selection_ui() -> void:
 		var bd: Dictionary = Defs.BUILDINGS[world.e_type[b]]
 		var own := world.e_owner[b] == LOCAL
 		var info := ""
-		var title: String = bd["name"]
+		var title: String = Defs.building_name(world.e_type[b], world.players[world.e_owner[b]].faction if world.e_owner[b] < world.players.size() else 0)
 		var progress := false
 		var hp_frac := float(world.e_hp[b]) / world.e_maxhp[b]
 		var hp_text := "%d / %d" % [world.e_hp[b], world.e_maxhp[b]]
@@ -1000,7 +1068,7 @@ func _apply_scripted_args() -> void:
 		for p in 2:
 			var ids: Array[int] = []
 			for i in world.entity_count:
-				if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT and world.e_owner[i] == p and world.e_type[i] != Defs.U_VILLAGER:
+				if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT and world.e_owner[i] == p and not Defs.is_villager(world.e_type[i]):
 					ids.append(i)
 			world.queue_command({"t": "move", "p": p, "u": ids, "x": (mx + (6 if p == 0 else -6)) * 1000, "y": my * 1000, "am": 1}, world.tick)
 		unit_view.snapshot()
@@ -1015,7 +1083,7 @@ func _apply_scripted_args() -> void:
 		var ids: Array = []
 		for i in world.entity_count:
 			if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT and world.e_owner[i] == LOCAL:
-				if want == "all" or (want == "army" and world.e_type[i] != Defs.U_VILLAGER) or str(world.e_type[i]) == want:
+				if want == "all" or (want == "army" and not Defs.is_villager(world.e_type[i])) or str(world.e_type[i]) == want:
 					ids.append(i)
 		if want == "hall":
 			ids = [world._first_hall(LOCAL)]
@@ -1025,7 +1093,7 @@ func _apply_scripted_args() -> void:
 			world.players[LOCAL].renown = world.players[LOCAL].ship_cost()
 			hud.show_cards(world.players[LOCAL])
 		"ministers":
-			hud.show_ministers(world.players[LOCAL].age + 1)
+			hud.show_ministers(world.players[LOCAL].age + 1, world.players[LOCAL].faction)
 		"menu":
 			hud.show_start_menu()
 

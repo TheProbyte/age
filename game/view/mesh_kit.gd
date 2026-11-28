@@ -7,15 +7,33 @@ extends RefCounted
 const TEAM := Color(1, 1, 1, 0)
 
 
-## parts: Array of [PrimitiveMesh, Transform3D, Color]
+## Animation part ids (read by unit.gdshader).
+const P_LEG_L := 1
+const P_LEG_R := 2
+const P_ARM_L := 3
+const P_ARM_R := 4 ## right arm and whatever it holds
+const P_HOOF_A := 6 ## front-left + back-right legs
+const P_HOOF_B := 7
+const P_WHEEL := 9
+const P_BARREL := 10
+
+
+## parts: Array of [PrimitiveMesh, Transform3D, Color] or
+## [PrimitiveMesh, Transform3D, Color, part id, pivot]. The part id and pivot
+## (where the limb rotates around the X axis) are stored in UV/UV2 so the unit
+## shader can animate limbs without skeletons.
 static func combine(parts: Array) -> ArrayMesh:
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var uv2s := PackedVector2Array()
 	for part: Array in parts:
 		var pm: PrimitiveMesh = part[0]
 		var xf: Transform3D = part[1]
 		var col: Color = part[2]
+		var pid: float = float(part[3]) if part.size() > 3 else 0.0
+		var pivot: Vector3 = part[4] if part.size() > 4 else Vector3.ZERO
 		var lin := Color(col.r, col.g, col.b).srgb_to_linear()
 		lin.a = col.a
 		var arr := pm.get_mesh_arrays()
@@ -33,11 +51,15 @@ static func combine(parts: Array) -> ArrayMesh:
 				verts.append(xf * pv[k])
 				normals.append(n)
 				colors.append(lin)
+				uvs.append(Vector2(pid, pivot.y))
+				uv2s.append(Vector2(pivot.z, 0.0))
 	var out := []
 	out.resize(Mesh.ARRAY_MAX)
 	out[Mesh.ARRAY_VERTEX] = verts
 	out[Mesh.ARRAY_NORMAL] = normals
 	out[Mesh.ARRAY_COLOR] = colors
+	out[Mesh.ARRAY_TEX_UV] = uvs
+	out[Mesh.ARRAY_TEX_UV2] = uv2s
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
 	return mesh
@@ -88,18 +110,18 @@ const HORSE_DARK := Color("4a3328")
 
 static func _legs(trousers: Color) -> Array:
 	return [
-		[box(Vector3(0.09, 0.22, 0.1)), at(Vector3(-0.07, 0.11, 0)), trousers],
-		[box(Vector3(0.09, 0.22, 0.1)), at(Vector3(0.07, 0.11, 0)), trousers],
-		[box(Vector3(0.1, 0.05, 0.14)), at(Vector3(-0.07, 0.025, 0.02)), DARK],
-		[box(Vector3(0.1, 0.05, 0.14)), at(Vector3(0.07, 0.025, 0.02)), DARK],
+		[box(Vector3(0.09, 0.22, 0.1)), at(Vector3(-0.07, 0.11, 0)), trousers, P_LEG_L, Vector3(0, 0.22, 0)],
+		[box(Vector3(0.09, 0.22, 0.1)), at(Vector3(0.07, 0.11, 0)), trousers, P_LEG_R, Vector3(0, 0.22, 0)],
+		[box(Vector3(0.1, 0.05, 0.14)), at(Vector3(-0.07, 0.025, 0.02)), DARK, P_LEG_L, Vector3(0, 0.22, 0)],
+		[box(Vector3(0.1, 0.05, 0.14)), at(Vector3(0.07, 0.025, 0.02)), DARK, P_LEG_R, Vector3(0, 0.22, 0)],
 	]
 
 
 static func _torso(coat: Color, y: float = 0.0) -> Array:
 	return [
 		[cyl(0.14, 0.19, 0.36), at(Vector3(0, 0.4 + y, 0)), coat],
-		[cyl(0.06, 0.06, 0.26, 5), at(Vector3(-0.2, 0.45 + y, 0.02), Vector3(0, 0, -12)), coat],
-		[cyl(0.06, 0.06, 0.26, 5), at(Vector3(0.2, 0.45 + y, 0.02), Vector3(0, 0, 12)), coat],
+		[cyl(0.06, 0.06, 0.26, 5), at(Vector3(-0.2, 0.45 + y, 0.02), Vector3(0, 0, -12)), coat, P_ARM_L, Vector3(0, 0.57 + y, 0.02)],
+		[cyl(0.06, 0.06, 0.26, 5), at(Vector3(0.2, 0.45 + y, 0.02), Vector3(0, 0, 12)), coat, P_ARM_R, Vector3(0, 0.57 + y, 0.02)],
 		[ball(0.17, 7, 4), at(Vector3(0, 0.74 + y, 0.02)), SKIN],
 		[box(Vector3(0.05, 0.05, 0.03)), at(Vector3(-0.06, 0.77 + y, 0.18)), DARK],
 		[box(Vector3(0.05, 0.05, 0.03)), at(Vector3(0.06, 0.77 + y, 0.18)), DARK],
@@ -115,8 +137,8 @@ static func _tricorn(y: float = 0.0) -> Array:
 
 static func _musket(y: float = 0.0) -> Array:
 	return [
-		[box(Vector3(0.05, 0.05, 0.62)), at(Vector3(0.21, 0.55 + y, 0.05), Vector3(-62, 0, 0)), WOOD],
-		[box(Vector3(0.025, 0.025, 0.2)), at(Vector3(0.21, 0.86 + y, -0.12), Vector3(-62, 0, 0)), STEEL],
+		[box(Vector3(0.05, 0.05, 0.62)), at(Vector3(0.21, 0.55 + y, 0.05), Vector3(-62, 0, 0)), WOOD, P_ARM_R, Vector3(0, 0.57 + y, 0.02)],
+		[box(Vector3(0.025, 0.025, 0.2)), at(Vector3(0.21, 0.86 + y, -0.12), Vector3(-62, 0, 0)), STEEL, P_ARM_R, Vector3(0, 0.57 + y, 0.02)],
 	]
 
 
@@ -124,15 +146,15 @@ static func villager() -> ArrayMesh:
 	var parts := _legs(Color("8a7a5c")) + [
 		[cyl(0.14, 0.19, 0.36), at(Vector3(0, 0.4, 0)), Color("d8ccb0")],
 		[cyl(0.15, 0.17, 0.2), at(Vector3(0, 0.46, 0)), TEAM],
-		[cyl(0.06, 0.06, 0.26, 5), at(Vector3(-0.2, 0.45, 0.02), Vector3(0, 0, -12)), Color("d8ccb0")],
-		[cyl(0.06, 0.06, 0.26, 5), at(Vector3(0.2, 0.45, 0.02), Vector3(0, 0, 12)), Color("d8ccb0")],
+		[cyl(0.06, 0.06, 0.26, 5), at(Vector3(-0.2, 0.45, 0.02), Vector3(0, 0, -12)), Color("d8ccb0"), P_ARM_L, Vector3(0, 0.57, 0.02)],
+		[cyl(0.06, 0.06, 0.26, 5), at(Vector3(0.2, 0.45, 0.02), Vector3(0, 0, 12)), Color("d8ccb0"), P_ARM_R, Vector3(0, 0.57, 0.02)],
 		[ball(0.17, 7, 4), at(Vector3(0, 0.74, 0.02)), SKIN],
 		[box(Vector3(0.05, 0.05, 0.03)), at(Vector3(-0.06, 0.77, 0.18)), DARK],
 		[box(Vector3(0.05, 0.05, 0.03)), at(Vector3(0.06, 0.77, 0.18)), DARK],
 		[cyl(0.24, 0.24, 0.03, 8), at(Vector3(0, 0.88, 0)), Color("b8955a")],
 		[cyl(0.11, 0.13, 0.1, 8), at(Vector3(0, 0.94, 0)), Color("b8955a")],
-		[box(Vector3(0.04, 0.4, 0.04)), at(Vector3(0.24, 0.42, 0.12), Vector3(20, 0, 0)), WOOD],
-		[box(Vector3(0.03, 0.1, 0.12)), at(Vector3(0.24, 0.6, 0.2), Vector3(20, 0, 0)), STEEL],
+		[box(Vector3(0.04, 0.4, 0.04)), at(Vector3(0.24, 0.42, 0.12), Vector3(20, 0, 0)), WOOD, P_ARM_R, Vector3(0, 0.57, 0.02)],
+		[box(Vector3(0.03, 0.1, 0.12)), at(Vector3(0.24, 0.6, 0.2), Vector3(20, 0, 0)), STEEL, P_ARM_R, Vector3(0, 0.57, 0.02)],
 	]
 	return combine(parts)
 
@@ -150,8 +172,8 @@ static func chasseur() -> ArrayMesh:
 		[cyl(0.13, 0.13, 0.16, 7), at(Vector3(0, 0.95, 0)), green],
 		[cyl(0.22, 0.22, 0.03, 8), at(Vector3(0, 0.88, 0)), green],
 		[cyl(0.0, 0.04, 0.2, 4), at(Vector3(0.1, 1.08, -0.05), Vector3(0, 0, -25)), Color("e8e2d0")],
-		[box(Vector3(0.045, 0.045, 0.5)), at(Vector3(0.2, 0.55, 0.12), Vector3(-30, 0, 0)), WOOD],
-		[box(Vector3(0.025, 0.025, 0.16)), at(Vector3(0.2, 0.68, -0.1), Vector3(-30, 0, 0)), STEEL],
+		[box(Vector3(0.045, 0.045, 0.5)), at(Vector3(0.2, 0.55, 0.12), Vector3(-30, 0, 0)), WOOD, P_ARM_R, Vector3(0, 0.57, 0.02)],
+		[box(Vector3(0.025, 0.025, 0.16)), at(Vector3(0.2, 0.68, -0.1), Vector3(-30, 0, 0)), STEEL, P_ARM_R, Vector3(0, 0.57, 0.02)],
 	])
 
 
@@ -161,8 +183,8 @@ static func pikeguard() -> ArrayMesh:
 		[ball(0.19, 7, 3), at(Vector3(0, 0.88, 0), Vector3.ZERO, Vector3(1, 0.6, 1)), STEEL],
 		[cyl(0.27, 0.27, 0.03, 10), at(Vector3(0, 0.86, 0)), STEEL],
 		[cyl(0.0, 0.03, 0.12, 4), at(Vector3(0, 1.02, 0)), STEEL],
-		[box(Vector3(0.035, 1.9, 0.035)), at(Vector3(0.24, 0.9, 0.08)), WOOD],
-		[cyl(0.0, 0.05, 0.2, 4), at(Vector3(0.24, 1.94, 0.08)), STEEL],
+		[box(Vector3(0.035, 1.9, 0.035)), at(Vector3(0.24, 0.9, 0.08)), WOOD, P_ARM_R, Vector3(0, 0.57, 0.02)],
+		[cyl(0.0, 0.05, 0.2, 4), at(Vector3(0.24, 1.94, 0.08)), STEEL, P_ARM_R, Vector3(0, 0.57, 0.02)],
 	])
 
 
@@ -170,8 +192,10 @@ static func _horse(coat: Color, y0: float = 0.0) -> Array:
 	var legs := []
 	for lx in [-0.15, 0.15]:
 		for lz in [-0.32, 0.32]:
-			legs.append([box(Vector3(0.09, 0.42, 0.09)), at(Vector3(lx, 0.21 + y0, lz)), coat])
-			legs.append([box(Vector3(0.1, 0.06, 0.11)), at(Vector3(lx, 0.03 + y0, lz + 0.01)), DARK])
+			var grp := P_HOOF_A if (lx < 0.0) == (lz > 0.0) else P_HOOF_B
+			var hip := Vector3(0, 0.42 + y0, lz)
+			legs.append([box(Vector3(0.09, 0.42, 0.09)), at(Vector3(lx, 0.21 + y0, lz)), coat, grp, hip])
+			legs.append([box(Vector3(0.1, 0.06, 0.11)), at(Vector3(lx, 0.03 + y0, lz + 0.01)), DARK, grp, hip])
 	return legs + [
 		[box(Vector3(0.36, 0.32, 0.86)), at(Vector3(0, 0.56 + y0, 0)), coat],
 		[box(Vector3(0.22, 0.36, 0.2)), at(Vector3(0, 0.78 + y0, 0.42), Vector3(-35, 0, 0)), coat],
@@ -195,7 +219,7 @@ static func cuirassier() -> ArrayMesh:
 		[cyl(0.17, 0.21, 0.24), at(Vector3(0, y + 0.3, 0.01)), STEEL],
 		[ball(0.19, 7, 3), at(Vector3(0, y + 0.73, 0), Vector3.ZERO, Vector3(1, 0.8, 1)), STEEL],
 		[box(Vector3(0.05, 0.16, 0.3)), at(Vector3(0, y + 0.86, -0.04)), Color("b23a3a")],
-		[box(Vector3(0.03, 0.03, 0.7)), at(Vector3(0.26, y + 0.35, 0.25), Vector3(-25, 0, 0)), STEEL],
+		[box(Vector3(0.03, 0.03, 0.7)), at(Vector3(0.26, y + 0.35, 0.25), Vector3(-25, 0, 0)), STEEL, P_ARM_R, Vector3(0, y + 0.42, 0.02)],
 	])
 
 
@@ -208,11 +232,13 @@ static func _gun(barrel_len: float, wheel: float, barrel_col: Color) -> ArrayMes
 	return combine([
 		[box(Vector3(0.36, 0.14, 0.9)), at(Vector3(0, wheel, -0.15), Vector3(-8, 0, 0)), WOOD],
 		[box(Vector3(0.4, 0.06, 0.5)), at(Vector3(0, wheel + 0.08, 0.05)), TEAM],
-		[cyl(wheel, wheel, 0.06, 10), at(Vector3(-0.26, wheel, 0.05), Vector3(0, 0, 90)), Color("5a3a22")],
-		[cyl(wheel, wheel, 0.06, 10), at(Vector3(0.26, wheel, 0.05), Vector3(0, 0, 90)), Color("5a3a22")],
+		[cyl(wheel, wheel, 0.06, 10), at(Vector3(-0.26, wheel, 0.05), Vector3(0, 0, 90)), Color("5a3a22"), P_WHEEL, Vector3(0, wheel, 0.05)],
+		[cyl(wheel, wheel, 0.06, 10), at(Vector3(0.26, wheel, 0.05), Vector3(0, 0, 90)), Color("5a3a22"), P_WHEEL, Vector3(0, wheel, 0.05)],
+		[box(Vector3(0.02, wheel * 1.8, 0.03)), at(Vector3(-0.3, wheel, 0.05)), Color("3a2516"), P_WHEEL, Vector3(0, wheel, 0.05)],
+		[box(Vector3(0.02, wheel * 1.8, 0.03)), at(Vector3(0.3, wheel, 0.05)), Color("3a2516"), P_WHEEL, Vector3(0, wheel, 0.05)],
 		[cyl(0.06, 0.06, 0.62, 6), at(Vector3(0, wheel, 0.05), Vector3(0, 0, 90)), DARK],
-		[cyl(0.07, 0.1, barrel_len, 8), at(Vector3(0, wheel + 0.2, 0.2 + barrel_len * 0.25), Vector3(84, 0, 0)), barrel_col],
-		[cyl(0.09, 0.09, 0.06, 8), at(Vector3(0, wheel + 0.23, 0.2 + barrel_len * 0.73), Vector3(84, 0, 0)), barrel_col.darkened(0.2)],
+		[cyl(0.07, 0.1, barrel_len, 8), at(Vector3(0, wheel + 0.2, 0.2 + barrel_len * 0.25), Vector3(84, 0, 0)), barrel_col, P_BARREL, Vector3.ZERO],
+		[cyl(0.09, 0.09, 0.06, 8), at(Vector3(0, wheel + 0.23, 0.2 + barrel_len * 0.73), Vector3(84, 0, 0)), barrel_col.darkened(0.2), P_BARREL, Vector3.ZERO],
 	])
 
 
@@ -229,8 +255,8 @@ static func pathfinder() -> ArrayMesh:
 	return combine(_legs(Color("4a3a2a")) + [
 		[cyl(0.15, 0.24, 0.5), at(Vector3(0, 0.36, 0)), coat],
 		[box(Vector3(0.07, 0.4, 0.22)), at(Vector3(0, 0.44, 0.05), Vector3(0, 0, 35)), TEAM],
-		[cyl(0.06, 0.06, 0.26, 5), at(Vector3(-0.21, 0.45, 0.02), Vector3(0, 0, -12)), coat],
-		[cyl(0.06, 0.06, 0.26, 5), at(Vector3(0.21, 0.45, 0.02), Vector3(0, 0, 12)), coat],
+		[cyl(0.06, 0.06, 0.26, 5), at(Vector3(-0.21, 0.45, 0.02), Vector3(0, 0, -12)), coat, P_ARM_L, Vector3(0, 0.57, 0.02)],
+		[cyl(0.06, 0.06, 0.26, 5), at(Vector3(0.21, 0.45, 0.02), Vector3(0, 0, 12)), coat, P_ARM_R, Vector3(0, 0.57, 0.02)],
 		[box(Vector3(0.36, 0.5, 0.04)), at(Vector3(0, 0.42, -0.18), Vector3(10, 0, 0)), TEAM],
 		[ball(0.17, 7, 4), at(Vector3(0, 0.76, 0.02)), SKIN],
 		[box(Vector3(0.05, 0.05, 0.03)), at(Vector3(-0.06, 0.79, 0.18)), DARK],
@@ -256,9 +282,9 @@ static func elk_lancer() -> ArrayMesh:
 	parts += _rider(y)
 	parts += [
 		[cyl(0.17, 0.19, 0.16, 8), at(Vector3(0, y + 0.73, 0)), Color("c9a77a")],
-		[box(Vector3(0.035, 0.035, 1.6)), at(Vector3(0.26, y + 0.45, 0.4), Vector3(-8, 0, 0)), WOOD],
-		[cyl(0.0, 0.05, 0.22, 4), at(Vector3(0.26, y + 0.58, 1.22), Vector3(82, 0, 0)), STEEL],
-		[box(Vector3(0.12, 0.08, 0.02)), at(Vector3(0.26, y + 0.55, 1.0)), TEAM],
+		[box(Vector3(0.035, 0.035, 1.6)), at(Vector3(0.26, y + 0.45, 0.4), Vector3(-8, 0, 0)), WOOD, P_ARM_R, Vector3(0, y + 0.42, 0.02)],
+		[cyl(0.0, 0.05, 0.22, 4), at(Vector3(0.26, y + 0.58, 1.22), Vector3(82, 0, 0)), STEEL, P_ARM_R, Vector3(0, y + 0.42, 0.02)],
+		[box(Vector3(0.12, 0.08, 0.02)), at(Vector3(0.26, y + 0.55, 1.0)), TEAM, P_ARM_R, Vector3(0, y + 0.42, 0.02)],
 	]
 	return combine(parts)
 
@@ -266,19 +292,19 @@ static func elk_lancer() -> ArrayMesh:
 static func ironbeard() -> ArrayMesh:
 	var iron := Color("6c727a")
 	return combine([
-		[box(Vector3(0.11, 0.16, 0.12)), at(Vector3(-0.08, 0.08, 0)), Color("5a4632")],
-		[box(Vector3(0.11, 0.16, 0.12)), at(Vector3(0.08, 0.08, 0)), Color("5a4632")],
+		[box(Vector3(0.11, 0.16, 0.12)), at(Vector3(-0.08, 0.08, 0)), Color("5a4632"), P_LEG_L, Vector3(0, 0.16, 0)],
+		[box(Vector3(0.11, 0.16, 0.12)), at(Vector3(0.08, 0.08, 0)), Color("5a4632"), P_LEG_R, Vector3(0, 0.16, 0)],
 		[cyl(0.2, 0.24, 0.38), at(Vector3(0, 0.34, 0)), TEAM],
 		[cyl(0.21, 0.23, 0.08), at(Vector3(0, 0.3, 0)), Color("4a3a2a")],
-		[cyl(0.07, 0.07, 0.24, 5), at(Vector3(-0.25, 0.38, 0.02), Vector3(0, 0, -14)), TEAM],
-		[cyl(0.07, 0.07, 0.24, 5), at(Vector3(0.25, 0.38, 0.02), Vector3(0, 0, 14)), TEAM],
+		[cyl(0.07, 0.07, 0.24, 5), at(Vector3(-0.25, 0.38, 0.02), Vector3(0, 0, -14)), TEAM, P_ARM_L, Vector3(0, 0.49, 0.02)],
+		[cyl(0.07, 0.07, 0.24, 5), at(Vector3(0.25, 0.38, 0.02), Vector3(0, 0, 14)), TEAM, P_ARM_R, Vector3(0, 0.49, 0.02)],
 		[ball(0.18, 7, 4), at(Vector3(0, 0.66, 0.02)), SKIN],
 		[box(Vector3(0.05, 0.05, 0.03)), at(Vector3(-0.06, 0.7, 0.18)), DARK],
 		[box(Vector3(0.05, 0.05, 0.03)), at(Vector3(0.06, 0.7, 0.18)), DARK],
 		[box(Vector3(0.26, 0.26, 0.14)), at(Vector3(0, 0.5, 0.14), Vector3(-10, 0, 0)), Color("d8d2c4")],
 		[ball(0.2, 7, 3), at(Vector3(0, 0.78, 0), Vector3.ZERO, Vector3(1, 0.7, 1)), iron],
 		[cyl(0.0, 0.04, 0.12, 4), at(Vector3(0, 0.95, 0)), iron],
-		[cyl(0.04, 0.07, 0.6, 6), at(Vector3(0.26, 0.48, 0.12), Vector3(-70, 0, 0)), Color("7a6a5a")],
+		[cyl(0.04, 0.07, 0.6, 6), at(Vector3(0.26, 0.48, 0.12), Vector3(-70, 0, 0)), Color("7a6a5a"), P_ARM_R, Vector3(0, 0.49, 0.02)],
 	])
 
 
@@ -287,7 +313,8 @@ static func _quad_beast(body: Color, length: float, height: float, girth: float)
 	var lh := height * 0.45
 	for lx in [-girth * 0.35, girth * 0.35]:
 		for lz in [-length * 0.32, length * 0.32]:
-			parts.append([box(Vector3(girth * 0.22, lh, girth * 0.22)), at(Vector3(lx, lh * 0.5, lz)), body.darkened(0.2)])
+			var grp := P_HOOF_A if (lx < 0.0) == (lz > 0.0) else P_HOOF_B
+			parts.append([box(Vector3(girth * 0.22, lh, girth * 0.22)), at(Vector3(lx, lh * 0.5, lz)), body.darkened(0.2), grp, Vector3(0, lh, lz)])
 	parts.append([box(Vector3(girth, height * 0.5, length)), at(Vector3(0, lh + height * 0.22, 0)), body])
 	return parts
 
@@ -325,8 +352,117 @@ static func bandit() -> ArrayMesh:
 	] + _musket())
 
 
+# --- Kossar Hosts ----------------------------------------------------------------
+
+const FUR := Color("4a3626")
+const FELT := Color("e8dcc2")
+
+
+static func _papakha(y: float = 0.0, h: float = 0.2) -> Array:
+	return [[cyl(0.15, 0.13, h, 8), at(Vector3(0, 0.9 + y + h * 0.5 - 0.06, 0)), FUR]]
+
+
+static func _bow(y: float = 0.0) -> Array:
+	var pv := Vector3(0, 0.57 + y, 0.02)
+	return [
+		[box(Vector3(0.03, 0.34, 0.03)), at(Vector3(0.24, 0.62 + y, 0.2), Vector3(18, 0, 0)), WOOD, P_ARM_R, pv],
+		[box(Vector3(0.03, 0.34, 0.03)), at(Vector3(0.24, 0.32 + y, 0.2), Vector3(-18, 0, 0)), WOOD, P_ARM_R, pv],
+		[box(Vector3(0.008, 0.62, 0.008)), at(Vector3(0.24, 0.47 + y, 0.13)), Color("e8e2d0"), P_ARM_R, pv],
+	]
+
+
+static func herder() -> ArrayMesh:
+	return combine(_legs(Color("6b5a44")) + _torso(Color("b89a72")) + [
+		[cyl(0.16, 0.2, 0.16), at(Vector3(0, 0.36, 0)), TEAM],
+		[box(Vector3(0.035, 1.0, 0.035)), at(Vector3(0.25, 0.5, 0.1)), WOOD, P_ARM_R, Vector3(0, 0.57, 0.02)],
+		[box(Vector3(0.12, 0.035, 0.035)), at(Vector3(0.3, 1.0, 0.1)), WOOD, P_ARM_R, Vector3(0, 0.57, 0.02)],
+	] + _papakha(0.0, 0.16))
+
+
+static func steppe_musketeer() -> ArrayMesh:
+	return combine(_legs(Color("3a3330")) + [
+		[cyl(0.15, 0.23, 0.52), at(Vector3(0, 0.36, 0)), TEAM],
+		[box(Vector3(0.32, 0.06, 0.3)), at(Vector3(0, 0.46, 0.02)), Color("c9973f")],
+	] + _torso(TEAM) + _papakha(0.0, 0.26) + _musket())
+
+
+static func steppe_archer() -> ArrayMesh:
+	return combine(_legs(Color("6b5a44")) + _torso(TEAM) + [
+		[box(Vector3(0.12, 0.4, 0.12)), at(Vector3(-0.08, 0.5, -0.17), Vector3(0, 0, 15)), Color("7a4a26")],
+		[cyl(0.0, 0.16, 0.24, 6), at(Vector3(0, 1.0, 0)), FUR],
+	] + _bow())
+
+
+static func saber_rider() -> ArrayMesh:
+	var y := 0.78
+	return combine(_horse(Color("a8784a")) + _rider(y) + _papakha(y - 0.15, 0.22) + [
+		[box(Vector3(0.03, 0.03, 0.62)), at(Vector3(0.26, y + 0.5, 0.22), Vector3(-40, 0, 0)), STEEL, P_ARM_R, Vector3(0, y + 0.42, 0.02)],
+		[box(Vector3(0.4, 0.04, 0.3)), at(Vector3(0, y - 0.02, -0.25)), Color("b23a3a")],
+	])
+
+
+static func horse_archer() -> ArrayMesh:
+	var y := 0.78
+	return combine(_horse(Color("d9c4a0")) + _rider(y) + [
+		[cyl(0.0, 0.16, 0.26, 6), at(Vector3(0, y + 0.86, 0)), FUR],
+	] + _bow(y - 0.15))
+
+
+static func ironhorn() -> ArrayMesh:
+	var y := 0.8
+	return combine(_horse(HORSE_DARK) + [
+		[box(Vector3(0.42, 0.3, 0.5)), at(Vector3(0, 0.6, 0.15)), STEEL],
+		[box(Vector3(0.2, 0.2, 0.2)), at(Vector3(0, 0.98, 0.6), Vector3(20, 0, 0)), STEEL],
+	] + _rider(y) + [
+		[cyl(0.18, 0.22, 0.26), at(Vector3(0, y + 0.3, 0.01)), STEEL],
+		[ball(0.19, 7, 3), at(Vector3(0, y + 0.73, 0), Vector3.ZERO, Vector3(1, 0.85, 1)), STEEL],
+		[cyl(0.0, 0.05, 0.28, 5), at(Vector3(-0.17, y + 0.86, 0), Vector3(0, 0, 40)), Color("e8dcc2")],
+		[cyl(0.0, 0.05, 0.28, 5), at(Vector3(0.17, y + 0.86, 0), Vector3(0, 0, -40)), Color("e8dcc2")],
+		[box(Vector3(0.04, 0.04, 1.5)), at(Vector3(0.27, y + 0.45, 0.4), Vector3(-6, 0, 0)), WOOD, P_ARM_R, Vector3(0, y + 0.42, 0.02)],
+		[cyl(0.0, 0.05, 0.22, 4), at(Vector3(0.27, y + 0.53, 1.17), Vector3(84, 0, 0)), STEEL, P_ARM_R, Vector3(0, y + 0.42, 0.02)],
+	])
+
+
+static func ox_gun() -> ArrayMesh:
+	var parts: Array = []
+	var ox := Color("6b4a32")
+	# The ox walks in front of a small cannon.
+	for lx in [-0.16, 0.16]:
+		for lz in [0.5, 1.1]:
+			var grp := P_HOOF_A if (lx < 0.0) == (lz > 0.8) else P_HOOF_B
+			parts.append([box(Vector3(0.1, 0.36, 0.1)), at(Vector3(lx, 0.18, lz)), ox.darkened(0.2), grp, Vector3(0, 0.36, lz)])
+	parts += [
+		[box(Vector3(0.44, 0.38, 0.8)), at(Vector3(0, 0.52, 0.8)), ox],
+		[box(Vector3(0.24, 0.24, 0.26)), at(Vector3(0, 0.6, 1.3)), ox],
+		[cyl(0.0, 0.04, 0.26, 5), at(Vector3(-0.18, 0.74, 1.3), Vector3(0, 0, 60)), Color("e8dcc2")],
+		[cyl(0.0, 0.04, 0.26, 5), at(Vector3(0.18, 0.74, 1.3), Vector3(0, 0, -60)), Color("e8dcc2")],
+		[box(Vector3(0.5, 0.06, 0.06)), at(Vector3(0, 0.7, 1.15)), WOOD],
+		[box(Vector3(0.05, 0.05, 0.9)), at(Vector3(0, 0.35, 0.15)), WOOD],
+		[box(Vector3(0.36, 0.12, 0.6)), at(Vector3(0, 0.26, -0.45)), WOOD],
+		[box(Vector3(0.38, 0.05, 0.36)), at(Vector3(0, 0.34, -0.4)), TEAM],
+		[cyl(0.24, 0.24, 0.05, 10), at(Vector3(-0.24, 0.24, -0.4), Vector3(0, 0, 90)), Color("5a3a22"), P_WHEEL, Vector3(0, 0.24, -0.4)],
+		[cyl(0.24, 0.24, 0.05, 10), at(Vector3(0.24, 0.24, -0.4), Vector3(0, 0, 90)), Color("5a3a22"), P_WHEEL, Vector3(0, 0.24, -0.4)],
+		[cyl(0.06, 0.09, 0.7, 8), at(Vector3(0, 0.46, -0.7), Vector3(-84, 0, 0)), Color("8a6a3a"), P_BARREL, Vector3.ZERO],
+	]
+	return combine(parts)
+
+
 static func unit_mesh(type: int) -> ArrayMesh:
 	match type:
+		Defs.U_K_HERDER:
+			return herder()
+		Defs.U_K_MUSKET:
+			return steppe_musketeer()
+		Defs.U_K_BOWMAN:
+			return steppe_archer()
+		Defs.U_K_SABER:
+			return saber_rider()
+		Defs.U_K_HORSE_ARCHER:
+			return horse_archer()
+		Defs.U_K_IRONHORN:
+			return ironhorn()
+		Defs.U_K_OX_GUN:
+			return ox_gun()
 		Defs.U_PATHFINDER:
 			return pathfinder()
 		Defs.U_ELK_LANCER:
@@ -709,6 +845,69 @@ static func socket_marker(rail: bool) -> ArrayMesh:
 	parts.append([box(Vector3(0.08, 0.7, 0.08)), at(Vector3(0.8, 0.35, 0.8)), TIMBER])
 	parts.append([box(Vector3(0.35, 0.22, 0.03)), at(Vector3(0.62, 0.62, 0.8)), c])
 	return combine(parts)
+
+
+## A felt yurt: round walls, conical roof, a team-colored band and crown.
+static func _yurt(r: float, h: float, pos: Vector3, team: Color) -> Array:
+	return [
+		[cyl(r, r, h, 12), at(pos + Vector3(0, h * 0.5, 0)), FELT],
+		[cyl(r * 1.01, r * 1.01, h * 0.16, 12), at(pos + Vector3(0, h * 0.62, 0)), team],
+		[cyl(0.0, r * 1.12, r * 0.75, 12), at(pos + Vector3(0, h + r * 0.37, 0)), Color("c9b48a")],
+		[cyl(r * 0.22, r * 0.25, r * 0.12, 8), at(pos + Vector3(0, h + r * 0.7, 0)), team],
+		[box(Vector3(r * 0.45, h * 0.7, 0.05)), at(pos + Vector3(0, h * 0.35, r * 0.98)), Color("b23a3a")],
+	]
+
+
+static func _horsetail_banner(pos: Vector3, team: Color) -> Array:
+	return [
+		[cyl(0.03, 0.03, 2.2, 5), at(pos + Vector3(0, 1.1, 0)), TIMBER],
+		[cyl(0.0, 0.08, 0.2, 5), at(pos + Vector3(0, 2.3, 0)), BRASS],
+		[cyl(0.1, 0.02, 0.5, 6), at(pos + Vector3(0, 1.95, 0)), FUR],
+		[box(Vector3(0.4, 0.3, 0.03)), at(pos + Vector3(0.22, 1.55, 0)), team],
+	]
+
+
+static func kossar_building(type: int, team: Color) -> ArrayMesh:
+	var ground: Array = [[cyl(1.0, 1.0, 0.05, 12), at(Vector3(0, 0.02, 0)), Color("c9b27a")]]
+	match type:
+		Defs.B_TOWN_HALL:
+			return combine([[cyl(1.9, 1.9, 0.08, 14), at(Vector3(0, 0.04, 0)), Color("c9b27a")]]
+				+ _yurt(1.25, 1.1, Vector3(0, 0, -0.2), team) + _yurt(0.55, 0.6, Vector3(1.2, 0, 1.0), team)
+				+ _yurt(0.5, 0.55, Vector3(-1.3, 0, 0.9), team) + _horsetail_banner(Vector3(0.6, 0, 1.4), team))
+		Defs.B_HOUSE:
+			return combine(ground + _yurt(0.7, 0.6, Vector3.ZERO, team))
+		Defs.B_BARRACKS:
+			var parts: Array = [[cyl(1.4, 1.4, 0.05, 12), at(Vector3(0, 0.02, 0)), Color("c9b27a")]]
+			parts += _yurt(0.95, 0.85, Vector3(-0.3, 0, -0.3), team)
+			parts += _horsetail_banner(Vector3(1.0, 0, 0.9), team)
+			for k in 3:
+				parts.append([box(Vector3(0.04, 0.9, 0.04)), at(Vector3(0.6 + k * 0.18, 0.45, -0.6), Vector3(-12, 0, 0)), WOOD])
+			return combine(parts)
+		Defs.B_STABLE:
+			var parts: Array = [[cyl(1.4, 1.4, 0.05, 12), at(Vector3(0, 0.02, 0)), Color("b89b6a")]]
+			for k in 10:
+				var a := TAU * k / 10.0
+				var pp := Vector3(cos(a) * 1.3, 0, sin(a) * 1.3)
+				parts.append([box(Vector3(0.07, 0.6, 0.07)), at(pp + Vector3(0, 0.3, 0)), TIMBER])
+				parts.append([box(Vector3(0.82, 0.05, 0.05)), Transform3D(Basis(Vector3.UP, -a + PI * 0.5 - TAU / 20.0), Vector3(cos(a + TAU / 20.0), 0, sin(a + TAU / 20.0)) * 1.24 + Vector3(0, 0.45, 0)), TIMBER])
+			parts += _yurt(0.55, 0.55, Vector3(-0.4, 0, -0.4), team)
+			parts.append([cyl(0.3, 0.3, 0.45, 8), at(Vector3(0.5, 0.25, 0.4), Vector3(0, 0, 90)), Color("e0c060")])
+			return combine(parts)
+		Defs.B_FOUNDRY:
+			return combine([[cyl(1.4, 1.4, 0.05, 12), at(Vector3(0, 0.02, 0)), Color("8d877a")]]
+				+ _yurt(0.8, 0.75, Vector3(-0.4, 0, -0.3), team) + [
+				[box(Vector3(0.8, 0.7, 0.7)), at(Vector3(0.6, 0.35, 0.2)), STONE],
+				[cyl(0.18, 0.24, 1.6, 6), at(Vector3(0.7, 1.2, 0.0)), Color("7a6f66")],
+				[box(Vector3(0.4, 0.3, 0.04)), at(Vector3(0.6, 0.3, 0.56)), Color("e06a2a")],
+				[cyl(0.07, 0.1, 0.7, 8), at(Vector3(-0.3, 0.25, 1.0), Vector3(90, 0, 0)), Color("8a6a3a")],
+			])
+	return building_mesh(type, team)
+
+
+static func building_mesh_for(type: int, team: Color, faction: int) -> ArrayMesh:
+	if faction == Defs.F_KOSSAR and type in [Defs.B_TOWN_HALL, Defs.B_HOUSE, Defs.B_BARRACKS, Defs.B_STABLE, Defs.B_FOUNDRY]:
+		return kossar_building(type, team)
+	return building_mesh(type, team)
 
 
 static func building_mesh(type: int, team: Color) -> ArrayMesh:
