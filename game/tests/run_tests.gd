@@ -27,9 +27,12 @@ func _init() -> void:
 	_test_counters()
 	_test_frontier()
 	_test_kossar()
+	_test_systems()
+	_test_save_load()
 	_test_determinism()
 	if not _quick:
 		_test_ai_match()
+		_test_ai_finishes()
 	print("\n%d passed, %d failed (%d ms)" % [_passes, _failures, Time.get_ticks_msec() - t0])
 	quit(1 if _failures > 0 else 0)
 
@@ -268,7 +271,7 @@ func _test_kossar() -> void:
 			var ut: int = Defs.CARDS[c]["units"][0][0]
 			if ut == Defs.U_FUSILIER or ut == Defs.U_CUIRASSIER or ut == Defs.U_VILLAGER:
 				deck_ok = false
-	check(deck_ok and w.players[0].deck.size() == 18, "Kossar deck ships Kossar units")
+	check(deck_ok and w.players[0].deck.size() == Defs.DECK_SIZE, "Kossar deck ships Kossar units")
 	var pl := w.players[0]
 	pl.res[0] = 2000 * Fx.ONE
 	w.queue_command({"t": "age", "p": 0, "e": hall, "m": 0}, 0)
@@ -280,6 +283,154 @@ func _test_kossar() -> void:
 	check(r[0] > 0 and r[1] == 0, "Saber Riders overrun Field Guns (%d vs %d left)" % [r[0], r[1]])
 	r = _battle(Defs.U_K_MUSKET, 10, Defs.U_K_SABER, 5)
 	check(r[0] > 0 and r[1] == 0, "Steppe Musketeers beat Saber Riders (%d vs %d left)" % [r[0], r[1]])
+
+
+func _test_systems() -> void:
+	print("Sprint systems")
+	var w := _world(7)
+	var pl := w.players[0]
+	for r in 3:
+		pl.res[r] = 20000 * Fx.ONE
+	var s0 := w.map.starts[0]
+	var hall := w._first_hall(0)
+	var vills := _units_of(w, 0, Defs.U_VILLAGER)
+	# Repair.
+	var house := w.add_building(0, Defs.B_HOUSE, s0.x + 4, s0.y + 6, true)
+	w.e_hp[house] = 300
+	var wood0 := pl.res[1]
+	w.queue_command({"t": "repair", "p": 0, "u": [vills[0]], "e": house}, w.tick)
+	_run(w, 400)
+	check(w.e_hp[house] == w.e_maxhp[house], "villager repairs a damaged House")
+	var spent := (wood0 - pl.res[1]) / Fx.ONE
+	check(spent > 0 and spent <= 100 * Defs.REPAIR_COST_PCT / 100 + 2, "repair costs a share of the build cost (%d wood)" % spent)
+	# Research at a Market and an Arsenal.
+	pl.age = 2
+	var market := w.add_building(0, Defs.B_MARKET, s0.x - 6, s0.y + 6, true)
+	var arsenal := w.add_building(0, Defs.B_ARSENAL, s0.x - 6, s0.y - 8, true)
+	check(w.techs_of(market).has(7), "Market offers Steel Axes")
+	w.queue_command({"t": "research", "p": 0, "e": market, "k": 7}, w.tick)
+	w.queue_command({"t": "research", "p": 0, "e": arsenal, "k": 0}, w.tick)
+	_run(w, 2)
+	check(not w.techs_of(market).has(7), "a queued tech isn't offered twice")
+	_run(w, 300)
+	check(pl.techs.has(7) and pl.gather_pct[Defs.SRC_TREE] >= 15, "Steel Axes researched")
+	check(pl.techs.has(0) and w.unit_max_hp(Defs.U_FUSILIER, 0) == 160 * 115 / 100, "Veteran Infantry buffs HP")
+	w.queue_command({"t": "research", "p": 0, "e": arsenal, "k": 2}, w.tick)
+	_run(w, 2)
+	check(w.techs_of(arsenal).has(2) and (w.queues[arsenal] as Array).is_empty(), "Guard is listed but needs Age III")
+	# Market trading.
+	var f0 := pl.res[0]
+	var g0 := pl.res[2]
+	w.queue_command({"t": "trade", "p": 0, "r": 0, "buy": 1}, w.tick)
+	w.queue_command({"t": "trade", "p": 0, "r": 0, "buy": 1}, w.tick)
+	_run(w, 2)
+	check(pl.res[0] - f0 == 200 * Fx.ONE and (g0 - pl.res[2]) / Fx.ONE == 100 + 108, "buying food raises its price")
+	# Cancel a specific queue entry.
+	w.queue_command({"t": "train", "p": 0, "e": hall, "ut": Defs.U_VILLAGER, "n": 3}, w.tick)
+	_run(w, 2)
+	w.queue_command({"t": "cancel", "p": 0, "e": hall, "i": 1}, w.tick)
+	_run(w, 2)
+	check((w.queues[hall] as Array).size() == 2, "cancel removes the chosen queue slot")
+	w.queues[hall] = []
+	# Town bell.
+	w.queue_command({"t": "bell", "p": 0, "e": hall}, w.tick)
+	_run(w, 120)
+	check(w.garrison_count(hall) >= 4, "villagers shelter in the Town Hall (%d)" % w.garrison_count(hall))
+	var sheltered: Array = (w.garrison[hall] as Array).duplicate()
+	w.queue_command({"t": "unbell", "p": 0, "e": hall}, w.tick)
+	_run(w, 3)
+	var out_ok := w.garrison_count(hall) == 0
+	for u: int in sheltered:
+		if w.e_state[u] != SimWorld.US_NORMAL or not w.map.passable_milli(w.e_x[u], w.e_y[u]):
+			out_ok = false
+	check(out_ok, "ringing again sends them back out")
+	# Volley.
+	var hero := pl.hero
+	var mid := w.map.nearest_passable(MAP_W / 2, MAP_H / 2)
+	w.queue_command({"t": "spawn", "p": 1, "n": 4, "x": mid.x, "y": mid.y, "ut": Defs.U_CHASSEUR}, w.tick)
+	_run(w, 1)
+	w.e_x[hero] = mid.x * Fx.ONE - 5000
+	w.e_y[hero] = mid.y * Fx.ONE
+	var foes := _units_of(w, 1, Defs.U_CHASSEUR)
+	var hp_before := 0
+	for f in foes:
+		hp_before += w.e_hp[f]
+	w.queue_command({"t": "volley", "p": 0, "x": mid.x * Fx.ONE + Fx.HALF, "y": mid.y * Fx.ONE + Fx.HALF}, w.tick)
+	_run(w, 1)
+	var hp_after := 0
+	for f in foes:
+		hp_after += maxi(w.e_hp[f], 0)
+	check(hp_after < hp_before and pl.volley_cd > 0, "Volley hits a group and goes on cooldown")
+	# Stances: Stand Ground never walks off.
+	w.queue_command({"t": "spawn", "p": 0, "n": 1, "x": mid.x - 12, "y": mid.y, "ut": Defs.U_FUSILIER}, w.tick)
+	_run(w, 1)
+	var guard := _units_of(w, 0, Defs.U_FUSILIER)[0]
+	w.queue_command({"t": "stance", "p": 0, "u": [guard], "s": Defs.ST_STAND}, w.tick)
+	var gx := w.e_x[guard]
+	_run(w, 60)
+	check(absi(w.e_x[guard] - gx) < 800, "Stand Ground holds position")
+	# Aether: a Well Tower, an aether unit and the Surge.
+	pl.age = 3
+	var ws := -1
+	for sid in w.socket_ids:
+		if w.socket_kind(sid) == "well" and w.e_x[sid] < MAP_W * Fx.HALF:
+			ws = sid
+	check(w.can_place(0, Defs.B_WELL_TOWER, w.e_tx[ws], w.e_ty[ws]), "Well Tower fits a well socket")
+	var tower := w.add_building(0, Defs.B_WELL_TOWER, w.e_tx[ws], w.e_ty[ws], true)
+	w.e_target[ws] = tower
+	_run(w, 100)
+	check(pl.aether >= 99 * Defs.AETHER_RATE, "Well Tower draws Aether")
+	var foundry := w.add_building(0, Defs.B_FOUNDRY, s0.x + 7, s0.y - 9, true)
+	pl.aether = 0
+	w.queue_command({"t": "train", "p": 0, "e": foundry, "ut": Defs.U_AETHER_BATTERY, "n": 1}, w.tick)
+	_run(w, 2)
+	check((w.queues[foundry] as Array).is_empty(), "aether units need Aether")
+	pl.aether = 1000 * Fx.ONE
+	var vcount := w.count_units(0, Defs.U_VILLAGER)
+	w.queue_command({"t": "surge", "p": 0}, w.tick)
+	_run(w, 2)
+	check(pl.surged and w.count_units(0, Defs.U_VILLAGER) == 0 and w.count_units(0, Defs.U_IRON_LEGION) == vcount,
+		"the Surge turns every Settler into an Iron Legionnaire")
+	check(w.trains_of(hall) == [Defs.U_IRON_LEGION], "after the Surge the Town Hall trains Legionnaires")
+	# Visibility: the enemy base starts unexplored.
+	var w2 := _world(7)
+	var eh := w2._first_hall(1)
+	check(not w2.explored_by(0, w2.e_x[eh], w2.e_y[eh]) and w2.visible_to(0, w2.e_x[w2._first_hall(0)], w2.e_y[w2._first_hall(0)]),
+		"players only see around their own base at the start")
+	# Maps: lakes and biomes.
+	var water := 0
+	for t in w2.map.terrain:
+		if t == SimMap.T_WATER:
+			water += 1
+	check(water > 10, "maps have lakes (%d water tiles)" % water)
+	var frost := SimMap.generate(120, 120, 3, SimMap.BIOME_FROST)
+	var prairie := SimMap.generate(MAP_W, MAP_H, 3, SimMap.BIOME_PRAIRIE)
+	var fw := SimWorld.new(frost, 5)
+	fw.setup_skirmish(2)
+	check(fw.town_halls.size() == 2 and prairie.node_spawns.size() > w2.map.node_spawns.size() - 30,
+		"small Frost and Prairie maps generate and set up")
+	# Custom deck.
+	var deck: Array = (Defs.FACTIONS[0]["cards"] as Array).slice(10, 30)
+	var w3 := SimWorld.new(SimMap.generate(MAP_W, MAP_H, 7), 1)
+	w3.setup_skirmish(2, [], [deck, []])
+	check(w3.players[0].deck.size() == 20 and w3.players[0].deck[0] == deck[0], "players bring their own deck")
+
+
+func _test_save_load() -> void:
+	print("Save & load")
+	var w := _world(5)
+	var ais := [SkirmishAI.new(0, 11, SkirmishAI.NORMAL), SkirmishAI.new(1, 22, SkirmishAI.NORMAL)]
+	_run(w, 1500, ais)
+	var data := SaveGame.capture(w, ais)
+	var bytes := var_to_bytes(data)
+	var restored := SaveGame.restore(bytes_to_var(bytes))
+	var w2: SimWorld = restored["world"]
+	var ais2: Array = restored["ais"]
+	check(w2.state_hash() == w.state_hash(), "restored state matches (%08x)" % w.state_hash())
+	_run(w, 900, ais)
+	_run(w2, 900, ais2)
+	check(w2.state_hash() == w.state_hash(), "a restored game continues identically (%08x / %08x)" % [w.state_hash(), w2.state_hash()])
+	print("       save size %d KB" % (bytes.size() / 1024))
 
 
 ## Two armies of equal cost fight in the open; returns survivors [a, b].
@@ -317,7 +468,7 @@ func _test_frontier() -> void:
 	print("Frontier systems")
 	var w := _world(5)
 	check(w.treasure_ids.size() >= 8 and w.treasure_ids.size() % 2 == 0, "treasures placed in pairs (%d)" % w.treasure_ids.size())
-	check(w.socket_ids.size() == 8, "4 lodge + 4 rail sockets")
+	check(w.socket_ids.size() == 12, "4 lodge + 4 rail + 4 well sockets")
 	var hero := w.players[0].hero
 	check(hero >= 0 and w.e_type[hero] == Defs.U_PATHFINDER, "each player starts with a Pathfinder")
 	# Treasure: kill the guards with a strike force, then the hero claims it.
@@ -408,6 +559,20 @@ func _test_determinism() -> void:
 	check(h1 == h2, "identical AI-vs-AI runs give identical hashes")
 	check(_scenario_hash(5, 1500, false, false) == h1, "threaded and single-threaded flow fields match")
 	check(_scenario_hash(5, 1500, true, true) != h1, "a different command log changes the hash")
+
+
+## The fog-fair AI has to scout before it can attack, but it must still be
+## able to find and destroy a passive opponent.
+func _test_ai_finishes() -> void:
+	print("AI vs passive opponent")
+	var w := _world(4, [Defs.F_AURELIAN, Defs.F_KOSSAR])
+	var ai := SkirmishAI.new(0, 5, SkirmishAI.NORMAL)
+	var t := 0
+	while t < 15 * 600 and not w.game_over:
+		ai.think(w)
+		w.step()
+		t += 1
+	check(w.game_over and w.winner == 0, "Normal AI finds and destroys a passive base (%d:%02d)" % [t / 600, (t / 10) % 60])
 
 
 func _test_ai_match() -> void:

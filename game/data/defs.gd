@@ -19,6 +19,29 @@ const K_SOCKET := 4
 
 ## Socket e_type values: 0..TRIBES-1 are native lodge sockets, this is rail.
 const SOCKET_RAIL := 100
+const SOCKET_WELL := 101
+
+# --- Stances ------------------------------------------------------------------
+const ST_AGGRESSIVE := 0
+const ST_DEFENSIVE := 1 ## chases only a short way from its post
+const ST_STAND := 2 ## never moves to attack; fires at what's in range
+const STANCE_NAMES: Array[String] = ["Aggressive", "Defensive", "Stand Ground"]
+
+# --- Aether, garrison, abilities -----------------------------------------------
+const AETHER_RATE := 50 ## milli-aether per tick per Well Tower (0.5/s)
+const SURGE_COST: Array[int] = [0, 0, 800] ## plus SURGE_AETHER aether
+const SURGE_AETHER := 150
+const GARRISON_MAX := 20
+const GARRISON_BONUS := 3 ## extra Town Hall damage per sheltered villager
+const VOLLEY_DMG := 55
+const VOLLEY_RADIUS := 2500
+const VOLLEY_RANGE := 9000
+const VOLLEY_COOLDOWN := 400
+const REPAIR_COST_PCT := 40 ## % of build cost to repair from 0 to full
+const MARKET_START := 100 ## gold per 100 resources
+const MARKET_STEP := 8
+const DECK_SIZE := 20
+const TECH_BASE := 1000 ## queue entries >= this are research, not units
 
 const GAIA := 255 ## neutral: resources, native villages
 const WILD := 254 ## hostile to everyone: treasure guardians
@@ -106,6 +129,10 @@ const U_K_SABER := 17
 const U_K_HORSE_ARCHER := 18
 const U_K_IRONHORN := 19
 const U_K_OX_GUN := 20
+const U_AETHER_BATTERY := 21
+const U_THUNDER_WAGON := 22
+const U_IRON_LEGION := 23
+const U_STORM_RIDER := 24
 
 ## atk: damage per hit. rng: attack range (0 = melee contact).
 ## cd: ticks between attacks. mdmg: melee damage ranged units use up close.
@@ -270,6 +297,38 @@ const UNITS: Array[Dictionary] = [
 		"rr": 70, "mr": 0, "los": 11000, "age": 3,
 		"desc": "Ox-drawn field gun. Faster than other artillery. Blasts infantry and buildings.",
 	},
+	{
+		"name": "Aether Battery", "short": "Aether Battery", "tags": T_FART | T_ARTILLERY | T_MILITARY,
+		"hp": 320, "speed": 130, "radius": 430, "cost": [0, 150, 150], "aether": 60, "pop": 3, "time": 360,
+		"atk": 50, "rng": 11000, "cd": 40, "mdmg": 8,
+		"mult": {T_INFANTRY: 250, T_CAVALRY: 150, T_BUILDING: 250},
+		"rr": 70, "mr": 0, "los": 12000, "age": 3, "glow": true,
+		"desc": "Aether-charged gun. Strong against everything; needs Aether.",
+	},
+	{
+		"name": "Thunder Wagon", "short": "Thunder Wagon", "tags": T_FART | T_ARTILLERY | T_MILITARY,
+		"hp": 300, "speed": 210, "radius": 440, "cost": [60, 120, 120], "aether": 60, "pop": 3, "time": 340,
+		"atk": 38, "rng": 9000, "cd": 32, "mdmg": 8,
+		"mult": {T_CAVALRY: 250, T_INFANTRY: 200, T_BUILDING: 200},
+		"rr": 60, "mr": 10, "los": 11000, "age": 3, "glow": true,
+		"desc": "Fast aether cart. Arcs lightning at cavalry and infantry; needs Aether.",
+	},
+	{
+		"name": "Iron Legionnaire", "short": "Legionnaire", "tags": T_LINE | T_INFANTRY | T_MILITARY,
+		"hp": 260, "speed": 180, "radius": 270, "cost": [0, 0, 0], "pop": 1, "time": 200,
+		"atk": 26, "rng": 6500, "cd": 26, "mdmg": 20,
+		"mult": {T_HCAV: 200, T_LCAV: 200, T_RCAV: 150, T_BUILDING: 80},
+		"rr": 35, "mr": 10, "los": 9000, "age": 99, "glow": true,
+		"desc": "Aether-armored soldier born of the Surge.",
+	},
+	{
+		"name": "Storm Rider", "short": "Storm Rider", "tags": T_HCAV | T_CAVALRY | T_MILITARY,
+		"hp": 330, "speed": 300, "radius": 390, "cost": [0, 0, 0], "pop": 1, "time": 200,
+		"atk": 26, "rng": 0, "cd": 13, "mdmg": 26,
+		"mult": {T_SKIRM: 200, T_ARTILLERY: 250, T_VILLAGER: 150, T_LCAV: 150, T_BUILDING: 100},
+		"rr": 30, "mr": 10, "los": 10000, "age": 99, "glow": true,
+		"desc": "Lightning-crowned rider born of the Surge.",
+	},
 ]
 
 # --- Buildings ----------------------------------------------------------------
@@ -284,6 +343,9 @@ const B_OUTPOST := 7
 const B_LODGE := 8
 const B_STATION := 9
 const B_VILLAGE := 10
+const B_ARSENAL := 11
+const B_MARKET := 12
+const B_WELL_TOWER := 13
 
 const BUILDINGS: Array[Dictionary] = [
 	{
@@ -335,9 +397,61 @@ const BUILDINGS: Array[Dictionary] = [
 		"name": "Native Village", "size": 3, "hp": 99999, "cost": [0, 0, 0], "time": 1, "pop": 0,
 		"age": 99, "trains": [], "rr": 100, "desc": "A free-folk settlement. Build a Trading Lodge beside it.",
 	},
+	{
+		"name": "Arsenal", "size": 3, "hp": 2200, "cost": [0, 300, 0], "time": 340, "pop": 0,
+		"age": 2, "trains": [], "rr": 30, "desc": "Researches Veteran and Guard upgrades for your army.",
+	},
+	{
+		"name": "Market", "size": 3, "hp": 2000, "cost": [0, 250, 0], "time": 300, "pop": 0,
+		"age": 1, "trains": [], "rr": 30, "desc": "Buy and sell resources for gold. Researches gathering techs.",
+	},
+	{
+		"name": "Well Tower", "size": 2, "hp": 1800, "cost": [0, 200, 200], "time": 300, "pop": 0,
+		"age": 3, "trains": [], "socket": "well", "rr": 40,
+		"desc": "Draws Aether from a well. Aether powers special units and the Aether Surge.",
+	},
 ]
 ## Buildings a Settler can construct, in command-card order.
-const BUILD_MENU: Array[int] = [B_HOUSE, B_MILL, B_BARRACKS, B_OUTPOST, B_LODGE, B_STATION, B_PLANTATION, B_STABLE, B_FOUNDRY]
+const BUILD_MENU: Array[int] = [B_HOUSE, B_MILL, B_BARRACKS, B_MARKET, B_OUTPOST, B_LODGE, B_STATION,
+	B_PLANTATION, B_STABLE, B_ARSENAL, B_FOUNDRY, B_WELL_TOWER]
+
+# --- Technologies ---------------------------------------------------------------
+## at: building that researches it. requires: tech index. tribe: lodge tribe.
+const TECHS: Array[Dictionary] = [
+	{"name": "Veteran Infantry", "at": B_ARSENAL, "age": 2, "cost": [200, 0, 150], "time": 280,
+		"buff": {"tags": T_INFANTRY, "hp": 15, "atk": 15}, "desc": "Infantry +15% HP and attack"},
+	{"name": "Veteran Cavalry", "at": B_ARSENAL, "age": 2, "cost": [200, 0, 200], "time": 280,
+		"buff": {"tags": T_CAVALRY, "hp": 15, "atk": 15}, "desc": "Cavalry +15% HP and attack"},
+	{"name": "Guard Infantry", "at": B_ARSENAL, "age": 3, "requires": 0, "cost": [400, 0, 300], "time": 380,
+		"buff": {"tags": T_INFANTRY, "hp": 20, "atk": 20}, "desc": "Infantry +20% HP and attack"},
+	{"name": "Guard Cavalry", "at": B_ARSENAL, "age": 3, "requires": 1, "cost": [400, 0, 400], "time": 380,
+		"buff": {"tags": T_CAVALRY, "hp": 20, "atk": 20}, "desc": "Cavalry +20% HP and attack"},
+	{"name": "Paper Cartridges", "at": B_ARSENAL, "age": 2, "cost": [150, 0, 150], "time": 240,
+		"buff": {"tags": T_LINE | T_SKIRM, "hp": 0, "atk": 15}, "desc": "Musket and bow infantry +15% attack"},
+	{"name": "Gunnery Drill", "at": B_ARSENAL, "age": 3, "cost": [0, 200, 300], "time": 300,
+		"buff": {"tags": T_ARTILLERY, "hp": 10, "atk": 20}, "desc": "Artillery +10% HP, +20% attack"},
+	{"name": "Tracking Hounds", "at": B_MARKET, "age": 1, "cost": [100, 100, 0], "time": 200,
+		"gather": {SRC_HUNT: 15, SRC_BERRY: 10}, "desc": "+15% hunting, +10% berries"},
+	{"name": "Steel Axes", "at": B_MARKET, "age": 1, "cost": [150, 0, 50], "time": 220,
+		"gather": {SRC_TREE: 15}, "desc": "+15% woodcutting"},
+	{"name": "Seed Drill", "at": B_MARKET, "age": 2, "cost": [200, 200, 0], "time": 260,
+		"gather": {SRC_MILL: 20, SRC_PLANT: 10}, "desc": "+20% Mill, +10% Plantation"},
+	{"name": "Placer Mining", "at": B_MARKET, "age": 2, "cost": [250, 150, 0], "time": 260,
+		"gather": {SRC_MINE: 20}, "desc": "+20% gold mining"},
+	{"name": "Antler Lances", "at": B_LODGE, "tribe": 0, "age": 2, "cost": [150, 0, 150], "time": 240,
+		"buff": {"tags": T_LCAV, "hp": 10, "atk": 25}, "desc": "Light cavalry +25% attack, +10% HP"},
+	{"name": "Herd Lore", "at": B_LODGE, "tribe": 0, "age": 1, "cost": [100, 100, 0], "time": 200,
+		"gather": {SRC_HUNT: 15}, "desc": "+15% hunting"},
+	{"name": "Masterwork Barrels", "at": B_LODGE, "tribe": 1, "age": 2, "cost": [0, 150, 200], "time": 260,
+		"buff": {"tags": T_ARTILLERY | T_LINE, "hp": 0, "atk": 15}, "desc": "Artillery and line infantry +15% attack"},
+	{"name": "Deep Veins", "at": B_LODGE, "tribe": 1, "age": 1, "cost": [100, 100, 0], "time": 200,
+		"gather": {SRC_MINE: 15}, "desc": "+15% gold mining"},
+]
+## Tech indices that make a unit line "Veteran" / "Guard" (for visuals).
+const TECH_VET_INF := 0
+const TECH_VET_CAV := 1
+const TECH_GUARD_INF := 2
+const TECH_GUARD_CAV := 3
 
 # --- Native tribes --------------------------------------------------------------
 const TRIBES: Array[Dictionary] = [
@@ -415,6 +529,31 @@ const CARDS: Array[Dictionary] = [
 	{"name": "Ironhorn Host", "age": 3, "units": [[U_K_IRONHORN, 4]], "desc": "4 Ironhorn Lancers"},
 	{"name": "Stockade Walls", "age": 3, "bld_hp": 40, "desc": "Buildings +40% HP"},
 	{"name": "Kurultai Veterans", "age": 3, "buff": {"tags": T_MILITARY, "hp": 18, "atk": 18}, "desc": "All military +18% HP and attack"},
+	# Shared (31-32)
+	{"name": "Hunting Dogs", "age": 1, "gather": {SRC_HUNT: 10, SRC_BERRY: 10}, "desc": "+10% hunting and berries"},
+	{"name": "Coin Purse", "age": 1, "res": [0, 0, 150], "desc": "150 Gold"},
+	# Aurelian pool extras (33-42)
+	{"name": "Militia Muster", "age": 1, "units": [[U_PIKEGUARD, 3]], "desc": "3 Pikeguards"},
+	{"name": "Pike Reserves", "age": 2, "units": [[U_PIKEGUARD, 8]], "desc": "8 Pikeguards"},
+	{"name": "Chasseur Company", "age": 2, "units": [[U_CHASSEUR, 5]], "desc": "5 Chasseurs"},
+	{"name": "Cuirassier Escort", "age": 2, "units": [[U_CUIRASSIER, 2]], "desc": "2 Cuirassiers"},
+	{"name": "Royal Gunners", "age": 3, "buff": {"tags": T_ARTILLERY, "hp": 20, "atk": 20}, "desc": "Artillery +20% HP and attack"},
+	{"name": "Long Gun Battery", "age": 3, "units": [[U_LONG_GUN, 2]], "desc": "2 Long Guns"},
+	{"name": "Dragoon Squadron", "age": 3, "units": [[U_DRAGOON, 5]], "desc": "5 Dragoons"},
+	{"name": "Imperial Supply", "age": 3, "res": [600, 600, 0], "desc": "600 Food, 600 Wood"},
+	{"name": "Aether Charter", "age": 3, "aether": 150, "desc": "150 Aether"},
+	{"name": "Masons' Guild", "age": 2, "bld_hp": 20, "desc": "Buildings +20% HP"},
+	# Kossar pool extras (43-52)
+	{"name": "Saber Scouts", "age": 1, "units": [[U_K_SABER, 2]], "desc": "2 Saber Riders"},
+	{"name": "Archer Band", "age": 2, "units": [[U_K_BOWMAN, 5]], "desc": "5 Steppe Archers"},
+	{"name": "Musket Host", "age": 2, "units": [[U_K_MUSKET, 8]], "desc": "8 Steppe Musketeers"},
+	{"name": "Ironhorn Escort", "age": 2, "units": [[U_K_IRONHORN, 2]], "desc": "2 Ironhorn Lancers"},
+	{"name": "Steppe Gunners", "age": 3, "buff": {"tags": T_ARTILLERY, "hp": 20, "atk": 20}, "desc": "Artillery +20% HP and attack"},
+	{"name": "Horse Archer Host", "age": 3, "units": [[U_K_HORSE_ARCHER, 5]], "desc": "5 Horse Archers"},
+	{"name": "Steppe Supply", "age": 3, "res": [600, 600, 0], "desc": "600 Food, 600 Wood"},
+	{"name": "Thunder Charter", "age": 3, "aether": 150, "desc": "150 Aether"},
+	{"name": "Herd Migration", "age": 2, "gather": {SRC_HUNT: 15, SRC_MILL: 10}, "desc": "+15% hunting, +10% Mill"},
+	{"name": "Felt Walls", "age": 2, "bld_hp": 20, "desc": "Buildings +20% HP"},
 ]
 
 # --- Atamans: the Kossar choose a war-leader when advancing an Age. Their
@@ -482,9 +621,12 @@ const FACTIONS: Array[Dictionary] = [
 			B_TOWN_HALL: [U_VILLAGER],
 			B_BARRACKS: [U_PIKEGUARD, U_FUSILIER, U_CHASSEUR],
 			B_STABLE: [U_DRAGOON, U_CUIRASSIER],
-			B_FOUNDRY: [U_FIELD_GUN, U_LONG_GUN],
+			B_FOUNDRY: [U_FIELD_GUN, U_LONG_GUN, U_AETHER_BATTERY],
 		},
-		"cards": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
+		"surge_unit": U_IRON_LEGION, "surge_name": "Iron Legion",
+		"deck": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 31, 32],
+		"cards": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 31, 32,
+			33, 34, 35, 36, 37, 38, 39, 40, 41, 42],
 		"names": {},
 	},
 	{
@@ -494,9 +636,12 @@ const FACTIONS: Array[Dictionary] = [
 			B_TOWN_HALL: [U_K_HERDER],
 			B_BARRACKS: [U_K_MUSKET, U_K_BOWMAN],
 			B_STABLE: [U_K_SABER, U_K_HORSE_ARCHER, U_K_IRONHORN],
-			B_FOUNDRY: [U_K_OX_GUN, U_LONG_GUN],
+			B_FOUNDRY: [U_K_OX_GUN, U_LONG_GUN, U_THUNDER_WAGON],
 		},
-		"cards": [0, 1, 18, 19, 4, 20, 6, 21, 22, 23, 24, 11, 25, 26, 27, 28, 29, 30],
+		"surge_unit": U_STORM_RIDER, "surge_name": "Storm Riders",
+		"deck": [0, 1, 18, 19, 4, 20, 6, 21, 22, 23, 24, 11, 25, 26, 27, 28, 29, 30, 31, 32],
+		"cards": [0, 1, 18, 19, 4, 20, 6, 21, 22, 23, 24, 11, 25, 26, 27, 28, 29, 30, 31, 32,
+			43, 44, 45, 46, 47, 48, 49, 50, 51, 52],
 		"names": {
 			B_TOWN_HALL: "Great Yurt", B_HOUSE: "Yurt", B_BARRACKS: "War Camp",
 			B_STABLE: "Horse Corral", B_FOUNDRY: "Gun Yard",
@@ -516,3 +661,7 @@ static func building_name(type: int, faction: int) -> String:
 
 static func leaders(faction: int) -> Dictionary:
 	return ATAMANS if faction == F_KOSSAR else MINISTERS
+
+
+static func aether_cost(type: int) -> int:
+	return int(UNITS[type].get("aether", 0))

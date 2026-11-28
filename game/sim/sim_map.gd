@@ -8,6 +8,12 @@ const T_FOREST := 1
 const T_ROCK := 2
 const T_BUILDING := 3
 const T_NODE := 4 ## blocked by a resource node (berry bush, mine)
+const T_WATER := 5
+
+const BIOME_VERDANT := 0
+const BIOME_PRAIRIE := 1
+const BIOME_FROST := 2
+const BIOME_NAMES: Array[String] = ["Verdant Forest", "Great Prairie", "Frost Pines"]
 
 const START_CLEAR_RADIUS := 12
 
@@ -25,6 +31,10 @@ var villages: Array = []
 ## Aether Rail polyline (tile coordinates) and station sockets (top-left).
 var rail_path: Array[Vector2i] = []
 var rail_sockets: Array[Vector2i] = []
+## Aether well sockets (top-left of the 2x2 Well Tower footprint).
+var well_sockets: Array[Vector2i] = []
+var biome := BIOME_VERDANT
+var map_seed := 0
 ## Bumped every time passability changes. Flow fields built on an older
 ## version are rebuilt.
 var version: int = 0
@@ -178,8 +188,10 @@ static func _mirror_x(x: int, size: int, w: int) -> int:
 
 
 ## Builds a deterministic, mirrored 2-player map from a seed.
-static func generate(w: int, h: int, seed_value: int) -> SimMap:
+static func generate(w: int, h: int, seed_value: int, p_biome: int = BIOME_VERDANT) -> SimMap:
 	var m := SimMap.new(w, h)
+	m.biome = p_biome
+	m.map_seed = seed_value
 	var rng := DetRng.new(seed_value)
 	var half := w / 2
 	var s0 := Vector2i(20, h / 2)
@@ -188,6 +200,8 @@ static func generate(w: int, h: int, seed_value: int) -> SimMap:
 
 	# Forests and rocks on the left half; the right half is a mirror image.
 	var blob_count := (half * h) / 330
+	if p_biome == BIOME_PRAIRIE:
+		blob_count = blob_count * 45 / 100
 	for _b in blob_count:
 		var cx := rng.range_int(0, half)
 		var cy := rng.range_int(0, h)
@@ -222,6 +236,12 @@ static func generate(w: int, h: int, seed_value: int) -> SimMap:
 	for pt in rail_left:
 		reserved.append(Vector3i(pt.x, pt.y, 3))
 
+	# Aether wells: one toward the middle, one on the flank.
+	var wells_left: Array[Vector2i] = [Vector2i(half - 10, h / 2 + 16), Vector2i(30, h / 2 - 30)]
+	for wl in wells_left:
+		m._circle(wl.x + 1, wl.y + 1, 3, T_GRASS, null, half)
+		reserved.append(Vector3i(wl.x + 1, wl.y + 1, 5))
+
 	# Native villages: Antlered Nomads to the south, Hillforge Guild north.
 	var vill_left := [[0, 34, h - 40], [1, 42, 32]]
 	for v in vill_left:
@@ -233,6 +253,7 @@ static func generate(w: int, h: int, seed_value: int) -> SimMap:
 
 	# Resources (left half; mirrored below).
 	var spawns: Array = []
+	var spawns_extra: Array = []
 	for i in 5:
 		spawns.append([Defs.N_BERRY, s0.x + 6 + (i % 3) * 2, s0.y - 8 - (i / 3) * 2])
 	for i in 8:
@@ -254,6 +275,25 @@ static func generate(w: int, h: int, seed_value: int) -> SimMap:
 			reserved.append(Vector3i(pos.x + 1, pos.y + 1, 4))
 			spawns.append([Defs.N_MINE, pos.x, pos.y])
 
+	# Lakes (impassable water), kept clear of lanes and features.
+	var lakes := 2 if p_biome != BIOME_PRAIRIE else 1
+	var lake_tiles: Array[Vector3i] = []
+	for k in lakes:
+		var pos := m._free_spot(rng, s0.x + 14, half - 6, 12, h - 12, reserved, 5)
+		if pos.x < 0 or absi(pos.y - h / 2) < 7:
+			continue
+		var r := rng.range_int(3, 5)
+		lake_tiles.append(Vector3i(pos.x, pos.y, r))
+		reserved.append(Vector3i(pos.x, pos.y, r + 2))
+	if p_biome == BIOME_PRAIRIE:
+		for k in 2:
+			var pos := m._free_spot(rng, s0.x + 12, half - 8, 10, h - 10, reserved, 6)
+			if pos.x < 0:
+				continue
+			reserved.append(Vector3i(pos.x + 2, pos.y + 1, 5))
+			for i in 6:
+				spawns_extra.append([Defs.N_DEER, pos.x + (i % 3) * 2, pos.y + (i / 3) * 2])
+
 	# Treasures: easier ones near home, richer ones further out.
 	var tspawns: Array = []
 	for k in 6:
@@ -271,6 +311,17 @@ static func generate(w: int, h: int, seed_value: int) -> SimMap:
 			t = [3, 5, 2][rng.range_int(0, 3)]
 		tspawns.append([t, pos.x, pos.y])
 		m._circle(pos.x, pos.y, 2, T_GRASS, null, half)
+
+	spawns.append_array(spawns_extra)
+	for lk in lake_tiles:
+		for y in range(lk.y - lk.z - 1, lk.y + lk.z + 2):
+			for x in range(lk.x - lk.z - 1, mini(lk.x + lk.z + 2, half)):
+				if not m.in_bounds(x, y):
+					continue
+				var dx := x - lk.x
+				var dy := y - lk.y
+				if dx * dx + dy * dy <= lk.z * lk.z + rng.range_int(0, lk.z):
+					m.terrain[m.idx(x, y)] = T_WATER
 
 	# Clear land under and around each node.
 	for sp in spawns:
@@ -301,6 +352,9 @@ static func generate(w: int, h: int, seed_value: int) -> SimMap:
 	m.rail_path = rail_left.duplicate()
 	for k in range(rail_left.size() - 1, -1, -1):
 		m.rail_path.append(Vector2i(w - 1 - rail_left[k].x, rail_left[k].y))
+	m.well_sockets = wells_left.duplicate()
+	for k in range(wells_left.size() - 1, -1, -1):
+		m.well_sockets.append(Vector2i(_mirror_x(wells_left[k].x, 2, w), wells_left[k].y))
 	m.rail_sockets = socks_left.duplicate()
 	for k in range(socks_left.size() - 1, -1, -1):
 		m.rail_sockets.append(Vector2i(_mirror_x(socks_left[k].x, 2, w), socks_left[k].y))

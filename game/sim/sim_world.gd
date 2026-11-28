@@ -21,6 +21,12 @@ const TK_ATTACK := 2
 const TK_GATHER := 3
 const TK_BUILD := 4
 const TK_AMOVE := 5
+const TK_GARRISON := 6 ## walking into a Town Hall to shelter
+
+# Unit states (e_state for units)
+const US_NORMAL := 0
+const US_KO := 1
+const US_GARRISONED := 2
 
 # Movement modes
 const MV_NONE := 0
@@ -71,6 +77,23 @@ class Player:
 	var tribes: Dictionary = {} ## tribe index -> true once allied
 	var treasures := 0
 	var hero := NO_ID
+	var aether := 0 ## milli-aether
+	var techs: Dictionary = {} ## tech index -> true when researched
+	var prices := PackedInt32Array([Defs.MARKET_START, Defs.MARKET_START, Defs.MARKET_START])
+	var surged := false
+	var volley_cd := 0
+	var repair_acc := PackedInt64Array([0, 0, 0]) ## fractional repair costs (micro-units)
+
+	func can_afford_unit(ut: int) -> bool:
+		return can_afford(Defs.UNITS[ut]["cost"]) and aether >= Defs.aether_cost(ut) * Fx.ONE
+
+	func pay_unit(ut: int) -> void:
+		pay(Defs.UNITS[ut]["cost"])
+		aether -= Defs.aether_cost(ut) * Fx.ONE
+
+	func refund_unit(ut: int) -> void:
+		refund(Defs.UNITS[ut]["cost"])
+		aether += Defs.aether_cost(ut) * Fx.ONE
 
 	func ship_cost() -> int:
 		return (Defs.SHIP_BASE + Defs.SHIP_STEP * ships_sent) * Fx.ONE
@@ -124,6 +147,7 @@ var e_ay := PackedInt32Array()
 var e_prog := PackedInt32Array() ## build/train progress, or node amount (milli)
 var e_repath := PackedInt32Array() ## tick of next path/target refresh
 var e_radius := PackedInt32Array()
+var e_stance := PackedByteArray()
 
 var paths: Dictionary = {} ## entity id -> PackedInt32Array of tiles
 var path_i: Dictionary = {} ## entity id -> next waypoint index
@@ -137,6 +161,12 @@ var socket_ids: Array[int] = []
 var treasure_guards: Dictionary = {} ## treasure id -> Array[int] guardian ids
 var lodge_tribe: Dictionary = {} ## lodge building id -> tribe index
 var village_tribe: Dictionary = {} ## native village building id -> tribe index
+var garrison: Dictionary = {} ## Town Hall id -> Array[int] sheltered villagers
+var garrison_prev: Dictionary = {} ## villager id -> [task, target, tx, ty] to resume
+## Per-player visibility (deterministic; the AI uses it so it doesn't cheat).
+var vis: Array[PackedByteArray] = []
+var explored: Array[PackedByteArray] = []
+var seen_buildings: Array[Dictionary] = [] ## per player: building id -> true
 var rail_level := 1
 var rail_len := 0 ## route length (milli)
 var _rail_seg_len := PackedInt32Array()
@@ -191,7 +221,7 @@ func _init(p_map: SimMap, seed_value: int) -> void:
 
 
 ## Standard 1v1 start: Town Halls, settlers, resources and starting stockpiles.
-func setup_skirmish(num_players: int = 2, factions: Array = []) -> void:
+func setup_skirmish(num_players: int = 2, factions: Array = [], decks: Array = []) -> void:
 	for p in num_players:
 		var pl := Player.new()
 		pl.id = p
@@ -199,8 +229,10 @@ func setup_skirmish(num_players: int = 2, factions: Array = []) -> void:
 		pl.gather_pct.resize(Defs.SRC_COUNT)
 		for r in 3:
 			pl.res[r] = Defs.START_RES[r] * Fx.ONE
-		for c: int in Defs.FACTIONS[pl.faction]["cards"]:
-			pl.deck.append(c)
+		var deck: Array = decks[p] if p < decks.size() and not (decks[p] as Array).is_empty() \
+				else Defs.FACTIONS[pl.faction]["deck"]
+		for c in deck:
+			pl.deck.append(int(c))
 		pl.used.resize(pl.deck.size())
 		players.append(pl)
 	for sp in map.node_spawns:
@@ -211,6 +243,8 @@ func setup_skirmish(num_players: int = 2, factions: Array = []) -> void:
 		_add_socket(v[0], v[3], v[4])
 	for sk in map.rail_sockets:
 		_add_socket(Defs.SOCKET_RAIL, sk.x, sk.y)
+	for sk in map.well_sockets:
+		_add_socket(Defs.SOCKET_WELL, sk.x, sk.y)
 	_setup_rail()
 	for t in map.treasure_spawns:
 		_add_treasure(t[0], t[1], t[2])
@@ -220,7 +254,16 @@ func setup_skirmish(num_players: int = 2, factions: Array = []) -> void:
 		for i in Defs.START_VILLAGERS:
 			_spawn_near(hall, villager_type(p), p)
 		players[p].hero = _spawn_near(hall, Defs.U_PATHFINDER, p)
+	for p in num_players:
+		var v := PackedByteArray()
+		v.resize(map.width * map.height)
+		vis.append(v)
+		var ex := PackedByteArray()
+		ex.resize(map.width * map.height)
+		explored.append(ex)
+		seen_buildings.append({})
 	_update_pop()
+	_update_vis()
 
 
 func _add_socket(kind: int, tx: int, ty: int) -> int:
@@ -337,6 +380,7 @@ func _new_entity(kind: int, owner: int, type: int, x: int, y: int) -> int:
 	e_prog.append(0)
 	e_repath.append(0)
 	e_radius.append(0)
+	e_stance.append(Defs.ST_AGGRESSIVE)
 	_cell_next.append(-1)
 	_coarse_next.append(-1)
 	_nx.append(0)
@@ -540,7 +584,7 @@ func _apply(cmd: Dictionary) -> void:
 		"train":
 			_cmd_train(p, int(cmd["e"]), int(cmd["ut"]), int(cmd.get("n", 1)))
 		"cancel":
-			_cmd_cancel(p, int(cmd["e"]))
+			_cmd_cancel(p, int(cmd["e"]), int(cmd.get("i", -1)))
 		"age":
 			_cmd_age(p, int(cmd["e"]), int(cmd["m"]))
 		"ship":
@@ -549,6 +593,21 @@ func _apply(cmd: Dictionary) -> void:
 			_cmd_rally(p, int(cmd["e"]), int(cmd["x"]), int(cmd["y"]))
 		"ransom":
 			_cmd_ransom(p)
+		"research":
+			_cmd_research(p, int(cmd["e"]), int(cmd["k"]))
+		"trade":
+			_cmd_trade(p, int(cmd["r"]), int(cmd["buy"]) == 1)
+		"bell":
+			_cmd_bell(p, int(cmd["e"]))
+		"unbell":
+			_cmd_unbell(p, int(cmd["e"]))
+		"volley":
+			_cmd_volley(p, int(cmd["x"]), int(cmd["y"]))
+		"stance":
+			for id in _own_units(p, cmd["u"]):
+				e_stance[id] = clampi(int(cmd["s"]), 0, 2)
+		"surge":
+			_cmd_surge(p)
 		"rail_upgrade":
 			_cmd_rail_upgrade(p)
 		"resign":
@@ -664,12 +723,20 @@ func socket_at(btype: int, tx: int, ty: int) -> int:
 	var d: Dictionary = Defs.BUILDINGS[btype]
 	if not d.has("socket"):
 		return NO_ID
-	var rail: bool = d["socket"] == "rail"
 	for sid in socket_ids:
 		if e_tx[sid] == tx and e_ty[sid] == ty and e_target[sid] == NO_ID \
-				and (e_type[sid] == Defs.SOCKET_RAIL) == rail:
+				and socket_kind(sid) == d["socket"]:
 			return sid
 	return NO_ID
+
+
+## "rail", "well" or "native".
+func socket_kind(sid: int) -> String:
+	if e_type[sid] == Defs.SOCKET_RAIL:
+		return "rail"
+	if e_type[sid] == Defs.SOCKET_WELL:
+		return "well"
+	return "native"
 
 
 ## Nearest free socket for a building type to a tile, within max_d tiles.
@@ -677,11 +744,10 @@ func nearest_socket(btype: int, x: int, y: int, max_d: int = 8) -> int:
 	var d: Dictionary = Defs.BUILDINGS[btype]
 	if not d.has("socket"):
 		return NO_ID
-	var rail: bool = d["socket"] == "rail"
 	var best := NO_ID
 	var best_d := max_d * Fx.ONE
 	for sid in socket_ids:
-		if e_target[sid] != NO_ID or (e_type[sid] == Defs.SOCKET_RAIL) != rail:
+		if e_target[sid] != NO_ID or socket_kind(sid) != d["socket"]:
 			continue
 		var dd := Fx.length(e_x[sid] - x * Fx.ONE, e_y[sid] - y * Fx.ONE)
 		if dd < best_d:
@@ -697,10 +763,38 @@ func trains_of(b: int) -> Array:
 		return [Defs.TRIBES[lodge_tribe.get(b, 0)]["unit"]] if lodge_tribe.has(b) else []
 	var owner := e_owner[b]
 	if owner < players.size():
+		if e_type[b] == Defs.B_TOWN_HALL and players[owner].surged:
+			return [Defs.FACTIONS[players[owner].faction]["surge_unit"]]
 		var by_faction: Dictionary = Defs.FACTIONS[players[owner].faction]["trains"]
 		if by_faction.has(e_type[b]):
 			return by_faction[e_type[b]]
 	return Defs.BUILDINGS[e_type[b]]["trains"]
+
+
+## Technologies a building can research right now (not done, not queued).
+func techs_of(b: int) -> Array[int]:
+	var out: Array[int] = []
+	var owner := e_owner[b]
+	if owner >= players.size():
+		return out
+	var pl := players[owner]
+	for k in Defs.TECHS.size():
+		var t: Dictionary = Defs.TECHS[k]
+		if int(t["at"]) != e_type[b] or pl.techs.has(k) or _tech_queued(owner, k):
+			continue
+		if t.has("tribe") and int(lodge_tribe.get(b, -1)) != int(t["tribe"]):
+			continue
+		if t.has("requires") and not pl.techs.has(int(t["requires"])):
+			continue
+		out.append(k)
+	return out
+
+
+func _tech_queued(owner: int, k: int) -> bool:
+	for b in building_ids:
+		if e_alive[b] == 1 and e_owner[b] == owner and (queues[b] as Array).has(Defs.TECH_BASE + k):
+			return true
+	return false
 
 
 func villager_type(p: int) -> int:
@@ -726,7 +820,7 @@ func _cmd_build(player: int, members: Array[int], btype: int, tx: int, ty: int) 
 	var b := add_building(player, btype, tx, ty, false)
 	if sock != NO_ID:
 		e_target[sock] = b
-		if e_type[sock] != Defs.SOCKET_RAIL:
+		if socket_kind(sock) == "native":
 			lodge_tribe[b] = e_type[sock]
 	_cmd_help_build(player, builders, b)
 
@@ -734,7 +828,7 @@ func _cmd_build(player: int, members: Array[int], btype: int, tx: int, ty: int) 
 func _cmd_help_build(player: int, members: Array[int], target: int) -> void:
 	if not _valid_entity(target) or e_owner[target] != player or e_kind[target] != Defs.K_BUILDING:
 		return
-	if e_state[target] != BS_FOUNDATION:
+	if e_state[target] != BS_FOUNDATION and e_hp[target] >= e_maxhp[target]:
 		# Tapping a finished Mill or Plantation with villagers means "gather".
 		if Defs.BUILDINGS[e_type[target]].has("src"):
 			_cmd_gather(player, members, target, -1, -1)
@@ -761,22 +855,173 @@ func _cmd_train(player: int, b: int, utype: int, n: int) -> void:
 		return
 	var q: Array = queues[b]
 	for _k in clampi(n, 1, 10):
-		if q.size() >= 10 or not pl.can_afford(ud["cost"]):
+		if q.size() >= 10 or not pl.can_afford_unit(utype):
 			break
-		pl.pay(ud["cost"])
+		pl.pay_unit(utype)
 		q.append(utype)
 
 
-func _cmd_cancel(player: int, b: int) -> void:
+func _cmd_cancel(player: int, b: int, idx: int = -1) -> void:
 	if not _valid_entity(b) or e_owner[b] != player or not queues.has(b):
 		return
 	var q: Array = queues[b]
 	if q.is_empty():
 		return
-	var ut: int = q.pop_back()
-	players[player].refund(Defs.UNITS[ut]["cost"])
-	if q.is_empty():
+	if idx < 0 or idx >= q.size():
+		idx = q.size() - 1
+	var ut: int = q[idx]
+	q.remove_at(idx)
+	if ut >= Defs.TECH_BASE:
+		players[player].refund(Defs.TECHS[ut - Defs.TECH_BASE]["cost"])
+	else:
+		players[player].refund_unit(ut)
+	if idx == 0:
 		e_prog[b] = 0
+
+
+func _cmd_research(player: int, b: int, k: int) -> void:
+	if not _valid_entity(b) or e_owner[b] != player or e_state[b] != BS_ACTIVE:
+		return
+	if k < 0 or k >= Defs.TECHS.size() or not techs_of(b).has(k):
+		return
+	var t: Dictionary = Defs.TECHS[k]
+	var pl := players[player]
+	if int(t["age"]) > pl.age or not pl.can_afford(t["cost"]):
+		return
+	var q: Array = queues[b]
+	if q.size() >= 10:
+		return
+	pl.pay(t["cost"])
+	q.append(Defs.TECH_BASE + k)
+
+
+## Market: buy or sell 100 food or wood for gold. Prices drift with trades.
+func _cmd_trade(player: int, res: int, buy: bool) -> void:
+	if res < 0 or res > 1 or count_buildings(player, Defs.B_MARKET, false) == 0:
+		return
+	var pl := players[player]
+	var price := pl.prices[res]
+	if buy:
+		if pl.res[Defs.R_GOLD] < price * Fx.ONE:
+			return
+		pl.res[Defs.R_GOLD] -= price * Fx.ONE
+		pl.res[res] += 100 * Fx.ONE
+		pl.prices[res] = mini(price + Defs.MARKET_STEP, 300)
+	else:
+		if pl.res[res] < 100 * Fx.ONE:
+			return
+		pl.res[res] -= 100 * Fx.ONE
+		pl.res[Defs.R_GOLD] += price * 80 / 100 * Fx.ONE
+		pl.prices[res] = maxi(price - Defs.MARKET_STEP, 30)
+
+
+## Town bell: nearby villagers run into the Town Hall and shoot from it.
+func _cmd_bell(player: int, hall: int) -> void:
+	if not _valid_entity(hall) or e_owner[hall] != player or e_type[hall] != Defs.B_TOWN_HALL \
+			or e_state[hall] != BS_ACTIVE:
+		return
+	if not garrison.has(hall):
+		garrison[hall] = []
+	var room := Defs.GARRISON_MAX - (garrison[hall] as Array).size()
+	for i in entity_count:
+		if room <= 0:
+			break
+		if e_alive[i] == 1 and e_kind[i] == Defs.K_UNIT and e_owner[i] == player and Defs.is_villager(e_type[i]) \
+				and e_state[i] == US_NORMAL and e_task[i] != TK_GARRISON \
+				and dist_to(hall, e_x[i], e_y[i]) < 18 * Fx.ONE:
+			garrison_prev[i] = [e_task[i], e_target[i], e_tx[i], e_ty[i]]
+			_set_idle(i)
+			e_task[i] = TK_GARRISON
+			e_target[i] = hall
+			room -= 1
+
+
+func _cmd_unbell(player: int, hall: int) -> void:
+	if not garrison.has(hall) or not _valid_entity(hall) or e_owner[hall] != player:
+		return
+	_eject_garrison(hall)
+	# Villagers still on their way turn back to work too.
+	for i in entity_count:
+		if e_alive[i] == 1 and e_task[i] == TK_GARRISON and e_target[i] == hall:
+			_resume_after_garrison(i)
+
+
+func _eject_garrison(hall: int) -> void:
+	var list: Array = garrison.get(hall, [])
+	var k := 0
+	for u: int in list:
+		if e_alive[u] == 0:
+			continue
+		var t := map.nearest_passable(e_tx[hall] + 4 + k % 3, e_ty[hall] + k / 3)
+		e_x[u] = t.x * Fx.ONE + Fx.HALF
+		e_y[u] = t.y * Fx.ONE + Fx.HALF
+		e_state[u] = US_NORMAL
+		_resume_after_garrison(u)
+		k += 1
+	garrison[hall] = []
+	events.append(["unbell", hall])
+
+
+func _resume_after_garrison(u: int) -> void:
+	_set_idle(u)
+	if garrison_prev.has(u):
+		var pv: Array = garrison_prev[u]
+		garrison_prev.erase(u)
+		if int(pv[0]) == TK_GATHER or int(pv[0]) == TK_BUILD:
+			e_task[u] = pv[0]
+			e_target[u] = pv[1]
+			e_tx[u] = pv[2]
+			e_ty[u] = pv[3]
+
+
+func garrison_count(hall: int) -> int:
+	return (garrison.get(hall, []) as Array).size()
+
+
+## Pathfinder ability: a volley that hits every enemy around a point.
+func _cmd_volley(player: int, x: int, y: int) -> void:
+	var pl := players[player]
+	var h := pl.hero
+	if h == NO_ID or e_alive[h] == 0 or e_hp[h] <= 0 or pl.volley_cd > 0:
+		return
+	if Fx.length(e_x[h] - x, e_y[h] - y) > Defs.VOLLEY_RANGE:
+		return
+	pl.volley_cd = Defs.VOLLEY_COOLDOWN
+	var mult: Dictionary = Defs.UNITS[Defs.U_PATHFINDER]["mult"]
+	for i in entity_count:
+		if e_alive[i] == 1 and e_kind[i] == Defs.K_UNIT and is_enemy(player, e_owner[i]) and e_hp[i] > 0 \
+				and e_state[i] == US_NORMAL and Fx.length(e_x[i] - x, e_y[i] - y) <= Defs.VOLLEY_RADIUS:
+			_hit(h, i, Defs.VOLLEY_DMG, mult, true)
+	events.append(["volley", h, x, y])
+
+
+## The Aether Surge: every villager becomes an aether soldier, aether flows
+## twice as fast, and villagers can never be trained again.
+func _cmd_surge(player: int) -> void:
+	var pl := players[player]
+	if pl.surged or pl.age < Defs.MAX_AGE or pl.aether < Defs.SURGE_AETHER * Fx.ONE \
+			or not pl.can_afford(Defs.SURGE_COST):
+		return
+	pl.pay(Defs.SURGE_COST)
+	pl.aether -= Defs.SURGE_AETHER * Fx.ONE
+	pl.surged = true
+	var su: int = Defs.FACTIONS[pl.faction]["surge_unit"]
+	for hall in garrison.keys():
+		if e_alive[hall] == 1 and e_owner[hall] == player:
+			_eject_garrison(hall)
+	for i in entity_count:
+		if e_alive[i] == 1 and e_kind[i] == Defs.K_UNIT and e_owner[i] == player and Defs.is_villager(e_type[i]):
+			_set_idle(i)
+			e_type[i] = su
+			var m := unit_max_hp(su, player)
+			e_hp[i] = m
+			e_maxhp[i] = m
+			e_radius[i] = Defs.UNITS[su]["radius"]
+	for b in building_ids:
+		if e_alive[b] == 1 and e_owner[b] == player and e_type[b] == Defs.B_TOWN_HALL:
+			queues[b] = []
+			e_prog[b] = 0
+	events.append(["surge", player])
 
 
 func _cmd_age(player: int, b: int, minister: int) -> void:
@@ -998,6 +1243,9 @@ func step() -> void:
 	_update_units()
 	_move_units()
 	_cleanup_dead()
+	if tick % 10 == 0:
+		_update_vis()
+		_heal_near_halls()
 	_update_pop()
 	_check_victory()
 	tick += 1
@@ -1022,6 +1270,8 @@ func _update_players() -> void:
 	for pl in players:
 		if pl.defeated:
 			continue
+		if pl.volley_cd > 0:
+			pl.volley_cd -= 1
 		# Capital shipment arrival.
 		if pl.ship_card != NO_ID and tick >= pl.ship_tick:
 			var hall := _first_hall(pl.id)
@@ -1056,6 +1306,8 @@ func _first_hall(p: int) -> int:
 
 ## Applies a card or minister effect.
 func _apply_effect(pl: Player, fx: Dictionary, at_building: int) -> void:
+	if fx.has("aether"):
+		pl.aether += int(fx["aether"]) * Fx.ONE
 	if fx.has("res"):
 		for r in 3:
 			pl.res[r] += int(fx["res"][r]) * Fx.ONE
@@ -1098,6 +1350,8 @@ func _rebuild_spatial() -> void:
 			continue
 		var kind := e_kind[i]
 		if kind != Defs.K_UNIT and kind != Defs.K_BUILDING:
+			continue
+		if kind == Defs.K_UNIT and e_state[i] == US_GARRISONED:
 			continue
 		var c := (e_y[i] / Fx.ONE / COARSE) * _coarse_w + (e_x[i] / Fx.ONE / COARSE)
 		_coarse_next[i] = _coarse_head[c]
@@ -1197,6 +1451,13 @@ func _update_treasures() -> void:
 		if reward.has("renown"):
 			pl.renown += int(reward["renown"]) * Fx.ONE
 		pl.treasures += 1
+		# The Pathfinder grows stronger with each treasure claimed.
+		var h := pl.hero
+		if h != NO_ID and e_alive[h] == 1:
+			var gain := int(Defs.UNITS[Defs.U_PATHFINDER]["hp"]) * 6 / 100
+			e_maxhp[h] += gain
+			if e_hp[h] > 0:
+				e_hp[h] += gain
 		e_alive[t] = 0
 		events.append(["treasure", pl.id, e_type[t], t])
 
@@ -1211,9 +1472,22 @@ func _update_buildings() -> void:
 		var d: Dictionary = Defs.BUILDINGS[e_type[b]]
 		if e_type[b] == Defs.B_LODGE and (tick + b) % 10 == 0:
 			players[owner].renown += 2 * Fx.ONE
-		# Production.
+		if e_type[b] == Defs.B_WELL_TOWER:
+			players[owner].aether += Defs.AETHER_RATE * (2 if players[owner].surged else 1)
+		# Production and research.
 		var q: Array = queues[b]
-		if not q.is_empty():
+		if not q.is_empty() and int(q[0]) >= Defs.TECH_BASE:
+			var k: int = int(q[0]) - Defs.TECH_BASE
+			var tech: Dictionary = Defs.TECHS[k]
+			e_prog[b] += 1
+			if e_prog[b] >= int(tech["time"]):
+				e_prog[b] = 0
+				q.pop_front()
+				var pt := players[owner]
+				pt.techs[k] = true
+				_apply_effect(pt, tech, b)
+				events.append(["tech", owner, k])
+		elif not q.is_empty():
 			var ut: int = q[0]
 			var ud: Dictionary = Defs.UNITS[ut]
 			var pl := players[owner]
@@ -1232,8 +1506,9 @@ func _update_buildings() -> void:
 			elif (tick + b) % 3 == 0:
 				var t := find_enemy(owner, e_x[b], e_y[b], int(d["rng"]) + e_radius[b], true)
 				if t != NO_ID:
-					_hit(b, t, int(d["atk"]), {}, true)
-					e_cd[b] = int(d["cd"])
+					var g := garrison_count(b)
+					_hit(b, t, int(d["atk"]) + g * Defs.GARRISON_BONUS, {}, true)
+					e_cd[b] = maxi(int(d["cd"]) - g / 2, 8)
 
 
 func _send_to_rally(b: int, u: int) -> void:
@@ -1273,6 +1548,8 @@ func _update_units() -> void:
 	for i in entity_count:
 		if e_alive[i] == 0 or e_kind[i] != Defs.K_UNIT:
 			continue
+		if e_state[i] == US_GARRISONED:
+			continue
 		if e_hp[i] <= 0:
 			_think_knocked_out(i)
 			continue
@@ -1292,6 +1569,8 @@ func _update_units() -> void:
 				_think_gather(i)
 			TK_BUILD:
 				_think_build(i)
+			TK_GARRISON:
+				_think_garrison(i)
 
 
 ## A knocked-out hero is revived by a friendly unit staying close.
@@ -1326,11 +1605,46 @@ func _scan_due(i: int, period: int) -> bool:
 	return (tick + i) % period == 0
 
 
+func _think_garrison(i: int) -> void:
+	var h := e_target[i]
+	if not _valid_entity(h) or e_state[h] != BS_ACTIVE:
+		_resume_after_garrison(i)
+		return
+	if dist_to(h, e_x[i], e_y[i]) > e_radius[i] + 300:
+		if e_mv[i] == MV_NONE or e_repath[i] <= tick:
+			e_repath[i] = tick + 20
+			nav_to_entity(i, h, e_radius[i] + 200)
+		return
+	var list: Array = garrison.get(h, [])
+	if list.size() >= Defs.GARRISON_MAX:
+		_resume_after_garrison(i)
+		return
+	list.append(i)
+	garrison[h] = list
+	_set_idle(i)
+	e_state[i] = US_GARRISONED
+	e_x[i] = e_x[h]
+	e_y[i] = e_y[h]
+
+
+## How far a unit may chase from its post before giving up, by stance.
+func _leash(i: int) -> int:
+	match e_stance[i]:
+		Defs.ST_DEFENSIVE:
+			return 6000
+		Defs.ST_STAND:
+			return 0
+	return int(Defs.UNITS[e_type[i]]["los"]) * 2
+
+
 func _think_idle(i: int) -> void:
 	if Defs.is_villager(e_type[i]) or not _scan_due(i, 6):
 		return
 	var d: Dictionary = Defs.UNITS[e_type[i]]
-	var t := find_enemy(e_owner[i], e_x[i], e_y[i], int(d["los"]))
+	var scan := int(d["los"])
+	if e_stance[i] == Defs.ST_STAND:
+		scan = maxi(int(d["rng"]), e_radius[i] + 400)
+	var t := find_enemy(e_owner[i], e_x[i], e_y[i], scan)
 	if t != NO_ID:
 		e_task[i] = TK_ATTACK
 		e_target[i] = t
@@ -1403,7 +1717,10 @@ func _think_attack(i: int) -> void:
 		return
 	# Auto-acquired targets are dropped if they run too far.
 	if e_flags[i] & F_AUTO_TARGET:
-		if Fx.length(e_x[i] - e_ax[i], e_y[i] - e_ay[i]) > int(d["los"]) * 2:
+		if e_stance[i] == Defs.ST_STAND:
+			_set_idle(i)
+			return
+		if Fx.length(e_x[i] - e_ax[i], e_y[i] - e_ay[i]) > _leash(i):
 			_set_idle(i)
 			nav_to(i, e_ax[i], e_ay[i], 500)
 			e_task[i] = TK_MOVE
@@ -1581,6 +1898,9 @@ func _tree_open(x: int, y: int) -> bool:
 
 func _think_build(i: int) -> void:
 	var t := e_target[i]
+	if _valid_entity(t) and e_owner[t] == e_owner[i] and e_state[t] == BS_ACTIVE and e_hp[t] < e_maxhp[t]:
+		_think_repair(i, t)
+		return
 	if not _valid_entity(t) or e_owner[t] != e_owner[i] or e_state[t] != BS_FOUNDATION:
 		# Finished: start working a Mill or Plantation, or help another
 		# foundation nearby.
@@ -1619,6 +1939,37 @@ func _think_build(i: int) -> void:
 		events.append(["built", t])
 
 
+## Repairing costs REPAIR_COST_PCT% of the build cost for a full repair.
+func _think_repair(i: int, t: int) -> void:
+	var reach := e_radius[i] + 250
+	if dist_to(t, e_x[i], e_y[i]) > reach:
+		if e_mv[i] == MV_NONE or e_repath[i] <= tick:
+			e_repath[i] = tick + 30
+			nav_to_entity(i, t, reach - 100)
+		return
+	e_mv[i] = MV_NONE
+	var d: Dictionary = Defs.BUILDINGS[e_type[t]]
+	var pl := players[e_owner[i]]
+	var amount := maxi(1, e_maxhp[t] / maxi(int(d["time"]), 1))
+	amount = mini(amount, e_maxhp[t] - e_hp[t])
+	var cost: Array = d["cost"]
+	# Cost in micro-resources so small repairs add up exactly.
+	var need := PackedInt64Array([0, 0, 0])
+	for r in 3:
+		var micro := int(cost[r]) * Fx.ONE * Fx.ONE * Defs.REPAIR_COST_PCT / 100 * amount / e_maxhp[t]
+		need[r] = micro
+	for r in 3:
+		if pl.res[r] * Fx.ONE + pl.repair_acc[r] < need[r]:
+			_set_idle(i)
+			return
+	for r in 3:
+		pl.repair_acc[r] -= need[r]
+		while pl.repair_acc[r] < 0:
+			pl.repair_acc[r] += Fx.ONE
+			pl.res[r] -= 1
+	e_hp[t] += amount
+
+
 # --- Movement -----------------------------------------------------------------
 
 func _move_units() -> void:
@@ -1632,7 +1983,7 @@ func _move_units() -> void:
 		var y := e_y[i]
 		_nx[i] = x
 		_ny[i] = y
-		if e_alive[i] == 0 or e_kind[i] != Defs.K_UNIT:
+		if e_alive[i] == 0 or e_kind[i] != Defs.K_UNIT or e_state[i] == US_GARRISONED:
 			continue
 		var tx := x / Fx.ONE
 		var ty := y / Fx.ONE
@@ -1805,6 +2156,8 @@ func _kill(i: int) -> void:
 			var sz: int = Defs.BUILDINGS[e_type[i]]["size"]
 			map.set_rect(e_tx[i], e_ty[i], e_tx[i] + sz - 1, e_ty[i] + sz - 1, SimMap.T_GRASS)
 			queues[i] = []
+			if garrison.has(i):
+				_eject_garrison(i)
 			for sid in socket_ids:
 				if e_target[sid] == i:
 					e_target[sid] = NO_ID
@@ -1861,6 +2214,97 @@ func _first_hall_any(p: int) -> int:
 	return NO_ID
 
 
+## Rebuilds caches and scratch buffers after a SaveGame restore.
+func restore_runtime() -> void:
+	_cell_next.resize(entity_count)
+	_coarse_next.resize(entity_count)
+	_nx.resize(entity_count)
+	_ny.resize(entity_count)
+	flow_cache.clear()
+	flow_cache_fifo.clear()
+	_inflight.clear()
+	events.clear()
+	_setup_rail()
+	_rebuild_spatial()
+
+
+## Units resting near their own Town Hall slowly recover (2% per second).
+func _heal_near_halls() -> void:
+	for h in town_halls:
+		if e_alive[h] == 0 or e_state[h] != BS_ACTIVE:
+			continue
+		var owner := e_owner[h]
+		for i in entity_count:
+			if e_alive[i] == 1 and e_kind[i] == Defs.K_UNIT and e_owner[i] == owner and e_hp[i] > 0 \
+					and e_hp[i] < e_maxhp[i] and e_task[i] != TK_ATTACK and e_state[i] == US_NORMAL \
+					and Fx.length(e_x[i] - e_x[h], e_y[i] - e_y[h]) < 10 * Fx.ONE:
+				e_hp[i] = mini(e_maxhp[i], e_hp[i] + maxi(1, e_maxhp[i] / 50))
+
+
+# --- Visibility -----------------------------------------------------------------
+
+## Stamps each player's sight into their visibility grid (integer math, so
+## it's deterministic and the AI can use it without cheating).
+func _update_vis() -> void:
+	var w := map.width
+	var h := map.height
+	for p in players.size():
+		vis[p].fill(0)
+	for i in entity_count:
+		if e_alive[i] == 0:
+			continue
+		var p := e_owner[i]
+		if p >= players.size():
+			continue
+		var r := 0
+		if e_kind[i] == Defs.K_UNIT:
+			if e_state[i] == US_GARRISONED:
+				continue
+			r = int(Defs.UNITS[e_type[i]]["los"]) / Fx.ONE
+		elif e_kind[i] == Defs.K_BUILDING:
+			r = 10 if e_type[i] == Defs.B_TOWN_HALL else 6 + int(Defs.BUILDINGS[e_type[i]]["size"])
+		else:
+			continue
+		var cx := e_x[i] / Fx.ONE
+		var cy := e_y[i] / Fx.ONE
+		var v := vis[p]
+		var ex := explored[p]
+		for dy in range(-r, r + 1):
+			var y := cy + dy
+			if y < 0 or y >= h:
+				continue
+			var span := Fx.isqrt(r * r + r - dy * dy)
+			for x in range(maxi(cx - span, 0), mini(cx + span, w - 1) + 1):
+				v[y * w + x] = 1
+				ex[y * w + x] = 1
+		vis[p] = v
+		explored[p] = ex
+	# Remember enemy buildings once seen.
+	for b in building_ids:
+		if e_alive[b] == 0:
+			continue
+		var t := (e_y[b] / Fx.ONE) * w + e_x[b] / Fx.ONE
+		for p in players.size():
+			if e_owner[b] != p and vis[p][t] == 1:
+				seen_buildings[p][b] = true
+
+
+func visible_to(p: int, x: int, y: int) -> bool:
+	if p >= vis.size():
+		return true
+	var tx := x / Fx.ONE
+	var ty := y / Fx.ONE
+	return map.in_bounds(tx, ty) and vis[p][ty * map.width + tx] == 1
+
+
+func explored_by(p: int, x: int, y: int) -> bool:
+	if p >= explored.size():
+		return true
+	var tx := x / Fx.ONE
+	var ty := y / Fx.ONE
+	return map.in_bounds(tx, ty) and explored[p][ty * map.width + tx] == 1
+
+
 # --- Queries for UI and AI -----------------------------------------------------
 
 func is_unit(i: int) -> bool:
@@ -1911,4 +2355,8 @@ func state_hash() -> int:
 	hsh = Fx.hash_mix(hsh, rng.state)
 	hsh = Fx.hash_mix(hsh, map.version)
 	hsh = Fx.hash_mix(hsh, rail_level)
+	for pl in players:
+		hsh = Fx.hash_mix(hsh, pl.aether)
+		hsh = Fx.hash_mix(hsh, pl.techs.size())
+		hsh = Fx.hash_mix(hsh, 1 if pl.surged else 0)
 	return hsh
