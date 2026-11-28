@@ -201,16 +201,16 @@ villager's time.
 - **Treasures + explorer hero.** They give a reason to explore and reward early aggression.
 - **Contested trade route points.** They create natural objective fights.
 
-### 8.3 Simplify
-- **Auto-idle villagers:** idle workers pick the nearest resource of a type you set as a
-  priority. Add an "idle worker" button that cycles through them.
-- **Economy sliders (optional):** let players set a target ratio (e.g. 40% food / 30% wood /
-  30% coin) and villagers rebalance themselves. This mode needs little micromanagement.
-- **Fewer unit classes:** about 6–8 core classes per faction with a clear counter wheel. Show
-  counter icons on the unit card.
-- **Upgrades:** merge many small techs into fewer, bigger upgrades.
-- **Building placement:** tap a building, then drag a ghost onto a snap grid. Wagons drop straight
-  into place.
+### 8.3 Depth stays (decision)
+The earlier "simplify" ideas are rejected: no auto-idle villagers, no economy sliders, no
+reduced roster, and no merged upgrades. The game keeps full AoE3-style economic and military
+depth:
+- Villagers are assigned by hand.
+- Each faction has a full unit roster with a detailed counter web.
+- The tech trees are detailed.
+
+The work goes into touch controls that make that depth playable (see 8.4). An "idle villager"
+button is kept as a pure control shortcut; it doesn't automate anything.
 
 ### 8.4 Touch controls
 | Action | Gesture |
@@ -252,7 +252,7 @@ Avoid gacha cards that give stat advantages in ranked play.
 
 1. One map type with a top-down/isometric 2D or low-poly 3D look.
 2. **2 original factions**, 3 resources + XP, and 3 ages.
-3. About 6 unit classes per faction on a counter wheel, plus a hero explorer.
+3. A full unit roster per faction with the complete counter web (§6.1), plus a hero explorer.
 4. Town Center, House, Mill, Barracks, Stable, Foundry, Tower.
 5. Card system: a 15-card deck and about 30 cards per faction.
 6. Treasures and one neutral faction you can ally with via a trading post.
