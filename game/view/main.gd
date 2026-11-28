@@ -61,6 +61,7 @@ var _base_quality := 2
 func _ready() -> void:
 	_parse_args()
 	GameConfig.load_all()
+	ArtStyle.current = str(_args.get("style", GameConfig.art_style))
 	# The Android back button steps back (deselect, close menus) instead of quitting.
 	get_tree().quit_on_go_back = false
 	var map_seed := GameConfig.map_seed if GameConfig.map_seed != 0 else int(Time.get_unix_time_from_system()) % 100000
@@ -184,7 +185,13 @@ func _load_settings_into_audio(audio: AudioManager) -> void:
 
 ## Applies the persisted settings: graphics quality, frame cap, UI size,
 ## handedness and audio.
-func _apply_settings() -> void:
+func _apply_settings(from_menu: bool = false) -> void:
+	if from_menu and GameConfig.art_style != ArtStyle.current:
+		if not running:
+			# From the start menu: rebuild the scene in the new style.
+			get_tree().reload_current_scene.call_deferred()
+			return
+		hud.toast("The new art style applies from the next match")
 	var q := GameConfig.quality
 	_base_quality = q
 	_set_quality(q)
@@ -201,7 +208,7 @@ func _set_quality(q: int) -> void:
 		else DirectionalLight3D.SHADOW_ORTHOGONAL
 	get_viewport().msaa_3d = Viewport.MSAA_2X if q >= 1 else Viewport.MSAA_DISABLED
 	map_view.set_decor_visible(q >= 1)
-	RenderingServer.global_shader_parameter_set("cloud_amt", 1.0 if q >= 1 else 0.0)
+	RenderingServer.global_shader_parameter_set("cloud_amt", float(ArtStyle.val("clouds", 1.0)) if q >= 1 else 0.0)
 	effects.quality = q
 
 
@@ -241,7 +248,7 @@ func _connect_signals() -> void:
 	hud.command_long.connect(_on_command_long)
 	hud.group_pressed.connect(_on_group)
 	hud.group_assign.connect(_on_group_assign)
-	hud.settings_changed.connect(_apply_settings)
+	hud.settings_changed.connect(func() -> void: _apply_settings(true))
 	hud.continue_pressed.connect(func() -> void:
 		GameConfig.resume = true
 		get_tree().reload_current_scene())
@@ -300,6 +307,7 @@ func _build_environment() -> void:
 	sun.shadow_bias = 0.04
 	add_child(sun)
 	_sun = sun
+	ArtStyle.apply_environment(env, sun)
 
 
 # --- Frame loop ---------------------------------------------------------------
@@ -329,7 +337,7 @@ func _process(delta: float) -> void:
 	rail_view.render(alpha)
 	if AudioManager.inst != null:
 		AudioManager.inst.listener = rig.position
-	var cover := hud.bottom_cover()
+	var cover := hud.bottom_cover() if hud.visible else 0.0
 	if absf(cover - rig.bottom_cover) > 0.005:
 		rig.bottom_cover = cover
 		rig._update_offset()
@@ -1658,6 +1666,19 @@ func _apply_scripted_args() -> void:
 			world.queue_command({"t": "move", "p": p, "u": ids, "x": (mx + (6 if p == 0 else -6)) * 1000, "y": my * 1000, "am": 1}, world.tick)
 		unit_view.snapshot()
 		rig.focus_on(Vector3(mx, 0, my))
+	if _args.has("lineup"):
+		var hall := world._first_hall(LOCAL)
+		var hx := world.e_tx[hall] + 5
+		var hy := world.e_ty[hall] + 4
+		var k := 0
+		for ut in [Defs.U_VILLAGER, Defs.U_FUSILIER, Defs.U_PIKEGUARD, Defs.U_CHASSEUR, Defs.U_CUIRASSIER,
+				Defs.U_FIELD_GUN, Defs.U_K_SABER, Defs.U_K_BOWMAN]:
+			world.queue_command({"t": "spawn", "p": LOCAL, "n": 1, "x": hx + k, "y": hy + (k % 2), "ut": ut}, world.tick)
+			k += 1
+		world.step()
+		unit_view.snapshot()
+		unit_view.snapshot()
+		rig.focus_on(Vector3(hx + 3, 0, hy))
 	if _args.has("showcase"):
 		var hall := world._first_hall(LOCAL)
 		var hx := world.e_tx[hall]

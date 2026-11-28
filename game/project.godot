@@ -37,6 +37,10 @@ fog_tex={
 "type": "sampler2D",
 "value": ""
 }
+ink_amt={
+"type": "float",
+"value": 0.0
+}
 cloud_amt={
 "type": "float",
 "value": 1.0

@@ -79,6 +79,7 @@ void fragment() {
 	if (v_sel > -0.5) {
 		base *= cloud_shade(wpos.xz, TIME);
 	}
+	base = ink_edges(base, NORMAL, VIEW);
 	base = apply_fog(base, f);
 	ALBEDO = base;
 	ROUGHNESS = 1.0;

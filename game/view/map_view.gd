@@ -11,7 +11,9 @@ var _tree_slot: Dictionary = {} ## tile index -> [variant, instance]
 func build(p_map: SimMap, seed_value: int) -> void:
 	map = p_map
 	_build_ground(seed_value)
+	MeshKit.grading = true
 	_build_scenery(seed_value)
+	MeshKit.grading = false
 	_build_birds(seed_value)
 
 
@@ -179,8 +181,16 @@ func _build_ground(seed_value: int) -> void:
 	_build_water()
 
 
-## Ground colors per biome.
+## Ground colors per biome, graded by the art style.
 static func palette(biome: int) -> Dictionary:
+	var raw := _raw_palette(biome)
+	var out := {}
+	for k in raw:
+		out[k] = raw[k] if k == "sky" else ArtStyle.grade_palette(raw[k])
+	return out
+
+
+static func _raw_palette(biome: int) -> Dictionary:
 	match biome:
 		SimMap.BIOME_PRAIRIE:
 			return {"grass_a": Color("b8bf62"), "grass_b": Color("d6cc7c"), "forest": Color("7d8a45"),

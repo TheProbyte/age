@@ -189,7 +189,9 @@ func _build_layouts() -> void:
 	_res_style = _res_bar.get_theme_stylebox("panel")
 	# Top strip: portrait and desktop.
 	_top_strip = PanelContainer.new()
-	_top_strip.add_theme_stylebox_override("panel", T.box(Color(T.WOOD_DARK, 0.92), T.WOOD_DARK, 0, 16, 4, 6))
+	var tsb := T.box(Color(T.WOOD_DARK, 0.95), T.BRASS_DARK, 0, 0, 4, 6)
+	tsb.border_width_bottom = 2
+	_top_strip.add_theme_stylebox_override("panel", tsb)
 	_top_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_safe.add_child(_top_strip)
 	_top_row = HBoxContainer.new()
@@ -221,13 +223,17 @@ func _build_layouts() -> void:
 	_dots.add_theme_constant_override("separation", 8)
 	_dots.custom_minimum_size = Vector2(0, 10)
 	_ubar = PanelContainer.new()
-	_ubar.add_theme_stylebox_override("panel", T.box(T.WOOD_DARK, T.WOOD_DARK, 0, 20, 6, 8))
+	var usb := T.box(T.WOOD_DARK, T.BRASS_DARK, 0, 0, 0, 8)
+	usb.border_width_top = 2
+	_ubar.add_theme_stylebox_override("panel", usb)
 	_ubar.mouse_filter = Control.MOUSE_FILTER_STOP
 	_safe.add_child(_ubar)
 	_block(_ubar)
 	# Phone landscape: one slim bar along the bottom.
 	_lbar = PanelContainer.new()
-	_lbar.add_theme_stylebox_override("panel", T.box(T.WOOD, T.WOOD_DARK, 3, 16, 6, 7))
+	var lsb := T.box(T.WOOD, T.BRASS, 0, 0, 0, 7)
+	lsb.border_width_top = 3
+	_lbar.add_theme_stylebox_override("panel", lsb)
 	_lbar.mouse_filter = Control.MOUSE_FILTER_STOP
 	_safe.add_child(_lbar)
 	_block(_lbar)
@@ -282,14 +288,12 @@ func _apply_layout() -> void:
 	var top_h := 0.0
 	match layout:
 		"portrait":
-			_top_strip.size = Vector2(S.x, _top_strip.get_combined_minimum_size().y)
-			_top_strip.position = Vector2.ZERO
-			top_h = _top_strip.size.y
+			_bleed_top(_top_strip, S)
+			top_h = _top_strip.size.y + _top_strip.position.y
 			_mini_frame.position = Vector2(S.x - _mini_frame.size.x, top_h + 8)
 			_ship.position = Vector2(S.x - (_mini_frame.size.x + _ship.size.x) * 0.5, _mini_frame.position.y + _mini_frame.size.y + 6)
 			_banner_box.position = Vector2(0, top_h + 8)
-			_ubar.size = Vector2(S.x, _ubar.get_combined_minimum_size().y)
-			_ubar.position = Vector2(0, S.y - _ubar.size.y)
+			_bleed_bottom(_ubar, S)
 			_tray.size = Vector2(S.x, _tray.get_combined_minimum_size().y)
 			_tray.position = Vector2(0, _ubar.position.y - _tray.size.y - 6)
 			_tray.visible = _has_sel or not _cmd_last.is_empty()
@@ -300,19 +304,16 @@ func _apply_layout() -> void:
 			_top_right.position = Vector2(S.x - _top_right.size.x, 0)
 			_banner_box.position = Vector2(maxf((S.x - _banner_box.size.x) * 0.5, _res_bar.size.x + 12), 0)
 			top_h = _res_bar.size.y
-			_lbar.size = Vector2(S.x, _lbar.get_combined_minimum_size().y)
-			_lbar.position = Vector2(0, S.y - _lbar.size.y)
+			_bleed_bottom(_lbar, S)
 			_upill.size = _upill.get_combined_minimum_size()
 			_upill.position = Vector2(0.0 if left_handed else S.x - _upill.size.x, _lbar.position.y - _upill.size.y - 8)
 			_bottom_top = _upill.position.y
 		"desktop":
-			_top_strip.size = Vector2(S.x, _top_strip.get_combined_minimum_size().y)
-			_top_strip.position = Vector2.ZERO
-			top_h = _top_strip.size.y
+			_bleed_top(_top_strip, S)
+			top_h = _top_strip.size.y + _top_strip.position.y
 			_ship.position = Vector2(S.x - _ship.size.x - 6, top_h + 6)
 			_banner_box.position = Vector2((S.x - _banner_box.size.x) * 0.5, top_h + 6)
-			_dpanel.size = Vector2(S.x, _dpanel.get_combined_minimum_size().y)
-			_dpanel.position = Vector2(0, S.y - _dpanel.size.y)
+			_bleed_bottom(_dpanel, S)
 			_bottom_top = _dpanel.position.y
 	var vis_top := _bottom_top
 	if layout == "portrait" and not _tray.visible:
@@ -320,6 +321,39 @@ func _apply_layout() -> void:
 	_toast_panel.position = Vector2((S.x - _toast_panel.size.x) * 0.5, vis_top - _toast_panel.size.y - 12)
 	_place_bar.position = Vector2((S.x - _place_bar.size.x) * 0.5, top_h + 64)
 	_stats.position = Vector2(4, top_h + 2)
+
+
+## Stretches a bar past the safe area to the screen edges, keeping its
+## contents inside the safe area via the stylebox margins.
+func _bleed_top(p: PanelContainer, S: Vector2) -> void:
+	var l := _safe.offset_left
+	var r := -_safe.offset_right
+	var t := _safe.offset_top
+	var sb := p.get_theme_stylebox("panel") as StyleBoxFlat
+	var key := "%d,%d,%d" % [l, r, t]
+	if p.get_meta("bleed", "") != key:
+		p.set_meta("bleed", key)
+		sb.content_margin_left = l + 10
+		sb.content_margin_right = r + 10
+		sb.content_margin_top = t + 4
+	p.position = Vector2(-l, -t)
+	p.size = Vector2(S.x + l + r, p.get_combined_minimum_size().y)
+
+
+func _bleed_bottom(p: PanelContainer, S: Vector2) -> void:
+	var l := _safe.offset_left
+	var r := -_safe.offset_right
+	var b := -_safe.offset_bottom
+	var sb := p.get_theme_stylebox("panel") as StyleBoxFlat
+	var key := "%d,%d,%d" % [l, r, b]
+	if p.get_meta("bleed", "") != key:
+		p.set_meta("bleed", key)
+		sb.content_margin_left = l + 10
+		sb.content_margin_right = r + 10
+		sb.content_margin_bottom = b + 8
+	var h := p.get_combined_minimum_size().y
+	p.position = Vector2(-l, S.y + b - h)
+	p.size = Vector2(S.x + l + r, h)
 
 
 ## Moves the HUD pieces into the containers of a layout and sizes them.
@@ -425,6 +459,12 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 			_tile_size = Vector2(84, 82)
 			# Fixed width so the selection panel doesn't resize with the card.
 			_dright.custom_minimum_size = Vector2(6 * _tile_size.x + 5 * 6, 0)
+	# The grid keeps a fixed footprint so panels never grow or shrink with the card.
+	var rows := 2 if mode == "desktop" else 1
+	var cols := _cmd_grid.columns
+	_cmd_grid.custom_minimum_size = Vector2(cols * _tile_size.x + (cols - 1) * 8, rows * _tile_size.y + (rows - 1) * 6)
+	_sel_panel.clip_contents = true
+	_sel_info.max_lines_visible = 3
 	for gb in _group_btns:
 		gb.add_theme_font_size_override("font_size", int(gb.custom_minimum_size.x * 0.4))
 	_update_hotkey_tips()
@@ -499,13 +539,23 @@ func _resize_round(b: Button, size: float) -> void:
 			sb = sb.duplicate()
 			sb.set_corner_radius_all(r)
 			b.add_theme_stylebox_override(st, sb)
+	b.size = b.custom_minimum_size
 	for c in b.get_children():
 		if c is Icons.IconRect:
-			c.position = Vector2(size * 0.2, size * 0.2)
-			c.size = Vector2(size * 0.6, size * 0.6)
-			c.custom_minimum_size = c.size
-		elif c is Label:
-			c.position = Vector2(size - 22, -4)
+			_center_icon(c)
+
+
+## Anchors an icon to the middle 60% of its button so it stays centered at any size.
+func _center_icon(ic: Control) -> void:
+	ic.custom_minimum_size = Vector2.ZERO
+	ic.anchor_left = 0.2
+	ic.anchor_top = 0.2
+	ic.anchor_right = 0.8
+	ic.anchor_bottom = 0.8
+	ic.offset_left = 0
+	ic.offset_top = 0
+	ic.offset_right = 0
+	ic.offset_bottom = 0
 
 
 func _process(delta: float) -> void:
@@ -748,10 +798,11 @@ func round_button(icon: String, size: float, cb: Callable, wood: bool = true) ->
 		b.add_theme_stylebox_override("normal", T.box(T.PARCH, T.WOOD, 3, r, 5, 0))
 		b.add_theme_stylebox_override("hover", T.box(T.CREAM, T.WOOD, 3, r, 5, 0))
 		b.add_theme_stylebox_override("pressed", T.box(T.PARCH_DARK, T.BRASS_DARK, 3, r, 1, 0))
-	var ic := Icons.IconRect.new(icon, size * 0.6)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var ic := Icons.IconRect.new(icon, 0)
 	ic.tint = T.CREAM if icon == "menu" or icon == "box" else Color.WHITE
-	ic.position = Vector2(size * 0.2, size * 0.2)
-	ic.size = Vector2(size * 0.6, size * 0.6)
+	_center_icon(ic)
 	b.add_child(ic)
 	b.pressed.connect(cb)
 	_block(b)
@@ -774,8 +825,13 @@ func _badge(parent: Control, pos: Vector2) -> Label:
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.custom_minimum_size = Vector2(24, 24)
-	l.size = Vector2(24, 24)
-	l.position = pos
+	# Pinned to the parent's top-right corner whatever its size.
+	l.anchor_left = 1.0
+	l.anchor_right = 1.0
+	l.offset_left = -20
+	l.offset_right = 4
+	l.offset_top = pos.y
+	l.offset_bottom = pos.y + 24
 	var sb := T.box(T.RED, T.WOOD_DARK, 2, 12, 0, 0)
 	l.add_theme_stylebox_override("normal", sb)
 	l.visible = false
@@ -1167,6 +1223,15 @@ func set_commands(commands: Array) -> void:
 		_add_long_press(tile, func() -> void: command_long.emit(action, arg))
 		_block(tile)
 		_cmd_grid.add_child(tile)
+	# Empty slots keep the classic grid shape on wide layouts.
+	if layout != "portrait":
+		var slots := _cmd_cap
+		for k in range(commands.size(), slots):
+			var e := Panel.new()
+			e.custom_minimum_size = _tile_size
+			e.add_theme_stylebox_override("panel", T.box(Color(0.16, 0.1, 0.05, 0.35), Color(0.16, 0.1, 0.05, 0.6), 2, 12, 0, 0))
+			e.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_cmd_grid.add_child(e)
 
 
 func _update_dots() -> void:
@@ -1571,6 +1636,9 @@ func show_settings(from_menu: bool) -> void:
 			show_settings(from_menu), 17))
 	opt.call("Graphics", ["Low", "Medium", "High"][GameConfig.quality], func() -> void:
 		GameConfig.quality = (GameConfig.quality + 2) % 3)
+	opt.call("Art style", ArtStyle.PRESETS[GameConfig.art_style]["name"] if ArtStyle.PRESETS.has(GameConfig.art_style) else "Toybox", func() -> void:
+		var i := ArtStyle.ORDER.find(GameConfig.art_style)
+		GameConfig.art_style = ArtStyle.ORDER[(i + 1) % ArtStyle.ORDER.size()])
 	opt.call("Frame cap", "%d FPS" % GameConfig.fps_cap, func() -> void:
 		GameConfig.fps_cap = 30 if GameConfig.fps_cap == 60 else 60)
 	opt.call("Interface size", "%d%%" % roundi(GameConfig.ui_scale * 100), func() -> void:

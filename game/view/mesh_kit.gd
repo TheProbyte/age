@@ -5,6 +5,8 @@ extends RefCounted
 ## unit shader tints per instance.
 
 const TEAM := Color(1, 1, 1, 0)
+## While true, combine() passes colors through the art style's palette (scenery).
+static var grading := false
 
 
 ## Animation part ids (read by unit.gdshader).
@@ -34,6 +36,8 @@ static func combine(parts: Array) -> ArrayMesh:
 		var col: Color = part[2]
 		var pid: float = float(part[3]) if part.size() > 3 else 0.0
 		var pivot: Vector3 = part[4] if part.size() > 4 else Vector3.ZERO
+		if grading and col.a > 0.99:
+			col = ArtStyle.grade_palette(col)
 		var lin := Color(col.r, col.g, col.b).srgb_to_linear()
 		lin.a = col.a
 		var arr := pm.get_mesh_arrays()
@@ -119,13 +123,14 @@ static func _legs(trousers: Color) -> Array:
 
 
 static func _torso(coat: Color, y: float = 0.0) -> Array:
+	var hr: float = ArtStyle.val("head", 0.17)
 	return [
 		[cyl(0.14, 0.19, 0.36), at(Vector3(0, 0.4 + y, 0)), coat],
 		[cyl(0.06, 0.06, 0.26, 5), at(Vector3(-0.2, 0.45 + y, 0.02), Vector3(0, 0, -12)), coat, P_ARM_L, Vector3(0, 0.57 + y, 0.02)],
 		[cyl(0.06, 0.06, 0.26, 5), at(Vector3(0.2, 0.45 + y, 0.02), Vector3(0, 0, 12)), coat, P_ARM_R, Vector3(0, 0.57 + y, 0.02)],
-		[ball(0.17, 7, 4), at(Vector3(0, 0.74 + y, 0.02)), SKIN],
-		[box(Vector3(0.05, 0.05, 0.03)), at(Vector3(-0.06, 0.77 + y, 0.18)), DARK],
-		[box(Vector3(0.05, 0.05, 0.03)), at(Vector3(0.06, 0.77 + y, 0.18)), DARK],
+		[ball(hr, 7, 4), at(Vector3(0, 0.74 + y, 0.02)), SKIN],
+		[box(Vector3(0.05, 0.05, 0.03)), at(Vector3(-0.06, 0.77 + y, 0.01 + hr)), DARK],
+		[box(Vector3(0.05, 0.05, 0.03)), at(Vector3(0.06, 0.77 + y, 0.01 + hr)), DARK],
 		# Belt with a brass buckle, coat buttons and white cuffs.
 		[cyl(0.175, 0.18, 0.05, 8), at(Vector3(0, 0.3 + y, 0)), Color("3a2a1c")],
 		[box(Vector3(0.06, 0.05, 0.03)), at(Vector3(0, 0.3 + y, 0.18)), BRASS],
@@ -156,9 +161,9 @@ static func villager() -> ArrayMesh:
 		[cyl(0.15, 0.17, 0.2), at(Vector3(0, 0.46, 0)), TEAM],
 		[cyl(0.06, 0.06, 0.26, 5), at(Vector3(-0.2, 0.45, 0.02), Vector3(0, 0, -12)), Color("d8ccb0"), P_ARM_L, Vector3(0, 0.57, 0.02)],
 		[cyl(0.06, 0.06, 0.26, 5), at(Vector3(0.2, 0.45, 0.02), Vector3(0, 0, 12)), Color("d8ccb0"), P_ARM_R, Vector3(0, 0.57, 0.02)],
-		[ball(0.17, 7, 4), at(Vector3(0, 0.74, 0.02)), SKIN],
-		[box(Vector3(0.05, 0.05, 0.03)), at(Vector3(-0.06, 0.77, 0.18)), DARK],
-		[box(Vector3(0.05, 0.05, 0.03)), at(Vector3(0.06, 0.77, 0.18)), DARK],
+		[ball(ArtStyle.val("head", 0.17), 7, 4), at(Vector3(0, 0.74, 0.02)), SKIN],
+		[box(Vector3(0.05, 0.05, 0.03)), at(Vector3(-0.06, 0.77, 0.01 + ArtStyle.val("head", 0.17))), DARK],
+		[box(Vector3(0.05, 0.05, 0.03)), at(Vector3(0.06, 0.77, 0.01 + ArtStyle.val("head", 0.17))), DARK],
 		[cyl(0.24, 0.24, 0.03, 8), at(Vector3(0, 0.88, 0)), Color("b8955a")],
 		[cyl(0.11, 0.13, 0.1, 8), at(Vector3(0, 0.94, 0)), Color("b8955a")],
 		[box(Vector3(0.04, 0.4, 0.04)), at(Vector3(0.24, 0.42, 0.12), Vector3(20, 0, 0)), WOOD, P_ARM_R, Vector3(0, 0.57, 0.02)],

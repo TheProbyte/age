@@ -10,8 +10,9 @@ const WILD_COLOR := Color("5a4a3e")
 
 
 static func team_color(owner: int) -> Color:
-	if owner < TEAM_COLORS.size():
-		return TEAM_COLORS[owner]
+	var tc := ArtStyle.team_colors()
+	if owner < tc.size():
+		return tc[owner]
 	return WILD_COLOR
 const STRIDE := 16 ## 12 floats transform + 4 floats custom data
 const CORPSE_TIME := 6.0
@@ -42,7 +43,7 @@ var _hop: Dictionary = {} ## unit id -> seconds of "order received" hop left
 ## Linear team colors for the unit shader's palette (index = owner, 4 = wild).
 static func team_palette() -> PackedVector3Array:
 	var out := PackedVector3Array()
-	for c in TEAM_COLORS + [WILD_COLOR, WILD_COLOR]:
+	for c in ArtStyle.team_colors() + [WILD_COLOR, WILD_COLOR]:
 		var l: Color = (c as Color).srgb_to_linear()
 		out.append(Vector3(l.r, l.g, l.b))
 	return out
@@ -66,9 +67,13 @@ func ack(ids: Array) -> void:
 		_hop[int(i)] = 0.28
 
 
+var _stretch := 1.0
+
+
 func setup(p_world: SimWorld) -> void:
 	world = p_world
-	for c in TEAM_COLORS:
+	_stretch = float(ArtStyle.val("stretch", 1.0))
+	for c in ArtStyle.team_colors():
 		_team_lin.append(c.srgb_to_linear())
 	_team_lin.append(WILD_COLOR.srgb_to_linear())
 	var mat := ShaderMaterial.new()
@@ -250,7 +255,7 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 				bob = absf(sin(_time * 7.0 + i)) * 0.04
 			# Slight size variety so crowds don't look cloned.
 			var sv := 1.15 * (0.95 + fmod(i * 0.381966, 1.0) * 0.1)
-			var b := Basis(Vector3.UP, _yaw[i]).scaled(Vector3.ONE * sv)
+			var b := Basis(Vector3.UP, _yaw[i]).scaled(Vector3(sv, sv * _stretch, sv))
 			if w.e_hp[i] <= 0:
 				# Knocked-out hero lies on the ground.
 				b = Basis(Vector3.UP, _yaw[i]) * Basis(Vector3.RIGHT, -PI * 0.5)

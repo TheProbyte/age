@@ -29,6 +29,7 @@ void fragment() {
 		base *= 1.0 + (ifx_noise(wpos.xz * 1.7) - 0.5) * 0.09 + (ifx_noise(wpos.xz * 6.0) - 0.5) * 0.06;
 	}
 	base *= cloud_shade(wpos.xz, TIME);
+	base = ink_edges(base, NORMAL, VIEW);
 	vec3 col = apply_fog(base, f);
 	ALBEDO = col;
 	ROUGHNESS = 1.0;

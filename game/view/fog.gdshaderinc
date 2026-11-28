@@ -43,6 +43,16 @@ vec3 apply_fog(vec3 col, float f) {
 
 // --- Drifting cloud shadows and small-scale ground variation -----------------
 global uniform float cloud_amt;
+global uniform float ink_amt;
+
+// Inked edges: darkens faces seen almost edge-on (silhouettes).
+vec3 ink_edges(vec3 col, vec3 n, vec3 v) {
+	if (ink_amt <= 0.0) {
+		return col;
+	}
+	float facing = clamp(dot(n, v), 0.0, 1.0);
+	return col * (1.0 - ink_amt * (1.0 - smoothstep(0.1, 0.42, facing)) * 0.8);
+}
 
 float ifx_hash(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
