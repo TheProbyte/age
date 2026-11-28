@@ -6,7 +6,18 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.5.2, ready for playtesting
+## Status: v0.5.3, ready for playtesting
+
+**v0.5.3**
+- **HUD polish:**
+  - Panels keep a fixed size, so nothing jumps when you select things.
+  - The top and bottom bars run edge to edge with square corners.
+  - Icons sit centered in their buttons.
+  - Empty command slots show as frames.
+- **Art styles** (Settings, then **Art style**): Toybox, Golden Frontier, Old World, Storybook
+  Ink and Aether Dusk. A style changes the lighting, color grading, ground palette, team
+  colors and figure proportions. Pick one from the start menu.
+
 
 **v0.5.2: new HUD layouts** (chosen from the mockups)
 - **Portrait phone:** a top strip, then a slide-up tray with one row of big buttons. Swipe
