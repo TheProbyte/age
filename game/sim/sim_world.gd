@@ -3,17 +3,37 @@ extends RefCounted
 ## The deterministic simulation. It advances in fixed ticks and only changes
 ## through commands, so the same seed plus the same command log always gives
 ## the same state. That's what makes lockstep multiplayer and replays work.
+##
+## Entities (units, buildings and resource nodes) are stored as parallel
+## arrays indexed by entity id. Ids are never reused.
 
 const TICK_RATE := 10
-const UNIT_RADIUS := 280
-const UNIT_SPEED := 130 ## milli-tiles per tick (1.3 tiles/s)
 const MAX_PUSH := 140
 const FLOW_CACHE_SIZE := 24
+const COARSE := 8 ## tiles per coarse spatial cell (targeting)
+const ASTAR_BUDGET := 4 ## A* searches allowed per tick
+const NO_ID := -1
 
-const ST_IDLE := 0
-const ST_MOVE := 1
+# Unit tasks
+const TK_IDLE := 0
+const TK_MOVE := 1
+const TK_ATTACK := 2
+const TK_GATHER := 3
+const TK_BUILD := 4
+const TK_AMOVE := 5
 
-const UNIT_INFANTRY := 0
+# Movement modes
+const MV_NONE := 0
+const MV_ORDER := 1 ## following a group move order (flow field)
+const MV_POINT := 2 ## walking to a point (straight line or A* path)
+
+# Building states
+const BS_FOUNDATION := 0
+const BS_ACTIVE := 1
+
+# Flags
+const F_RESUME_AMOVE := 1
+const F_AUTO_TARGET := 2
 
 
 class MoveOrder:
@@ -25,40 +45,123 @@ class MoveOrder:
 	var refs: int
 
 
+class Player:
+	var id: int
+	var res := PackedInt64Array([0, 0, 0]) ## milli-resources
+	var age := 1
+	var aging_left := 0 ## ticks of age research left (0 = not researching)
+	var aging_minister := 0
+	var aging_hall := NO_ID
+	var pop := 0
+	var pop_cap := 0
+	var renown := 0 ## milli-renown
+	var ships_sent := 0
+	var deck: Array[int] = []
+	var used := PackedByteArray()
+	var ship_card := NO_ID ## card in transit
+	var ship_tick := 0
+	var gather_pct := PackedInt32Array()
+	var buffs: Array = [] ## [tags, hp_pct, atk_pct]
+	var bld_hp_pct := 0
+	var defeated := false
+	var kills := 0
+	var losses := 0
+	var gathered := PackedInt64Array([0, 0, 0])
+
+	func ship_cost() -> int:
+		return (Defs.SHIP_BASE + Defs.SHIP_STEP * ships_sent) * Fx.ONE
+
+	func can_afford(cost: Array) -> bool:
+		for r in 3:
+			if res[r] < int(cost[r]) * Fx.ONE:
+				return false
+		return true
+
+	func pay(cost: Array) -> void:
+		for r in 3:
+			res[r] -= int(cost[r]) * Fx.ONE
+
+	func refund(cost: Array) -> void:
+		for r in 3:
+			res[r] += int(cost[r]) * Fx.ONE
+
+
 var map: SimMap
 var tick: int = 0
 var rng: DetRng
+var players: Array[Player] = []
+var winner: int = NO_ID
+var game_over := false
 
-# Unit storage as parallel arrays (index = unit id).
-var unit_count: int = 0
-var u_alive := PackedByteArray()
-var u_owner := PackedByteArray()
-var u_type := PackedByteArray()
-var u_state := PackedByteArray()
-var u_x := PackedInt32Array()
-var u_y := PackedInt32Array()
-var u_order := PackedInt32Array()
+# Entity storage.
+var entity_count: int = 0
+var e_alive := PackedByteArray()
+var e_kind := PackedByteArray()
+var e_owner := PackedByteArray()
+var e_type := PackedByteArray()
+var e_x := PackedInt32Array()
+var e_y := PackedInt32Array()
+var e_hp := PackedInt32Array()
+var e_maxhp := PackedInt32Array()
+var e_task := PackedByteArray()
+var e_mv := PackedByteArray()
+var e_state := PackedByteArray()
+var e_flags := PackedByteArray()
+var e_target := PackedInt32Array() ## entity id, or NO_ID (tree targets use e_tx/e_ty)
+var e_tx := PackedInt32Array() ## tile x: building/node top-left, or tree target
+var e_ty := PackedInt32Array()
+var e_cd := PackedInt32Array() ## attack cooldown (ticks)
+var e_order := PackedInt32Array() ## MoveOrder id
+var e_gx := PackedInt32Array() ## MV_POINT goal
+var e_gy := PackedInt32Array()
+var e_reach := PackedInt32Array()
+var e_ax := PackedInt32Array() ## attack-move destination
+var e_ay := PackedInt32Array()
+var e_prog := PackedInt32Array() ## build/train progress, or node amount (milli)
+var e_repath := PackedInt32Array() ## tick of next path/target refresh
+var e_radius := PackedInt32Array()
+
+var paths: Dictionary = {} ## entity id -> PackedInt32Array of tiles
+var path_i: Dictionary = {} ## entity id -> next waypoint index
+var queues: Dictionary = {} ## building id -> Array[int] unit types
+var rally: Dictionary = {} ## building id -> Vector2i (milli)
+var town_halls: Array[int] = []
+var node_ids: Array[int] = []
+var building_ids: Array[int] = []
 
 var orders: Dictionary = {} ## order id -> MoveOrder
 var next_order_id: int = 1
-var flow_cache: Dictionary = {} ## goal tile index -> FlowField
-var flow_cache_fifo: Array[int] = []
-## Fields being built on worker threads: goal tile index -> [FlowField, task id].
-var _inflight: Dictionary = {}
-## Build flow fields on worker threads as soon as a move is queued. The field
-## depends only on terrain and goal, so threading can't change the results.
+## Flow fields are keyed by Vector2i(map version, goal tile index).
+var flow_cache: Dictionary = {}
+var flow_cache_fifo: Array[Vector2i] = []
+var _inflight: Dictionary = {} ## key -> [FlowField, task id]
+var _deferred: Array = [] ## [goal tile, base tick] waiting for their snapshot
+## Build flow fields on worker threads as soon as a move is queued. A move
+## applied at tick S always uses a field built from the map as it was at the
+## start of tick S-1 (a snapshot every client has), so threading and network
+## timing can't change the result.
 var use_threads := true
+const SNAP_RING := 32
+var _snap_mask: Array = []
+var _snap_ver := PackedInt32Array()
+var _snap_tick := PackedInt32Array()
 
 var pending: Dictionary = {} ## tick -> Array[Dictionary]
 var _seq: int = 0
+var _astar_left: int = 0
 
-# Spatial hash: one cell per tile, stored as linked lists.
+## Events from the last tick, for the view (shots, deaths, cleared trees...).
+var events: Array = []
+
+# Spatial hashes.
 var _cell_head := PackedInt32Array()
 var _cell_next := PackedInt32Array()
+var _coarse_w: int
+var _coarse_head := PackedInt32Array()
+var _coarse_next := PackedInt32Array()
 var _nx := PackedInt32Array()
 var _ny := PackedInt32Array()
 
-## Stats for the HUD and benchmarks.
 var last_flow_builds: int = 0
 
 
@@ -66,12 +169,218 @@ func _init(p_map: SimMap, seed_value: int) -> void:
 	map = p_map
 	rng = DetRng.new(seed_value)
 	_cell_head.resize(map.width * map.height)
+	_coarse_w = (map.width + COARSE - 1) / COARSE
+	_coarse_head.resize(_coarse_w * ((map.height + COARSE - 1) / COARSE))
+	_snap_mask.resize(SNAP_RING)
+	_snap_ver.resize(SNAP_RING)
+	_snap_tick.resize(SNAP_RING)
+	_snap_tick.fill(-1)
+
+
+## Standard 1v1 start: Town Halls, settlers, resources and starting stockpiles.
+func setup_skirmish(num_players: int = 2) -> void:
+	for p in num_players:
+		var pl := Player.new()
+		pl.id = p
+		pl.gather_pct.resize(Defs.SRC_COUNT)
+		for r in 3:
+			pl.res[r] = Defs.START_RES[r] * Fx.ONE
+		for c in Defs.CARDS.size():
+			pl.deck.append(c)
+		pl.used.resize(pl.deck.size())
+		players.append(pl)
+	for sp in map.node_spawns:
+		add_node(sp[0], sp[1], sp[2])
+	for p in num_players:
+		var s := map.starts[p]
+		var hall := add_building(p, Defs.B_TOWN_HALL, s.x - 2, s.y - 2, true)
+		for i in Defs.START_VILLAGERS:
+			_spawn_near(hall, Defs.U_VILLAGER, p)
+	_update_pop()
+
+
+# --- Entity creation ----------------------------------------------------------
+
+func _new_entity(kind: int, owner: int, type: int, x: int, y: int) -> int:
+	var id := entity_count
+	entity_count += 1
+	e_alive.append(1)
+	e_kind.append(kind)
+	e_owner.append(owner)
+	e_type.append(type)
+	e_x.append(x)
+	e_y.append(y)
+	e_hp.append(0)
+	e_maxhp.append(0)
+	e_task.append(TK_IDLE)
+	e_mv.append(MV_NONE)
+	e_state.append(0)
+	e_flags.append(0)
+	e_target.append(NO_ID)
+	e_tx.append(0)
+	e_ty.append(0)
+	e_cd.append(0)
+	e_order.append(0)
+	e_gx.append(0)
+	e_gy.append(0)
+	e_reach.append(0)
+	e_ax.append(0)
+	e_ay.append(0)
+	e_prog.append(0)
+	e_repath.append(0)
+	e_radius.append(0)
+	_cell_next.append(-1)
+	_coarse_next.append(-1)
+	_nx.append(0)
+	_ny.append(0)
+	return id
+
+
+func add_unit(owner: int, type: int, x: int, y: int) -> int:
+	var id := _new_entity(Defs.K_UNIT, owner, type, x, y)
+	var d: Dictionary = Defs.UNITS[type]
+	var hp := unit_max_hp(type, owner)
+	e_hp[id] = hp
+	e_maxhp[id] = hp
+	e_radius[id] = d["radius"]
+	return id
+
+
+func add_building(owner: int, type: int, tx: int, ty: int, complete: bool) -> int:
+	var d: Dictionary = Defs.BUILDINGS[type]
+	var sz: int = d["size"]
+	var id := _new_entity(Defs.K_BUILDING, owner, type, tx * Fx.ONE + sz * Fx.HALF, ty * Fx.ONE + sz * Fx.HALF)
+	e_tx[id] = tx
+	e_ty[id] = ty
+	e_radius[id] = sz * Fx.HALF
+	var maxhp := building_max_hp(type, owner)
+	e_maxhp[id] = maxhp
+	if complete:
+		e_state[id] = BS_ACTIVE
+		e_hp[id] = maxhp
+		e_prog[id] = 0 # for active buildings e_prog is training progress
+	else:
+		e_state[id] = BS_FOUNDATION
+		e_hp[id] = maxi(1, maxhp / 10)
+	map.set_rect(tx, ty, tx + sz - 1, ty + sz - 1, SimMap.T_BUILDING)
+	_eject_units(tx, ty, sz)
+	building_ids.append(id)
+	if type == Defs.B_TOWN_HALL:
+		town_halls.append(id)
+	queues[id] = []
+	return id
+
+
+func add_node(type: int, tx: int, ty: int) -> int:
+	var d: Dictionary = Defs.NODES[type]
+	var sz: int = d["size"]
+	var id := _new_entity(Defs.K_RESOURCE, Defs.GAIA, type, tx * Fx.ONE + sz * Fx.HALF, ty * Fx.ONE + sz * Fx.HALF)
+	e_tx[id] = tx
+	e_ty[id] = ty
+	e_prog[id] = int(d["amount"]) * Fx.ONE
+	e_radius[id] = sz * Fx.HALF if d["blocks"] else 300
+	if d["blocks"]:
+		map.set_rect(tx, ty, tx + sz - 1, ty + sz - 1, SimMap.T_NODE)
+	node_ids.append(id)
+	return id
+
+
+## Moves units standing on a newly blocked footprint to the nearest open tile.
+func _eject_units(tx: int, ty: int, sz: int) -> void:
+	for i in entity_count:
+		if e_alive[i] == 0 or e_kind[i] != Defs.K_UNIT:
+			continue
+		var ux := e_x[i] / Fx.ONE
+		var uy := e_y[i] / Fx.ONE
+		if ux >= tx and ux < tx + sz and uy >= ty and uy < ty + sz:
+			var t := map.nearest_passable(ux, uy)
+			if t.x >= 0:
+				e_x[i] = t.x * Fx.ONE + Fx.HALF
+				e_y[i] = t.y * Fx.ONE + Fx.HALF
+
+
+## Spawns a unit on open ground next to a building, spreading out spawns.
+func _spawn_near(building: int, type: int, owner: int) -> int:
+	var tx := e_tx[building]
+	var ty := e_ty[building]
+	var sz: int = Defs.BUILDINGS[e_type[building]]["size"]
+	# Prefer the side facing the rally point / map center.
+	var cx := map.width * Fx.HALF
+	if rally.has(building):
+		cx = (rally[building] as Vector2i).x
+	var side := 1 if cx > e_x[building] else -1
+	for r in range(1, 8):
+		for k in range(-r, sz + r):
+			var cand: Array[Vector2i] = [
+				Vector2i(tx + sz - 1 + r if side > 0 else tx - r, ty + k),
+				Vector2i(tx + k, ty + sz - 1 + r),
+				Vector2i(tx + k, ty - r),
+				Vector2i(tx - r if side > 0 else tx + sz - 1 + r, ty + k),
+			]
+			for c in cand:
+				if map.passable(c.x, c.y):
+					var jx := int(rng.next_u32() % 600) - 300
+					var jy := int(rng.next_u32() % 600) - 300
+					return add_unit(owner, type, c.x * Fx.ONE + Fx.HALF + jx, c.y * Fx.ONE + Fx.HALF + jy)
+	return add_unit(owner, type, e_x[building], e_y[building] + sz * Fx.HALF + 600)
+
+
+# --- Stats --------------------------------------------------------------------
+
+func unit_max_hp(type: int, owner: int) -> int:
+	var d: Dictionary = Defs.UNITS[type]
+	var pct := 100
+	if owner < players.size():
+		for b in players[owner].buffs:
+			if int(d["tags"]) & int(b[0]):
+				pct += int(b[1])
+	return int(d["hp"]) * pct / 100
+
+
+func unit_attack(type: int, owner: int, melee: bool) -> int:
+	var d: Dictionary = Defs.UNITS[type]
+	var pct := 100
+	if owner < players.size():
+		for b in players[owner].buffs:
+			if int(d["tags"]) & int(b[0]):
+				pct += int(b[2])
+	return int(d["mdmg"] if melee else d["atk"]) * pct / 100
+
+
+func building_max_hp(type: int, owner: int) -> int:
+	var pct := 100
+	if owner < players.size():
+		pct += players[owner].bld_hp_pct
+	return int(Defs.BUILDINGS[type]["hp"]) * pct / 100
+
+
+func tags_of(i: int) -> int:
+	match e_kind[i]:
+		Defs.K_UNIT:
+			return Defs.UNITS[e_type[i]]["tags"]
+		Defs.K_BUILDING:
+			return Defs.T_BUILDING
+	return 0
+
+
+func is_enemy(a_owner: int, b_owner: int) -> bool:
+	return a_owner != b_owner and a_owner != Defs.GAIA and b_owner != Defs.GAIA
+
+
+## Distance from a point to an entity's edge (milli).
+func dist_to(i: int, px: int, py: int) -> int:
+	if e_kind[i] == Defs.K_UNIT or (e_kind[i] == Defs.K_RESOURCE and not Defs.NODES[e_type[i]]["blocks"]):
+		return maxi(0, Fx.length(e_x[i] - px, e_y[i] - py) - e_radius[i])
+	var r := e_radius[i]
+	var dx := maxi(absi(px - e_x[i]) - r, 0)
+	var dy := maxi(absi(py - e_y[i]) - r, 0)
+	return Fx.length(dx, dy)
 
 
 # --- Commands -----------------------------------------------------------------
 
-## Schedules a command for the given tick. Commands are plain Dictionaries so
-## they can be serialized and sent over the network as-is.
+## Schedules a command for a tick. Commands are plain Dictionaries so they can
+## be serialized and sent over the network as-is.
 func queue_command(cmd: Dictionary, at_tick: int) -> void:
 	if at_tick < tick:
 		at_tick = tick
@@ -84,7 +393,7 @@ func queue_command(cmd: Dictionary, at_tick: int) -> void:
 	if cmd.get("t", "") == "move":
 		var gt := map.nearest_passable(int(cmd["x"]) / Fx.ONE, int(cmd["y"]) / Fx.ONE)
 		if gt.x >= 0:
-			prefetch_flow(gt)
+			prefetch_flow(gt, at_tick - 1)
 
 
 func _sort_cmd(a: Dictionary, b: Dictionary) -> bool:
@@ -94,15 +403,55 @@ func _sort_cmd(a: Dictionary, b: Dictionary) -> bool:
 
 
 func _apply(cmd: Dictionary) -> void:
+	var p := int(cmd["p"])
+	if p < 0 or p >= players.size() or players[p].defeated:
+		if cmd.get("t", "") != "spawn":
+			return
 	match cmd.get("t", ""):
 		"spawn":
-			_cmd_spawn(int(cmd["p"]), int(cmd["n"]), int(cmd["x"]), int(cmd["y"]))
+			_cmd_spawn(p, int(cmd["n"]), int(cmd["x"]), int(cmd["y"]), int(cmd.get("ut", Defs.U_FUSILIER)))
 		"move":
-			_cmd_move(int(cmd["p"]), cmd["u"], int(cmd["x"]), int(cmd["y"]))
+			_cmd_move(p, _own_units(p, cmd["u"]), int(cmd["x"]), int(cmd["y"]), int(cmd.get("am", 0)) == 1)
+		"stop":
+			for id in _own_units(p, cmd["u"]):
+				_set_idle(id)
+		"attack":
+			_cmd_attack(p, _own_units(p, cmd["u"]), int(cmd["e"]))
+		"gather":
+			_cmd_gather(p, _own_units(p, cmd["u"]), int(cmd.get("e", NO_ID)), int(cmd.get("tx", -1)), int(cmd.get("ty", -1)))
+		"build":
+			_cmd_build(p, _own_units(p, cmd["u"]), int(cmd["b"]), int(cmd["tx"]), int(cmd["ty"]))
+		"repair":
+			_cmd_help_build(p, _own_units(p, cmd["u"]), int(cmd["e"]))
+		"train":
+			_cmd_train(p, int(cmd["e"]), int(cmd["ut"]), int(cmd.get("n", 1)))
+		"cancel":
+			_cmd_cancel(p, int(cmd["e"]))
+		"age":
+			_cmd_age(p, int(cmd["e"]), int(cmd["m"]))
+		"ship":
+			_cmd_ship(p, int(cmd["c"]))
+		"rally":
+			_cmd_rally(p, int(cmd["e"]), int(cmd["x"]), int(cmd["y"]))
+		"resign":
+			_defeat(p)
 
 
-func _cmd_spawn(player: int, count: int, tx: int, ty: int) -> void:
-	# Lay units out in a square spiral of passable tiles around (tx, ty).
+func _own_units(p: int, ids: Array) -> Array[int]:
+	var out: Array[int] = []
+	for v in ids:
+		var id := int(v)
+		if id >= 0 and id < entity_count and e_alive[id] == 1 and e_owner[id] == p \
+				and e_kind[id] == Defs.K_UNIT:
+			out.append(id)
+	return out
+
+
+func _valid_entity(e: int) -> bool:
+	return e >= 0 and e < entity_count and e_alive[e] == 1
+
+
+func _cmd_spawn(player: int, count: int, tx: int, ty: int, utype: int) -> void:
 	var placed := 0
 	var r := 0
 	var spacing := 750
@@ -118,45 +467,199 @@ func _cmd_spawn(player: int, count: int, tx: int, ty: int) -> void:
 				var px := cx + gx * spacing
 				var py := cy + gy * spacing
 				if map.passable_milli(px, py):
-					add_unit(player, UNIT_INFANTRY, px, py)
+					add_unit(player, utype, px, py)
 					placed += 1
 		r += 1
 
 
-func _cmd_move(player: int, ids: Array, gx: int, gy: int) -> void:
+func _cmd_move(player: int, members: Array[int], gx: int, gy: int, attack_move: bool) -> void:
+	if members.is_empty():
+		return
 	var goal_tile := map.nearest_passable(gx / Fx.ONE, gy / Fx.ONE)
 	if goal_tile.x < 0:
 		return
 	if not map.passable_milli(gx, gy):
 		gx = goal_tile.x * Fx.ONE + Fx.HALF
 		gy = goal_tile.y * Fx.ONE + Fx.HALF
-	var members: Array[int] = []
-	for v in ids:
-		var id := int(v)
-		if id >= 0 and id < unit_count and u_alive[id] == 1 and u_owner[id] == player:
-			members.append(id)
-	if members.is_empty():
-		return
 	var o := MoveOrder.new()
 	o.id = next_order_id
 	next_order_id += 1
 	o.goal_x = gx
 	o.goal_y = gy
-	o.field = _get_flow(goal_tile)
+	o.field = _get_flow(goal_tile, tick - 1)
 	o.arrive_r = 350 + Fx.isqrt(members.size()) * 330
 	orders[o.id] = o
 	for id in members:
-		_release_order(id)
-		u_order[id] = o.id
-		u_state[id] = ST_MOVE
+		_set_idle(id)
+		e_order[id] = o.id
 		o.refs += 1
+		e_mv[id] = MV_ORDER
+		e_task[id] = TK_AMOVE if attack_move else TK_MOVE
+		e_ax[id] = gx
+		e_ay[id] = gy
+
+
+func _cmd_attack(player: int, members: Array[int], target: int) -> void:
+	if not _valid_entity(target) or not is_enemy(player, e_owner[target]):
+		return
+	for id in members:
+		_set_idle(id)
+		e_task[id] = TK_ATTACK
+		e_target[id] = target
+
+
+func _cmd_gather(player: int, members: Array[int], target: int, tx: int, ty: int) -> void:
+	for id in members:
+		if e_type[id] != Defs.U_VILLAGER:
+			continue
+		if target >= 0:
+			if not _valid_entity(target):
+				continue
+			var ok := e_kind[target] == Defs.K_RESOURCE
+			if e_kind[target] == Defs.K_BUILDING and e_owner[target] == player \
+					and Defs.BUILDINGS[e_type[target]].has("src"):
+				ok = true
+			if not ok:
+				continue
+			_set_idle(id)
+			e_task[id] = TK_GATHER
+			e_target[id] = target
+		elif map.is_tree(tx, ty):
+			_set_idle(id)
+			e_task[id] = TK_GATHER
+			e_target[id] = NO_ID
+			e_tx[id] = tx
+			e_ty[id] = ty
+
+
+func can_place(player: int, btype: int, tx: int, ty: int) -> bool:
+	var d: Dictionary = Defs.BUILDINGS[btype]
+	if int(d["age"]) > players[player].age:
+		return false
+	return map.rect_is(tx, ty, int(d["size"]), SimMap.T_GRASS)
+
+
+func _cmd_build(player: int, members: Array[int], btype: int, tx: int, ty: int) -> void:
+	if btype < 0 or btype >= Defs.BUILDINGS.size():
+		return
+	var builders: Array[int] = []
+	for id in members:
+		if e_type[id] == Defs.U_VILLAGER:
+			builders.append(id)
+	if builders.is_empty():
+		return
+	var pl := players[player]
+	var d: Dictionary = Defs.BUILDINGS[btype]
+	if not can_place(player, btype, tx, ty) or not pl.can_afford(d["cost"]):
+		return
+	pl.pay(d["cost"])
+	var b := add_building(player, btype, tx, ty, false)
+	_cmd_help_build(player, builders, b)
+
+
+func _cmd_help_build(player: int, members: Array[int], target: int) -> void:
+	if not _valid_entity(target) or e_owner[target] != player or e_kind[target] != Defs.K_BUILDING:
+		return
+	if e_state[target] != BS_FOUNDATION:
+		# Tapping a finished Mill or Plantation with villagers means "gather".
+		if Defs.BUILDINGS[e_type[target]].has("src"):
+			_cmd_gather(player, members, target, -1, -1)
+		return
+	for id in members:
+		if e_type[id] != Defs.U_VILLAGER:
+			continue
+		_set_idle(id)
+		e_task[id] = TK_BUILD
+		e_target[id] = target
+
+
+func _cmd_train(player: int, b: int, utype: int, n: int) -> void:
+	if not _valid_entity(b) or e_owner[b] != player or e_kind[b] != Defs.K_BUILDING:
+		return
+	if e_state[b] != BS_ACTIVE:
+		return
+	var bd: Dictionary = Defs.BUILDINGS[e_type[b]]
+	if not (bd["trains"] as Array).has(utype):
+		return
+	var ud: Dictionary = Defs.UNITS[utype]
+	var pl := players[player]
+	if int(ud["age"]) > pl.age:
+		return
+	var q: Array = queues[b]
+	for _k in clampi(n, 1, 10):
+		if q.size() >= 10 or not pl.can_afford(ud["cost"]):
+			break
+		pl.pay(ud["cost"])
+		q.append(utype)
+
+
+func _cmd_cancel(player: int, b: int) -> void:
+	if not _valid_entity(b) or e_owner[b] != player or not queues.has(b):
+		return
+	var q: Array = queues[b]
+	if q.is_empty():
+		return
+	var ut: int = q.pop_back()
+	players[player].refund(Defs.UNITS[ut]["cost"])
+	if q.is_empty():
+		e_prog[b] = 0
+
+
+func _cmd_age(player: int, b: int, minister: int) -> void:
+	var pl := players[player]
+	if pl.aging_left > 0 or pl.age >= Defs.MAX_AGE:
+		return
+	if not _valid_entity(b) or e_owner[b] != player or e_type[b] != Defs.B_TOWN_HALL \
+			or e_kind[b] != Defs.K_BUILDING:
+		return
+	var next := pl.age + 1
+	var cost: Array = Defs.AGE_COST[next]
+	if not pl.can_afford(cost):
+		return
+	pl.pay(cost)
+	pl.aging_left = Defs.AGE_TIME[next]
+	pl.aging_minister = clampi(minister, 0, (Defs.MINISTERS[next] as Array).size() - 1)
+	pl.aging_hall = b
+
+
+func _cmd_ship(player: int, deck_idx: int) -> void:
+	var pl := players[player]
+	if deck_idx < 0 or deck_idx >= pl.deck.size() or pl.used[deck_idx] == 1:
+		return
+	if pl.ship_card != NO_ID or pl.renown < pl.ship_cost():
+		return
+	var card: Dictionary = Defs.CARDS[pl.deck[deck_idx]]
+	if int(card["age"]) > pl.age:
+		return
+	pl.renown -= pl.ship_cost()
+	pl.ships_sent += 1
+	pl.used[deck_idx] = 1
+	pl.ship_card = pl.deck[deck_idx]
+	pl.ship_tick = tick + Defs.SHIP_DELAY
+
+
+func _cmd_rally(player: int, b: int, x: int, y: int) -> void:
+	if _valid_entity(b) and e_owner[b] == player and e_kind[b] == Defs.K_BUILDING:
+		rally[b] = Vector2i(x, y)
+
+
+# --- Orders, flow fields and paths ----------------------------------------------
+
+func _set_idle(id: int) -> void:
+	_release_order(id)
+	e_task[id] = TK_IDLE
+	e_mv[id] = MV_NONE
+	e_target[id] = NO_ID
+	e_flags[id] = 0
+	paths.erase(id)
+	path_i.erase(id)
 
 
 func _release_order(id: int) -> void:
-	var oid := u_order[id]
+	var oid := e_order[id]
 	if oid <= 0:
 		return
-	u_order[id] = 0
+	e_order[id] = 0
 	if orders.has(oid):
 		var o: MoveOrder = orders[oid]
 		o.refs -= 1
@@ -164,33 +667,60 @@ func _release_order(id: int) -> void:
 			orders.erase(oid)
 
 
-## Starts building a flow field in the background, unless one is already
-## cached or in flight.
-## TODO(phase 1): cancel in-flight builds when terrain changes (buildings).
-func prefetch_flow(goal_tile: Vector2i) -> void:
+## Records the map state at the start of a tick.
+func _snapshot(t: int) -> void:
+	var k := t % SNAP_RING
+	_snap_mask[k] = map.nbr_mask
+	_snap_ver[k] = map.version
+	_snap_tick[k] = t
+
+
+func _snap_index(t: int) -> int:
+	if t < 0:
+		t = 0
+	var k := t % SNAP_RING
+	return k if _snap_tick[k] == t else -1
+
+
+## Starts building, on a worker thread, the flow field a move applied at
+## `base_tick` + 1 will need.
+func prefetch_flow(goal_tile: Vector2i, base_tick: int) -> void:
 	if not use_threads:
 		return
-	var key := map.idx(goal_tile.x, goal_tile.y)
+	base_tick = maxi(base_tick, 0)
+	if base_tick == tick and _snap_index(tick) < 0:
+		_snapshot(tick) # nothing changes between now and the start of this tick
+	var k := _snap_index(base_tick)
+	if k < 0:
+		if base_tick > tick:
+			_deferred.append([goal_tile, base_tick])
+		return
+	var key := Vector2i(_snap_ver[k], map.idx(goal_tile.x, goal_tile.y))
 	if flow_cache.has(key) or _inflight.has(key):
 		return
 	var f := FlowField.new()
-	var tid := WorkerThreadPool.add_task(f.build.bind(map, goal_tile), false, "flow_field")
+	var tid := WorkerThreadPool.add_task(
+		f.build_from.bind(_snap_mask[k], map.width, map.height, goal_tile, _snap_ver[k]),
+		false, "flow_field")
 	_inflight[key] = [f, tid]
 
 
-func _get_flow(goal_tile: Vector2i) -> FlowField:
-	var key := map.idx(goal_tile.x, goal_tile.y)
+func _get_flow(goal_tile: Vector2i, base_tick: int) -> FlowField:
+	var k := _snap_index(maxi(base_tick, 0))
+	var mask: PackedByteArray = _snap_mask[k] if k >= 0 else map.nbr_mask
+	var ver: int = _snap_ver[k] if k >= 0 else map.version
+	var key := Vector2i(ver, map.idx(goal_tile.x, goal_tile.y))
 	if flow_cache.has(key):
 		return flow_cache[key]
-	var f: FlowField
+	var f: FlowField = null
 	if _inflight.has(key):
 		var entry: Array = _inflight[key]
 		_inflight.erase(key)
-		f = entry[0]
 		WorkerThreadPool.wait_for_task_completion(entry[1])
+		f = entry[0]
 	else:
 		f = FlowField.new()
-		f.build(map, goal_tile)
+		f.build_from(mask, map.width, map.height, goal_tile, ver)
 	last_flow_builds += 1
 	flow_cache[key] = f
 	flow_cache_fifo.append(key)
@@ -199,84 +729,608 @@ func _get_flow(goal_tile: Vector2i) -> FlowField:
 	return f
 
 
-# --- Units --------------------------------------------------------------------
+## Points a unit at (x, y); it stops within `reach`. It uses a straight walk
+## when that's clear, and a bounded A* path otherwise.
+func nav_to(i: int, x: int, y: int, reach: int) -> void:
+	if e_mv[i] == MV_POINT and absi(e_gx[i] - x) < 700 and absi(e_gy[i] - y) < 700:
+		e_reach[i] = reach
+		return
+	_release_order(i)
+	e_mv[i] = MV_POINT
+	e_gx[i] = x
+	e_gy[i] = y
+	e_reach[i] = reach
+	paths.erase(i)
+	path_i.erase(i)
+	if not SimNav.line_clear(map, e_x[i], e_y[i], x, y, reach):
+		paths[i] = PackedInt32Array() # computed when budget allows
+		path_i[i] = 0
 
-func add_unit(owner: int, type: int, x: int, y: int) -> int:
-	var id := unit_count
-	unit_count += 1
-	u_alive.append(1)
-	u_owner.append(owner)
-	u_type.append(type)
-	u_state.append(ST_IDLE)
-	u_x.append(x)
-	u_y.append(y)
-	u_order.append(0)
-	_cell_next.append(-1)
-	_nx.append(0)
-	_ny.append(0)
-	return id
+
+## Navigates to an entity (building, node or unit), stopping at `reach` from
+## its edge.
+func nav_to_entity(i: int, t: int, reach: int) -> void:
+	var tx := e_x[t]
+	var ty := e_y[t]
+	if e_kind[t] != Defs.K_UNIT:
+		# Aim at the nearest point on the footprint edge.
+		var r := e_radius[t]
+		tx = clampi(e_x[i], e_x[t] - r, e_x[t] + r)
+		ty = clampi(e_y[i], e_y[t] - r, e_y[t] + r)
+	nav_to(i, tx, ty, reach)
 
 
 # --- Tick ---------------------------------------------------------------------
 
 func step() -> void:
+	events.clear()
+	_snapshot(tick)
+	if not _deferred.is_empty():
+		var later: Array = []
+		for d: Array in _deferred:
+			if int(d[1]) == tick:
+				prefetch_flow(d[0], d[1])
+			elif int(d[1]) > tick:
+				later.append(d)
+		_deferred = later
 	if pending.has(tick):
 		var list: Array = pending[tick]
 		list.sort_custom(_sort_cmd)
 		for c: Dictionary in list:
 			_apply(c)
 		pending.erase(tick)
+	_astar_left = ASTAR_BUDGET
+	_update_players()
 	_rebuild_spatial()
+	_update_buildings()
+	_update_units()
 	_move_units()
+	_cleanup_dead()
+	_update_pop()
+	_check_victory()
 	tick += 1
+
+
+func _update_pop() -> void:
+	for pl in players:
+		pl.pop = 0
+		pl.pop_cap = 0
+	for i in entity_count:
+		if e_alive[i] == 0 or e_owner[i] >= players.size():
+			continue
+		if e_kind[i] == Defs.K_UNIT:
+			players[e_owner[i]].pop += int(Defs.UNITS[e_type[i]]["pop"])
+		elif e_kind[i] == Defs.K_BUILDING and e_state[i] == BS_ACTIVE:
+			players[e_owner[i]].pop_cap += int(Defs.BUILDINGS[e_type[i]]["pop"])
+	for pl in players:
+		pl.pop_cap = mini(pl.pop_cap, Defs.POP_MAX)
+
+
+func _update_players() -> void:
+	for pl in players:
+		if pl.defeated:
+			continue
+		# Capital shipment arrival.
+		if pl.ship_card != NO_ID and tick >= pl.ship_tick:
+			var hall := _first_hall(pl.id)
+			if hall != NO_ID:
+				_apply_effect(pl, Defs.CARDS[pl.ship_card], hall)
+				events.append(["ship", pl.id, pl.ship_card])
+			pl.ship_card = NO_ID
+		# Age research.
+		if pl.aging_left > 0:
+			if not _valid_entity(pl.aging_hall):
+				# Hall destroyed: research lost, refund half.
+				var cost: Array = Defs.AGE_COST[pl.age + 1]
+				for r in 3:
+					pl.res[r] += int(cost[r]) * Fx.HALF
+				pl.aging_left = 0
+			else:
+				pl.aging_left -= 1
+				if pl.aging_left == 0:
+					pl.age += 1
+					var m: Dictionary = (Defs.MINISTERS[pl.age] as Array)[pl.aging_minister]
+					_apply_effect(pl, m, pl.aging_hall)
+					pl.renown += 100 * Fx.ONE
+					events.append(["age", pl.id, pl.age])
+
+
+func _first_hall(p: int) -> int:
+	for h in town_halls:
+		if e_alive[h] == 1 and e_owner[h] == p and e_state[h] == BS_ACTIVE:
+			return h
+	return NO_ID
+
+
+## Applies a card or minister effect.
+func _apply_effect(pl: Player, fx: Dictionary, at_building: int) -> void:
+	if fx.has("res"):
+		for r in 3:
+			pl.res[r] += int(fx["res"][r]) * Fx.ONE
+	if fx.has("units"):
+		for pair: Array in fx["units"]:
+			for _k in int(pair[1]):
+				var u := _spawn_near(at_building, int(pair[0]), pl.id)
+				if rally.has(at_building):
+					var rp: Vector2i = rally[at_building]
+					nav_to(u, rp.x, rp.y, 600)
+					e_task[u] = TK_MOVE
+	if fx.has("gather"):
+		for src: int in fx["gather"]:
+			pl.gather_pct[src] += int(fx["gather"][src])
+	if fx.has("buff"):
+		var b: Dictionary = fx["buff"]
+		pl.buffs.append([int(b["tags"]), int(b["hp"]), int(b["atk"])])
+		# Scale existing units' HP.
+		for i in entity_count:
+			if e_alive[i] == 1 and e_kind[i] == Defs.K_UNIT and e_owner[i] == pl.id:
+				var nm := unit_max_hp(e_type[i], pl.id)
+				if nm != e_maxhp[i]:
+					e_hp[i] = e_hp[i] * nm / e_maxhp[i]
+					e_maxhp[i] = nm
+	if fx.has("bld_hp"):
+		pl.bld_hp_pct += int(fx["bld_hp"])
+		for i in building_ids:
+			if e_alive[i] == 1 and e_owner[i] == pl.id:
+				var nm := building_max_hp(e_type[i], pl.id)
+				e_hp[i] = e_hp[i] * nm / e_maxhp[i]
+				e_maxhp[i] = nm
 
 
 func _rebuild_spatial() -> void:
 	_cell_head.fill(-1)
+	_coarse_head.fill(-1)
 	var w := map.width
-	for i in unit_count:
-		if u_alive[i] == 0:
+	for i in entity_count:
+		if e_alive[i] == 0:
 			continue
-		var c := (u_y[i] / Fx.ONE) * w + (u_x[i] / Fx.ONE)
-		_cell_next[i] = _cell_head[c]
-		_cell_head[c] = i
+		var kind := e_kind[i]
+		if kind == Defs.K_RESOURCE:
+			continue
+		var c := (e_y[i] / Fx.ONE / COARSE) * _coarse_w + (e_x[i] / Fx.ONE / COARSE)
+		_coarse_next[i] = _coarse_head[c]
+		_coarse_head[c] = i
+		if kind == Defs.K_UNIT:
+			var t := (e_y[i] / Fx.ONE) * w + (e_x[i] / Fx.ONE)
+			_cell_next[i] = _cell_head[t]
+			_cell_head[t] = i
 
+
+## Nearest enemy of `owner` within `radius` of (x, y). Units are preferred
+## over buildings. Ties break toward the lower id.
+func find_enemy(owner: int, x: int, y: int, radius: int, units_only: bool = false) -> int:
+	var best := NO_ID
+	var best_d := 0x7FFFFFFF
+	var best_b := NO_ID
+	var best_bd := 0x7FFFFFFF
+	var cr := radius / (COARSE * Fx.ONE) + 1
+	var ccx := x / Fx.ONE / COARSE
+	var ccy := y / Fx.ONE / COARSE
+	var ch := _coarse_head.size() / _coarse_w
+	for cy in range(maxi(ccy - cr, 0), mini(ccy + cr, ch - 1) + 1):
+		for cx in range(maxi(ccx - cr, 0), mini(ccx + cr, _coarse_w - 1) + 1):
+			var j := _coarse_head[cy * _coarse_w + cx]
+			while j != -1:
+				if is_enemy(owner, e_owner[j]):
+					var d := dist_to(j, x, y)
+					if d <= radius:
+						if e_kind[j] == Defs.K_UNIT:
+							if d < best_d:
+								best_d = d
+								best = j
+						elif not units_only and d < best_bd:
+							best_bd = d
+							best_b = j
+				j = _coarse_next[j]
+	return best if best != NO_ID else best_b
+
+
+func _update_buildings() -> void:
+	for b in building_ids:
+		if e_alive[b] == 0 or e_state[b] != BS_ACTIVE:
+			continue
+		var owner := e_owner[b]
+		var d: Dictionary = Defs.BUILDINGS[e_type[b]]
+		# Production.
+		var q: Array = queues[b]
+		if not q.is_empty():
+			var ut: int = q[0]
+			var ud: Dictionary = Defs.UNITS[ut]
+			var pl := players[owner]
+			if e_prog[b] > 0 or pl.pop + int(ud["pop"]) <= pl.pop_cap:
+				e_prog[b] += 1
+				if e_prog[b] >= int(ud["time"]):
+					e_prog[b] = 0
+					q.pop_front()
+					var u := _spawn_near(b, ut, owner)
+					pl.pop += int(ud["pop"])
+					_send_to_rally(b, u)
+		# Defensive fire.
+		if d.has("atk"):
+			if e_cd[b] > 0:
+				e_cd[b] -= 1
+			elif (tick + b) % 3 == 0:
+				var t := find_enemy(owner, e_x[b], e_y[b], int(d["rng"]) + e_radius[b], true)
+				if t != NO_ID:
+					_hit(b, t, int(d["atk"]), {}, true)
+					e_cd[b] = int(d["cd"])
+
+
+func _send_to_rally(b: int, u: int) -> void:
+	if not rally.has(b):
+		return
+	var rp: Vector2i = rally[b]
+	# Rallying a villager onto a resource or foundation puts it to work.
+	if e_type[u] == Defs.U_VILLAGER:
+		for n in node_ids:
+			if e_alive[n] == 1 and dist_to(n, rp.x, rp.y) < 400:
+				e_task[u] = TK_GATHER
+				e_target[u] = n
+				return
+		if map.is_tree(rp.x / Fx.ONE, rp.y / Fx.ONE):
+			e_task[u] = TK_GATHER
+			e_target[u] = NO_ID
+			e_tx[u] = rp.x / Fx.ONE
+			e_ty[u] = rp.y / Fx.ONE
+			return
+		for bb in building_ids:
+			if e_alive[bb] == 1 and e_owner[bb] == e_owner[u] and dist_to(bb, rp.x, rp.y) == 0:
+				if e_state[bb] == BS_FOUNDATION:
+					e_task[u] = TK_BUILD
+					e_target[u] = bb
+					return
+				if Defs.BUILDINGS[e_type[bb]].has("src"):
+					e_task[u] = TK_GATHER
+					e_target[u] = bb
+					return
+	e_task[u] = TK_MOVE
+	nav_to(u, rp.x, rp.y, 500)
+
+
+# --- Unit behavior ------------------------------------------------------------
+
+func _update_units() -> void:
+	for i in entity_count:
+		if e_alive[i] == 0 or e_kind[i] != Defs.K_UNIT:
+			continue
+		if e_cd[i] > 0:
+			e_cd[i] -= 1
+		match e_task[i]:
+			TK_IDLE:
+				_think_idle(i)
+			TK_MOVE:
+				if e_mv[i] == MV_NONE:
+					e_task[i] = TK_IDLE
+			TK_AMOVE:
+				_think_amove(i)
+			TK_ATTACK:
+				_think_attack(i)
+			TK_GATHER:
+				_think_gather(i)
+			TK_BUILD:
+				_think_build(i)
+
+
+func _scan_due(i: int, period: int) -> bool:
+	return (tick + i) % period == 0
+
+
+func _think_idle(i: int) -> void:
+	if e_type[i] == Defs.U_VILLAGER or not _scan_due(i, 6):
+		return
+	var d: Dictionary = Defs.UNITS[e_type[i]]
+	var t := find_enemy(e_owner[i], e_x[i], e_y[i], int(d["los"]))
+	if t != NO_ID:
+		e_task[i] = TK_ATTACK
+		e_target[i] = t
+		e_flags[i] = F_AUTO_TARGET
+		e_ax[i] = e_x[i]
+		e_ay[i] = e_y[i]
+
+
+func _think_amove(i: int) -> void:
+	if e_mv[i] == MV_NONE:
+		e_task[i] = TK_IDLE
+		return
+	if not _scan_due(i, 4):
+		return
+	var d: Dictionary = Defs.UNITS[e_type[i]]
+	var t := find_enemy(e_owner[i], e_x[i], e_y[i], int(d["los"]))
+	if t != NO_ID:
+		# Keep the move order so the unit can resume after the fight.
+		e_task[i] = TK_ATTACK
+		e_target[i] = t
+		e_flags[i] = F_RESUME_AMOVE
+		e_mv[i] = MV_NONE
+
+
+func _end_attack(i: int) -> void:
+	var flags := e_flags[i]
+	if flags & F_RESUME_AMOVE:
+		e_target[i] = NO_ID
+		e_flags[i] = 0
+		e_task[i] = TK_AMOVE
+		if e_order[i] > 0 and orders.has(e_order[i]):
+			e_mv[i] = MV_ORDER
+		else:
+			nav_to(i, e_ax[i], e_ay[i], 800)
+		return
+	_set_idle(i)
+
+
+func _think_attack(i: int) -> void:
+	var t := e_target[i]
+	if not _valid_entity(t) or not is_enemy(e_owner[i], e_owner[t]):
+		# Look for the next target nearby before giving up.
+		var d0: Dictionary = Defs.UNITS[e_type[i]]
+		if e_type[i] != Defs.U_VILLAGER:
+			var nt := find_enemy(e_owner[i], e_x[i], e_y[i], int(d0["los"]))
+			if nt != NO_ID:
+				e_target[i] = nt
+				return
+		_end_attack(i)
+		return
+	var d: Dictionary = Defs.UNITS[e_type[i]]
+	var rng_m: int = d["rng"]
+	var dist := dist_to(t, e_x[i], e_y[i])
+	var reach := e_radius[i] + 120
+	var melee := rng_m == 0 or dist <= reach + 200
+	var in_range := dist <= (reach if rng_m == 0 else rng_m)
+	if in_range:
+		if e_mv[i] != MV_NONE:
+			e_mv[i] = MV_NONE
+			paths.erase(i)
+		if e_cd[i] == 0:
+			_hit(i, t, unit_attack(e_type[i], e_owner[i], melee and rng_m > 0), d["mult"], not melee)
+			e_cd[i] = d["cd"]
+		return
+	# Auto-acquired targets are dropped if they run too far.
+	if e_flags[i] & F_AUTO_TARGET:
+		if Fx.length(e_x[i] - e_ax[i], e_y[i] - e_ay[i]) > int(d["los"]) * 2:
+			_set_idle(i)
+			nav_to(i, e_ax[i], e_ay[i], 500)
+			e_task[i] = TK_MOVE
+			return
+	if e_mv[i] == MV_NONE or e_repath[i] <= tick:
+		e_repath[i] = tick + 8
+		var want := maxi(rng_m - 400, 0) if rng_m > 0 else reach - 80
+		nav_to_entity(i, t, want)
+
+
+func _hit(attacker: int, target: int, base: int, mult: Dictionary, ranged: bool) -> void:
+	var tags := tags_of(target)
+	var dmg := base * Defs.mult_vs(mult, tags) / 100
+	var resist := 0
+	if e_kind[target] == Defs.K_UNIT:
+		var td: Dictionary = Defs.UNITS[e_type[target]]
+		resist = int(td["rr"]) if ranged else int(td["mr"])
+	elif e_kind[target] == Defs.K_BUILDING:
+		resist = int(Defs.BUILDINGS[e_type[target]]["rr"]) if ranged else 0
+	dmg = maxi(1, dmg * (100 - resist) / 100)
+	events.append(["shot", attacker, target, 1 if ranged else 0])
+	if e_hp[target] <= 0:
+		return
+	e_hp[target] -= dmg
+	if e_hp[target] <= 0:
+		var killer := e_owner[attacker]
+		if killer < players.size():
+			players[killer].kills += 1
+			var cost: Array = Defs.UNITS[e_type[target]]["cost"] if e_kind[target] == Defs.K_UNIT \
+					else Defs.BUILDINGS[e_type[target]]["cost"]
+			players[killer].renown += (int(cost[0]) + int(cost[1]) + int(cost[2])) * Fx.ONE / Defs.RENOWN_KILL_DIV
+	# Units under attack while idle or working fight back (villagers don't).
+	if e_kind[target] == Defs.K_UNIT and e_type[target] != Defs.U_VILLAGER \
+			and (e_task[target] == TK_IDLE or e_task[target] == TK_MOVE and e_mv[target] == MV_NONE):
+		if e_kind[attacker] == Defs.K_UNIT:
+			e_task[target] = TK_ATTACK
+			e_target[target] = attacker
+			e_flags[target] = F_AUTO_TARGET
+			e_ax[target] = e_x[target]
+			e_ay[target] = e_y[target]
+
+
+## Gather source of a target: SRC_* for nodes/buildings, SRC_TREE for trees.
+func _gather_src(i: int) -> int:
+	var t := e_target[i]
+	if t == NO_ID:
+		return Defs.SRC_TREE
+	if e_kind[t] == Defs.K_RESOURCE:
+		return Defs.NODES[e_type[t]]["src"]
+	return Defs.BUILDINGS[e_type[t]].get("src", -1)
+
+
+func _gather_target_valid(i: int) -> bool:
+	var t := e_target[i]
+	if t == NO_ID:
+		return map.is_tree(e_tx[i], e_ty[i])
+	if not _valid_entity(t):
+		return false
+	if e_kind[t] == Defs.K_RESOURCE:
+		return e_prog[t] > 0
+	return e_owner[t] == e_owner[i] and e_state[t] == BS_ACTIVE
+
+
+func _think_gather(i: int) -> void:
+	var src := _gather_src(i)
+	if not _gather_target_valid(i):
+		if not _find_new_gather(i, src):
+			_set_idle(i)
+		return
+	var reach := e_radius[i] + 250
+	var dist: int
+	if e_target[i] == NO_ID:
+		var tx0 := e_tx[i] * Fx.ONE
+		var ty0 := e_ty[i] * Fx.ONE
+		var dx := maxi(maxi(tx0 - e_x[i], e_x[i] - tx0 - Fx.ONE), 0)
+		var dy := maxi(maxi(ty0 - e_y[i], e_y[i] - ty0 - Fx.ONE), 0)
+		dist = Fx.length(dx, dy)
+	else:
+		dist = dist_to(e_target[i], e_x[i], e_y[i])
+	if dist > reach:
+		if e_mv[i] == MV_NONE or e_repath[i] <= tick:
+			e_repath[i] = tick + 30
+			if e_target[i] == NO_ID:
+				var cx := clampi(e_x[i], e_tx[i] * Fx.ONE, e_tx[i] * Fx.ONE + Fx.ONE)
+				var cy := clampi(e_y[i], e_ty[i] * Fx.ONE, e_ty[i] * Fx.ONE + Fx.ONE)
+				nav_to(i, cx, cy, reach - 100)
+			else:
+				nav_to_entity(i, e_target[i], reach - 100)
+		return
+	e_mv[i] = MV_NONE
+	var pl := players[e_owner[i]]
+	var rate := Defs.SRC_RATE[src] * (100 + pl.gather_pct[src]) / 100
+	var res: int = Defs.SRC_RES[src]
+	var amount := rate
+	if e_target[i] == NO_ID:
+		var ti := map.idx(e_tx[i], e_ty[i])
+		amount = mini(rate, map.wood[ti])
+		map.wood[ti] -= amount
+		if map.wood[ti] <= 0:
+			map.set_tile(e_tx[i], e_ty[i], SimMap.T_GRASS)
+			events.append(["tree", e_tx[i], e_ty[i]])
+	elif e_kind[e_target[i]] == Defs.K_RESOURCE:
+		var t := e_target[i]
+		amount = mini(rate, e_prog[t])
+		e_prog[t] -= amount
+		if e_prog[t] <= 0:
+			_kill(t)
+	pl.res[res] += amount
+	pl.gathered[res] += amount
+	pl.renown += amount / Defs.RENOWN_GATHER_DIV
+
+
+## Finds the nearest source of the same kind near the villager.
+func _find_new_gather(i: int, src: int) -> bool:
+	var x := e_x[i]
+	var y := e_y[i]
+	if src == Defs.SRC_TREE:
+		var tx := x / Fx.ONE
+		var ty := y / Fx.ONE
+		for r in range(1, 14):
+			var best := Vector2i(-1, -1)
+			var best_d := 0x7FFFFFFF
+			for dy in range(-r, r + 1):
+				for dx in range(-r, r + 1):
+					if absi(dx) != r and absi(dy) != r:
+						continue
+					var cx := tx + dx
+					var cy := ty + dy
+					if map.is_tree(cx, cy) and _tree_open(cx, cy):
+						var d := dx * dx + dy * dy
+						if d < best_d:
+							best_d = d
+							best = Vector2i(cx, cy)
+			if best.x >= 0:
+				e_target[i] = NO_ID
+				e_tx[i] = best.x
+				e_ty[i] = best.y
+				e_mv[i] = MV_NONE
+				return true
+		return false
+	var best_n := NO_ID
+	var best_nd := 14 * Fx.ONE
+	var cands: Array[int] = node_ids if src != Defs.SRC_MILL and src != Defs.SRC_PLANT else building_ids
+	for n in cands:
+		if e_alive[n] == 0:
+			continue
+		var ok := false
+		if e_kind[n] == Defs.K_RESOURCE:
+			ok = Defs.NODES[e_type[n]]["src"] == src and e_prog[n] > 0
+		else:
+			ok = e_owner[n] == e_owner[i] and e_state[n] == BS_ACTIVE \
+					and Defs.BUILDINGS[e_type[n]].get("src", -1) == src
+		if ok:
+			var d := dist_to(n, x, y)
+			if d < best_nd:
+				best_nd = d
+				best_n = n
+	if best_n == NO_ID:
+		return false
+	e_target[i] = best_n
+	e_mv[i] = MV_NONE
+	return true
+
+
+## A tree can be worked if an open tile touches it.
+func _tree_open(x: int, y: int) -> bool:
+	for d in 4:
+		var nx := x + (1 if d == 0 else (-1 if d == 1 else 0))
+		var ny := y + (1 if d == 2 else (-1 if d == 3 else 0))
+		if map.passable(nx, ny):
+			return true
+	return false
+
+
+func _think_build(i: int) -> void:
+	var t := e_target[i]
+	if not _valid_entity(t) or e_owner[t] != e_owner[i] or e_state[t] != BS_FOUNDATION:
+		# Finished: start working a Mill or Plantation, or help another
+		# foundation nearby.
+		if _valid_entity(t) and e_state[t] == BS_ACTIVE and Defs.BUILDINGS[e_type[t]].has("src"):
+			e_task[i] = TK_GATHER
+			return
+		for b in building_ids:
+			if e_alive[b] == 1 and e_owner[b] == e_owner[i] and e_state[b] == BS_FOUNDATION \
+					and dist_to(b, e_x[i], e_y[i]) < 10 * Fx.ONE:
+				e_target[i] = b
+				return
+		_set_idle(i)
+		return
+	var reach := e_radius[i] + 250
+	if dist_to(t, e_x[i], e_y[i]) > reach:
+		if e_mv[i] == MV_NONE or e_repath[i] <= tick:
+			e_repath[i] = tick + 30
+			nav_to_entity(i, t, reach - 100)
+		return
+	e_mv[i] = MV_NONE
+	var d: Dictionary = Defs.BUILDINGS[e_type[t]]
+	var time: int = d["time"]
+	e_prog[t] += 1
+	e_hp[t] = mini(e_maxhp[t], e_hp[t] + maxi(1, e_maxhp[t] * 9 / 10 / time))
+	if e_prog[t] >= time:
+		e_state[t] = BS_ACTIVE
+		e_prog[t] = 0
+		e_hp[t] = e_maxhp[t]
+		var cost: Array = d["cost"]
+		players[e_owner[i]].renown += (int(cost[0]) + int(cost[1]) + int(cost[2])) * Fx.ONE / Defs.RENOWN_BUILD_DIV
+		events.append(["built", t])
+
+
+# --- Movement -----------------------------------------------------------------
 
 func _move_units() -> void:
 	var w := map.width
 	var h := map.height
-	var diam := UNIT_RADIUS * 2
-	var diam2 := diam * diam
 	var max_x := w * Fx.ONE - 1
 	var max_y := h * Fx.ONE - 1
 
-	for i in unit_count:
-		var x := u_x[i]
-		var y := u_y[i]
+	for i in entity_count:
+		var x := e_x[i]
+		var y := e_y[i]
 		_nx[i] = x
 		_ny[i] = y
-		if u_alive[i] == 0:
+		if e_alive[i] == 0 or e_kind[i] != Defs.K_UNIT:
 			continue
 		var tx := x / Fx.ONE
 		var ty := y / Fx.ONE
-		var moving := u_state[i] == ST_MOVE
+		var mv := e_mv[i]
+		var speed: int = Defs.UNITS[e_type[i]]["speed"]
 		var vx := 0
 		var vy := 0
 		var o: MoveOrder = null
 		var goal_d := 0
+		var rad := e_radius[i]
 
-		if moving:
-			o = orders.get(u_order[i])
+		if mv == MV_ORDER:
+			o = orders.get(e_order[i])
 			if o == null:
-				u_state[i] = ST_IDLE
-				moving = false
+				e_mv[i] = MV_NONE
+				mv = MV_NONE
 			else:
-				var gdx := o.goal_x - x
-				var gdy := o.goal_y - y
-				goal_d = Fx.length(gdx, gdy)
+				goal_d = Fx.length(o.goal_x - x, o.goal_y - y)
 				if goal_d <= o.arrive_r:
-					u_state[i] = ST_IDLE
-					moving = false
+					e_mv[i] = MV_NONE
+					mv = MV_NONE
 				else:
 					var aim_x := o.goal_x
 					var aim_y := o.goal_y
@@ -285,8 +1339,6 @@ func _move_units() -> void:
 						if d1 != FlowField.DIR_NONE:
 							var ax_t := tx + FlowField.DX[d1]
 							var ay_t := ty + FlowField.DY[d1]
-							# Look two tiles ahead when the path continues straight,
-							# which smooths out zig-zags.
 							var d2 := o.field.dir_at(ax_t, ay_t)
 							if d2 == d1:
 								ax_t += FlowField.DX[d2]
@@ -297,11 +1349,49 @@ func _move_units() -> void:
 					var ady := aim_y - y
 					var al := Fx.length(adx, ady)
 					if al > 0:
-						var spd := mini(UNIT_SPEED, goal_d)
+						var spd := mini(speed, goal_d)
 						vx = adx * spd / al
 						vy = ady * spd / al
+		elif mv == MV_POINT:
+			goal_d = Fx.length(e_gx[i] - x, e_gy[i] - y)
+			if goal_d <= e_reach[i]:
+				e_mv[i] = MV_NONE
+				mv = MV_NONE
+				paths.erase(i)
+			else:
+				var aim_x := e_gx[i]
+				var aim_y := e_gy[i]
+				if paths.has(i):
+					var p: PackedInt32Array = paths[i]
+					if p.is_empty():
+						if _astar_left > 0:
+							_astar_left -= 1
+							p = _compute_path(i)
+							paths[i] = p
+							path_i[i] = 0
+							if p.is_empty():
+								# Unreachable: give up on this goal.
+								e_mv[i] = MV_NONE
+								paths.erase(i)
+								continue
+						else:
+							continue # wait for path budget
+					var pi: int = path_i[i]
+					if pi < p.size():
+						aim_x = (p[pi] % w) * Fx.ONE + Fx.HALF
+						aim_y = (p[pi] / w) * Fx.ONE + Fx.HALF
+						if Fx.length(aim_x - x, aim_y - y) < 450:
+							path_i[i] = pi + 1
+				var adx := aim_x - x
+				var ady := aim_y - y
+				var al := Fx.length(adx, ady)
+				if al > 0:
+					var spd := mini(speed, maxi(goal_d - e_reach[i] + 60, 20))
+					vx = adx * spd / al
+					vy = ady * spd / al
 
-		# Separation from nearby units, with bump-arrival for group moves.
+		var moving := mv != MV_NONE
+		# Separation from nearby units, plus bump-arrival for group moves.
 		var px := 0
 		var py := 0
 		for cy in range(ty - 1, ty + 2):
@@ -313,18 +1403,19 @@ func _move_units() -> void:
 				var j := _cell_head[cy * w + cx]
 				while j != -1:
 					if j != i:
-						var ddx := x - u_x[j]
-						var ddy := y - u_y[j]
+						var diam := rad + e_radius[j]
+						var ddx := x - e_x[j]
+						var ddy := y - e_y[j]
 						if ddx < diam and ddx > -diam and ddy < diam and ddy > -diam:
 							var dd2 := ddx * ddx + ddy * ddy
-							if dd2 < diam2:
+							if dd2 < diam * diam:
 								var dd := Fx.isqrt(dd2)
 								if dd == 0:
 									ddx = 1 if i > j else -1
 									ddy = 0
 									dd = 1
 								var overlap := diam - dd
-								var j_moving := u_state[j] == ST_MOVE
+								var j_moving := e_mv[j] != MV_NONE
 								var f := overlap / 2
 								if moving and not j_moving:
 									f = overlap / 4
@@ -332,9 +1423,10 @@ func _move_units() -> void:
 									f = overlap * 3 / 4
 								px += ddx * f / dd
 								py += ddy * f / dd
-								if moving and not j_moving and u_order[j] == u_order[i] \
+								if mv == MV_ORDER and not j_moving and e_order[j] == e_order[i] \
 										and goal_d < o.arrive_r * 2:
-									u_state[i] = ST_IDLE
+									e_mv[i] = MV_NONE
+									mv = MV_NONE
 									moving = false
 					j = _cell_next[j]
 
@@ -357,9 +1449,110 @@ func _move_units() -> void:
 		_nx[i] = nx
 		_ny[i] = ny
 
-	for i in unit_count:
-		u_x[i] = _nx[i]
-		u_y[i] = _ny[i]
+	for i in entity_count:
+		if e_kind[i] == Defs.K_UNIT:
+			e_x[i] = _nx[i]
+			e_y[i] = _ny[i]
+
+
+func _compute_path(i: int) -> PackedInt32Array:
+	var sx := e_x[i] / Fx.ONE
+	var sy := e_y[i] / Fx.ONE
+	var gx := e_gx[i] / Fx.ONE
+	var gy := e_gy[i] / Fx.ONE
+	var p := SimNav.astar(map, sx, sy, gx, gy, gx, gy, 1800)
+	return SimNav.smooth(map, e_x[i], e_y[i], p)
+
+
+# --- Deaths & victory ---------------------------------------------------------
+
+func _kill(i: int) -> void:
+	if e_alive[i] == 0:
+		return
+	e_alive[i] = 0
+	events.append(["death", i])
+	match e_kind[i]:
+		Defs.K_UNIT:
+			_release_order(i)
+			paths.erase(i)
+			path_i.erase(i)
+			if e_owner[i] < players.size():
+				players[e_owner[i]].losses += 1
+		Defs.K_BUILDING:
+			var sz: int = Defs.BUILDINGS[e_type[i]]["size"]
+			map.set_rect(e_tx[i], e_ty[i], e_tx[i] + sz - 1, e_ty[i] + sz - 1, SimMap.T_GRASS)
+			queues[i] = []
+		Defs.K_RESOURCE:
+			if Defs.NODES[e_type[i]]["blocks"]:
+				var sz: int = Defs.NODES[e_type[i]]["size"]
+				map.set_rect(e_tx[i], e_ty[i], e_tx[i] + sz - 1, e_ty[i] + sz - 1, SimMap.T_GRASS)
+
+
+func _cleanup_dead() -> void:
+	for i in entity_count:
+		if e_alive[i] == 1 and e_hp[i] <= 0 and e_kind[i] != Defs.K_RESOURCE:
+			_kill(i)
+
+
+func _defeat(p: int) -> void:
+	if players[p].defeated:
+		return
+	players[p].defeated = true
+	events.append(["defeat", p])
+	for i in entity_count:
+		if e_alive[i] == 1 and e_owner[i] == p and e_kind[i] == Defs.K_UNIT:
+			_set_idle(i)
+
+
+func _check_victory() -> void:
+	if game_over:
+		return
+	for pl in players:
+		if not pl.defeated and _first_hall_any(pl.id) == NO_ID:
+			_defeat(pl.id)
+	var alive: Array[int] = []
+	for pl in players:
+		if not pl.defeated:
+			alive.append(pl.id)
+	if alive.size() <= 1:
+		game_over = true
+		winner = alive[0] if alive.size() == 1 else NO_ID
+		events.append(["game_over", winner])
+
+
+func _first_hall_any(p: int) -> int:
+	for h in town_halls:
+		if e_alive[h] == 1 and e_owner[h] == p:
+			return h
+	return NO_ID
+
+
+# --- Queries for UI and AI -----------------------------------------------------
+
+func is_unit(i: int) -> bool:
+	return e_kind[i] == Defs.K_UNIT
+
+
+func count_units(p: int, type: int = -1) -> int:
+	var n := 0
+	for i in entity_count:
+		if e_alive[i] == 1 and e_kind[i] == Defs.K_UNIT and e_owner[i] == p \
+				and (type < 0 or e_type[i] == type):
+			n += 1
+	return n
+
+
+func count_buildings(p: int, type: int, include_foundations: bool = true) -> int:
+	var n := 0
+	for b in building_ids:
+		if e_alive[b] == 1 and e_owner[b] == p and e_type[b] == type \
+				and (include_foundations or e_state[b] == BS_ACTIVE):
+			n += 1
+	return n
+
+
+func count_owned(p: int) -> int:
+	return count_units(p)
 
 
 # --- Determinism --------------------------------------------------------------
@@ -367,20 +1560,20 @@ func _move_units() -> void:
 func state_hash() -> int:
 	var hsh := 2166136261
 	hsh = Fx.hash_mix(hsh, tick)
-	hsh = Fx.hash_mix(hsh, unit_count)
-	for i in unit_count:
-		hsh = Fx.hash_mix(hsh, u_alive[i])
-		hsh = Fx.hash_mix(hsh, u_x[i])
-		hsh = Fx.hash_mix(hsh, u_y[i])
-		hsh = Fx.hash_mix(hsh, u_state[i])
-		hsh = Fx.hash_mix(hsh, u_order[i])
+	hsh = Fx.hash_mix(hsh, entity_count)
+	for i in entity_count:
+		hsh = Fx.hash_mix(hsh, e_alive[i])
+		hsh = Fx.hash_mix(hsh, e_x[i])
+		hsh = Fx.hash_mix(hsh, e_y[i])
+		hsh = Fx.hash_mix(hsh, e_hp[i])
+		hsh = Fx.hash_mix(hsh, e_task[i])
+		hsh = Fx.hash_mix(hsh, e_target[i])
+		hsh = Fx.hash_mix(hsh, e_prog[i])
+	for pl in players:
+		for r in 3:
+			hsh = Fx.hash_mix(hsh, pl.res[r])
+		hsh = Fx.hash_mix(hsh, pl.renown)
+		hsh = Fx.hash_mix(hsh, pl.age)
 	hsh = Fx.hash_mix(hsh, rng.state)
+	hsh = Fx.hash_mix(hsh, map.version)
 	return hsh
-
-
-func count_owned(player: int) -> int:
-	var n := 0
-	for i in unit_count:
-		if u_alive[i] == 1 and u_owner[i] == player:
-			n += 1
-	return n

@@ -19,6 +19,7 @@ signal double_tapped(pos: Vector2)
 signal command(pos: Vector2)
 signal box_changed(rect: Rect2, active: bool)
 signal box_finished(rect: Rect2)
+signal hovered(pos: Vector2)
 
 const TAP_MAX_TIME := 0.35
 const DOUBLE_TAP_TIME := 0.32
@@ -210,6 +211,7 @@ func _on_mouse_button(e: InputEventMouseButton) -> void:
 
 
 func _on_mouse_motion(e: InputEventMouseMotion) -> void:
+	hovered.emit(e.position)
 	if _mouse_mid:
 		rig.pan_screen(e.position - e.relative, e.position)
 	elif _mouse_left:

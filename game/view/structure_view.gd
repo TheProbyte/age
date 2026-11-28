@@ -1,0 +1,163 @@
+class_name StructureView
+extends Node3D
+## Buildings and resource nodes, one MeshInstance3D each (there are only a
+## few dozen). Construction sites grow out of the ground as they're built.
+## Also draws the building placement ghost and the rally flag.
+
+var world: SimWorld
+var _nodes: Dictionary = {} ## entity id -> Node3D
+var _mat: StandardMaterial3D
+var _mesh_cache: Dictionary = {} ## "type:team" -> ArrayMesh
+var _ghost: MeshInstance3D
+var _ghost_mat: StandardMaterial3D
+var _ghost_type := -1
+var _flag: Node3D
+var _blades: Array[Node3D] = []
+var _time := 0.0
+
+
+func setup(p_world: SimWorld) -> void:
+	world = p_world
+	_mat = StandardMaterial3D.new()
+	_mat.vertex_color_use_as_albedo = true
+	_mat.roughness = 1.0
+	_mat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	_ghost_mat = StandardMaterial3D.new()
+	_ghost_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_ghost_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_ghost_mat.albedo_color = Color(0.4, 1.0, 0.5, 0.45)
+	_ghost = MeshInstance3D.new()
+	_ghost.visible = false
+	_ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_ghost)
+	_flag = Node3D.new()
+	var pole := MeshInstance3D.new()
+	pole.mesh = MeshKit.combine([
+		[MeshKit.cyl(0.03, 0.03, 1.2, 4), MeshKit.at(Vector3(0, 0.6, 0)), Color("6b4a2f")],
+		[MeshKit.box(Vector3(0.5, 0.32, 0.03)), MeshKit.at(Vector3(0.26, 1.02, 0)), Color("f2c14e")],
+	])
+	pole.mesh.surface_set_material(0, _mat)
+	_flag.add_child(pole)
+	_flag.visible = false
+	add_child(_flag)
+
+
+func _mesh(kind: int, type: int, owner: int) -> ArrayMesh:
+	var key := "%d:%d:%d" % [kind, type, owner]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key]
+	var m: ArrayMesh
+	if kind == Defs.K_BUILDING:
+		m = MeshKit.building_mesh(type, UnitView.TEAM_COLORS[owner % UnitView.TEAM_COLORS.size()])
+	elif kind == Defs.K_RESOURCE:
+		m = MeshKit.node_mesh(type)
+	else:
+		m = MeshKit.foundation(type)
+	m.surface_set_material(0, _mat)
+	_mesh_cache[key] = m
+	return m
+
+
+## Creates, updates and removes nodes to match the sim. Call once per frame.
+func sync(delta: float) -> void:
+	_time += delta
+	var w := world
+	for list: Array[int] in [w.building_ids, w.node_ids]:
+		for id in list:
+			var alive := w.e_alive[id] == 1
+			if not alive:
+				if _nodes.has(id):
+					(_nodes[id] as Node3D).queue_free()
+					_nodes.erase(id)
+				continue
+			if not _nodes.has(id):
+				_nodes[id] = _create(id)
+			_update(id, _nodes[id])
+	for b in _blades:
+		if is_instance_valid(b) and b.is_visible_in_tree():
+			b.rotation.z = _time * 0.8
+
+
+func _create(id: int) -> Node3D:
+	var w := world
+	var root := Node3D.new()
+	root.position = Vector3(w.e_x[id] / 1000.0, 0, w.e_y[id] / 1000.0)
+	add_child(root)
+	var mi := MeshInstance3D.new()
+	mi.name = "Body"
+	mi.mesh = _mesh(w.e_kind[id], w.e_type[id], w.e_owner[id])
+	root.add_child(mi)
+	if w.e_kind[id] == Defs.K_BUILDING:
+		# Doors face the middle of the map.
+		root.rotation.y = PI * 0.5 if w.e_x[id] < w.map.width * Fx.HALF else -PI * 0.5
+		var sz: int = Defs.BUILDINGS[w.e_type[id]]["size"]
+		var f := MeshInstance3D.new()
+		f.name = "Site"
+		f.mesh = _mesh(-1, sz, 0)
+		root.add_child(f)
+		if w.e_type[id] == Defs.B_MILL:
+			var blades := MeshInstance3D.new()
+			blades.mesh = MeshKit.mill_blades()
+			blades.mesh.surface_set_material(0, _mat)
+			blades.position = Vector3(0, 1.65, 0.95)
+			mi.add_child(blades)
+			_blades.append(blades)
+	else:
+		# Deterministic but varied facing for scenery.
+		root.rotation.y = float((id * 2654435761) % 628) / 100.0
+	return root
+
+
+func _update(id: int, root: Node3D) -> void:
+	var w := world
+	if w.e_kind[id] == Defs.K_BUILDING:
+		var body: MeshInstance3D = root.get_node("Body")
+		var site: MeshInstance3D = root.get_node("Site")
+		if w.e_state[id] == SimWorld.BS_FOUNDATION:
+			var frac := float(w.e_prog[id]) / float(Defs.BUILDINGS[w.e_type[id]]["time"])
+			site.visible = true
+			body.visible = frac > 0.02
+			body.scale = Vector3(1, maxf(frac, 0.02), 1)
+		else:
+			site.visible = false
+			body.visible = true
+			body.scale = Vector3.ONE
+	elif w.e_kind[id] == Defs.K_RESOURCE:
+		var amount: float = float(Defs.NODES[w.e_type[id]]["amount"]) * 1000.0
+		var frac := clampf(w.e_prog[id] / amount, 0.0, 1.0)
+		if w.e_type[id] == Defs.N_BERRY:
+			root.scale = Vector3.ONE * (0.6 + 0.4 * frac)
+		elif w.e_type[id] == Defs.N_DEER:
+			# Hunted elk lie down once villagers start on them.
+			var body: Node3D = root.get_node("Body")
+			body.rotation.z = 0.0 if frac >= 0.999 else PI * 0.5
+			body.position.y = 0.0 if frac >= 0.999 else 0.12
+
+
+# --- Placement ghost & rally flag ---------------------------------------------
+
+func show_ghost(btype: int, tx: int, ty: int, valid: bool, owner: int) -> void:
+	if btype != _ghost_type:
+		_ghost_type = btype
+		var m := MeshKit.building_mesh(btype, UnitView.TEAM_COLORS[owner]).duplicate() as ArrayMesh
+		m.surface_set_material(0, _ghost_mat)
+		_ghost.mesh = m
+	var sz: int = Defs.BUILDINGS[btype]["size"]
+	_ghost.position = Vector3(tx + sz * 0.5, 0.02, ty + sz * 0.5)
+	_ghost.rotation.y = PI * 0.5 if tx < world.map.width / 2 else -PI * 0.5
+	_ghost_mat.albedo_color = Color(0.4, 1.0, 0.5, 0.5) if valid else Color(1.0, 0.3, 0.25, 0.5)
+	_ghost.visible = true
+
+
+func hide_ghost() -> void:
+	_ghost.visible = false
+
+
+func show_flag(p: Vector3) -> void:
+	_flag.position = p
+	_flag.visible = true
+
+
+func hide_flag() -> void:
+	_flag.visible = false

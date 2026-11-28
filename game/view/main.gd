@@ -1,59 +1,78 @@
 extends Node3D
-## Phase 0 entry point. It wires the deterministic sim to the view, the
-## camera, touch input and the HUD.
+## Game controller. It wires the deterministic sim to the views, the AI,
+## touch input and the HUD, and turns taps into commands.
 ##
 ## Optional user args (after `--`), used for automated screenshots:
-##   --screenshot=<path.png> --frames=<n> --select=<n> --move-to=<x>,<z>
-##   --focus=<x>,<z> --zoom=<size>
+##   --autostart                skip the start menu
+##   --warp=<ticks>             fast-forward the match (an AI plays for you)
+##   --ai0                      let an AI keep playing for you
+##   --screenshot=<path.png> --frames=<n>
+##   --focus=<x>,<z> --zoom=<size> --select=<own unit type id|all>
+##   --dialog=cards|ministers|menu
 
-const MAP_W := 160
-const MAP_H := 160
-const MAP_SEED := 20261128
-const SIM_SEED := 4242
-const LOCAL_PLAYER := 0
+const MAP_W := 144
+const MAP_H := 144
+const LOCAL := 0
 const INPUT_DELAY_TICKS := 1
-const START_UNITS := 150
 
 var world: SimWorld
-var bots: Array[DemoBot] = []
+var ai: SkirmishAI
+var ai_self: SkirmishAI = null
 var unit_view: UnitView
+var structure_view: StructureView
 var map_view: MapView
+var effects: Effects
 var rig: CameraRig
 var touch: TouchInput
 var hud: Hud
-var selected: Dictionary = {} ## unit id -> true (view-side only, not sim state)
+
+var selected: Dictionary = {} ## entity id -> true
+var running := false
+var placing := -1 ## building type being placed, or -1
+var place_tile := Vector2i(-1, -1)
+var amove_mode := false
 
 var _accum := 0.0
 var _tick_dt := 1.0 / SimWorld.TICK_RATE
 var _sim_ms := 0.0
-var _sim_ms_peak := 0.0
 var _marker: MeshInstance3D
+var _marker_mat: StandardMaterial3D
 var _marker_t := 0.0
 var _args: Dictionary = {}
 var _frame := 0
+var _ui_t := 0.0
+var _idle_cursor := -1
+var _alert_t := 0.0
+var _last_alert := -100000
+var _game_over_shown := false
 
 
 func _ready() -> void:
 	_parse_args()
-	var map := SimMap.generate(MAP_W, MAP_H, MAP_SEED)
-	world = SimWorld.new(map, SIM_SEED)
-	var s0 := map.starts[0]
-	var s1 := map.starts[1]
-	world.queue_command({"t": "spawn", "p": 0, "n": START_UNITS, "x": s0.x + 5, "y": s0.y}, 0)
-	world.queue_command({"t": "spawn", "p": 1, "n": START_UNITS, "x": s1.x - 5, "y": s1.y}, 0)
-	bots.append(DemoBot.new(1, 777))
+	var map_seed := GameConfig.map_seed if GameConfig.map_seed != 0 else int(Time.get_unix_time_from_system()) % 100000
+	if _args.has("seed"):
+		map_seed = int(_args["seed"])
+	var map := SimMap.generate(MAP_W, MAP_H, map_seed)
+	world = SimWorld.new(map, map_seed * 7 + 3)
+	world.setup_skirmish(2)
 
 	_build_environment()
 	map_view = MapView.new()
 	add_child(map_view)
-	map_view.build(map, MAP_SEED)
+	map_view.build(map, map_seed)
+	structure_view = StructureView.new()
+	add_child(structure_view)
+	structure_view.setup(world)
 	unit_view = UnitView.new()
 	add_child(unit_view)
+	unit_view.setup(world)
+	effects = Effects.new()
+	add_child(effects)
 
 	rig = CameraRig.new()
 	rig.bounds = Rect2(0, 0, MAP_W, MAP_H)
 	add_child(rig)
-	rig.focus_on(Vector3(s0.x + 6, 0, s0.y))
+	_focus_home()
 
 	hud = Hud.new()
 	add_child(hud)
@@ -61,35 +80,55 @@ func _ready() -> void:
 	touch.rig = rig
 	touch.hud = hud
 	add_child(touch)
+	_connect_signals()
 
-	touch.tapped.connect(_on_tap)
-	touch.double_tapped.connect(_on_double_tap)
-	touch.command.connect(_on_command)
-	touch.box_changed.connect(func(r: Rect2, a: bool) -> void: hud.show_box(r, a))
-	touch.box_finished.connect(_on_box)
-	hud.box_mode_toggled.connect(func(on: bool) -> void: touch.box_mode = on)
-	hud.select_all_pressed.connect(_select_all)
-	hud.clear_pressed.connect(_clear_selection)
-	hud.rotate_pressed.connect(func(d: int) -> void: rig.rotate_step(d))
-	hud.home_pressed.connect(func() -> void: rig.focus_on(Vector3(s0.x + 6, 0, s0.y)))
-	hud.spawn_pressed.connect(_spawn_more)
-
-	_marker = MeshInstance3D.new()
-	var mmat := StandardMaterial3D.new()
-	mmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mmat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mmat.albedo_color = Color(0.55, 1.0, 0.9, 0.9)
+	_marker_mat = StandardMaterial3D.new()
+	_marker_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_marker_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_marker_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var rm := MeshKit.ring(0.5, 0.7, 20)
-	rm.surface_set_material(0, mmat)
+	rm.surface_set_material(0, _marker_mat)
+	_marker = MeshInstance3D.new()
 	_marker.mesh = rm
 	_marker.visible = false
 	add_child(_marker)
 
-	# Run tick 0 so the spawns exist before the first frame.
-	world.step()
-	unit_view.snapshot(world)
+	unit_view.snapshot()
+	structure_view.sync(0.0)
+	if GameConfig.skip_menu or _args.has("autostart"):
+		_start(GameConfig.difficulty)
+	else:
+		hud.show_start_menu()
 	_apply_scripted_args()
+
+
+func _connect_signals() -> void:
+	touch.tapped.connect(_on_tap)
+	touch.double_tapped.connect(_on_double_tap)
+	touch.command.connect(_on_right_click)
+	touch.box_changed.connect(hud.show_box)
+	touch.box_finished.connect(_on_box)
+	touch.hovered.connect(_on_hover)
+	hud.box_mode_toggled.connect(func(on: bool) -> void: touch.box_mode = on)
+	hud.command_pressed.connect(_on_command_button)
+	hud.util_pressed.connect(_on_util)
+	hud.card_chosen.connect(func(k: int) -> void: _send({"t": "ship", "c": k}))
+	hud.minister_chosen.connect(_on_minister)
+	hud.start_game.connect(_start)
+	hud.restart_pressed.connect(_restart)
+	hud.resign_pressed.connect(func() -> void: _send({"t": "resign"}))
+
+
+func _start(difficulty: int) -> void:
+	GameConfig.difficulty = difficulty
+	ai = SkirmishAI.new(1, world.rng.state ^ 0x5bd1e995, difficulty)
+	running = true
+	hud.toast("Gather resources, build up, and destroy the enemy Town Hall!", 4.0)
+
+
+func _restart() -> void:
+	GameConfig.skip_menu = true
+	get_tree().reload_current_scene()
 
 
 func _build_environment() -> void:
@@ -104,7 +143,6 @@ func _build_environment() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
-
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-55, -30, 0)
 	sun.light_color = Color("fff1d6")
@@ -117,142 +155,643 @@ func _build_environment() -> void:
 	add_child(sun)
 
 
+# --- Frame loop ---------------------------------------------------------------
+
 func _process(delta: float) -> void:
-	_accum += delta
-	var steps := 0
-	while _accum >= _tick_dt and steps < 4:
-		for b in bots:
-			b.think(world)
-		var t0 := Time.get_ticks_usec()
-		world.step()
-		var ms := (Time.get_ticks_usec() - t0) / 1000.0
-		_sim_ms = lerpf(_sim_ms, ms, 0.1)
-		_sim_ms_peak = maxf(_sim_ms_peak * 0.995, ms)
-		unit_view.snapshot(world)
-		_accum -= _tick_dt
-		steps += 1
-	if steps == 4:
-		_accum = 0.0
-	unit_view.render(clampf(_accum / _tick_dt, 0.0, 1.0), delta, selected)
-
-	if _marker.visible:
-		_marker_t += delta
-		var k := _marker_t / 0.7
-		_marker.scale = Vector3.ONE * (1.0 + k * 0.6)
-		(_marker.mesh.surface_get_material(0) as StandardMaterial3D).albedo_color.a = 0.9 * (1.0 - k)
-		if k >= 1.0:
-			_marker.visible = false
-
-	if _frame % 10 == 0:
-		hud.set_stats("FPS %d   units %d   tick %d\nsim %.2f ms (peak %.1f)   hash %08x" % [
-			Engine.get_frames_per_second(), world.unit_count, world.tick,
-			_sim_ms, _sim_ms_peak, world.state_hash()])
+	if running:
+		_accum += delta
+		var steps := 0
+		while _accum >= _tick_dt and steps < 4:
+			_sim_step()
+			_accum -= _tick_dt
+			steps += 1
+		if steps == 4:
+			_accum = 0.0
+	var alpha := clampf(_accum / _tick_dt, 0.0, 1.0)
+	unit_view.render(alpha, delta, selected)
+	structure_view.sync(delta)
+	_update_marker(delta)
+	_alert_t = maxf(_alert_t - delta, 0.0)
+	hud.update_top(world.players[LOCAL], _alert_t > 0.0)
+	_ui_t -= delta
+	if _ui_t <= 0.0:
+		_ui_t = 0.25
+		_refresh_selection_ui()
+	if _frame % 15 == 0:
+		hud.set_stats("FPS %d  sim %.1f ms  tick %d  #%08x" % [
+			Engine.get_frames_per_second(), _sim_ms, world.tick, world.state_hash()])
 	_frame += 1
 	_check_screenshot()
 
 
-# --- Selection & orders -------------------------------------------------------
+func _sim_step() -> void:
+	if ai != null:
+		ai.think(world)
+	if ai_self != null:
+		ai_self.think(world)
+	var t0 := Time.get_ticks_usec()
+	world.step()
+	_sim_ms = lerpf(_sim_ms, (Time.get_ticks_usec() - t0) / 1000.0, 0.1)
+	unit_view.snapshot()
+	_handle_events()
+	for id in selected.keys():
+		if world.e_alive[id] == 0:
+			selected.erase(id)
 
-func _unit_at_screen(pos: Vector2, own_only: bool) -> int:
-	var best := -1
-	var best_d := 34.0 * maxf(1.0, 24.0 / rig.zoom)
+
+func _handle_events() -> void:
+	for ev: Array in world.events:
+		match ev[0]:
+			"shot":
+				_fx_shot(ev[1], ev[2], ev[3] == 1)
+			"death":
+				var id: int = ev[1]
+				var p := Vector3(world.e_x[id] / 1000.0, 0, world.e_y[id] / 1000.0)
+				match world.e_kind[id]:
+					Defs.K_UNIT:
+						unit_view.add_corpse(id)
+						effects.dust(p, 3, 0.8)
+					Defs.K_BUILDING:
+						var sz: float = Defs.BUILDINGS[world.e_type[id]]["size"]
+						for k in 5:
+							effects.dust(p + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * sz * 0.4, 5, sz * 0.7,
+								Color(0.6, 0.55, 0.5, 0.85))
+						if world.e_owner[id] == LOCAL:
+							hud.toast("%s destroyed!" % Defs.BUILDINGS[world.e_type[id]]["name"])
+			"tree":
+				map_view.hide_tree(ev[1], ev[2])
+				effects.dust(Vector3(ev[1] + 0.5, 0.6, ev[2] + 0.5), 4, 0.8, Color(0.35, 0.6, 0.3, 0.9))
+			"built":
+				var b: int = ev[1]
+				effects.dust(Vector3(world.e_x[b] / 1000.0, 0, world.e_y[b] / 1000.0), 6, 1.5)
+				if world.e_owner[b] == LOCAL:
+					hud.toast("%s completed" % Defs.BUILDINGS[world.e_type[b]]["name"])
+			"ship":
+				if ev[1] == LOCAL:
+					var hall := world._first_hall(LOCAL)
+					if hall >= 0:
+						effects.sparkle(Vector3(world.e_x[hall] / 1000.0, 1.0, world.e_y[hall] / 1000.0))
+					hud.toast("Shipment arrived: %s" % Defs.CARDS[ev[2]]["name"])
+			"age":
+				if ev[1] == LOCAL:
+					var hall := world._first_hall(LOCAL)
+					if hall >= 0:
+						effects.sparkle(Vector3(world.e_x[hall] / 1000.0, 1.5, world.e_y[hall] / 1000.0))
+					hud.toast("You have reached the %s Age!" % Defs.AGE_NAMES[ev[2]], 3.5)
+				else:
+					hud.toast("The enemy has reached the %s Age" % Defs.AGE_NAMES[ev[2]])
+			"game_over":
+				_on_game_over(ev[1])
+
+
+func _fx_shot(a: int, t: int, ranged: bool) -> void:
+	if a >= world.entity_count or t >= world.entity_count:
+		return
+	var tp := Vector3(world.e_x[t] / 1000.0, 0.5, world.e_y[t] / 1000.0)
+	if world.e_owner[t] == LOCAL and world.e_owner[a] != LOCAL:
+		_alert_t = 3.0
+		if world.tick - _last_alert > 300:
+			_last_alert = world.tick
+			hud.toast("You are under attack!")
+	if world.e_kind[a] == Defs.K_BUILDING:
+		var bp := Vector3(world.e_x[a] / 1000.0, 2.4, world.e_y[a] / 1000.0)
+		effects.smoke(bp, (tp - bp).normalized())
+		return
+	if not ranged:
+		if randf() < 0.4:
+			effects.dust(tp + Vector3(0, -0.4, 0), 1, 0.5)
+		return
+	var ap := unit_view.world_pos(a, 1.0)
+	var dir := (tp - ap)
+	dir.y = 0
+	dir = dir.normalized()
+	var arty := (int(Defs.UNITS[world.e_type[a]]["tags"]) & Defs.T_ARTILLERY) != 0
+	var cav := (int(Defs.UNITS[world.e_type[a]]["tags"]) & Defs.T_CAVALRY) != 0
+	var muzzle := ap + dir * (0.9 if arty else 0.45) + Vector3(0, 0.55 if arty else (1.4 if cav else 0.75), 0)
+	effects.smoke(muzzle, dir, arty)
+	if arty:
+		effects.dust(tp + Vector3(0, -0.4, 0), 6, 1.2, Color(0.55, 0.45, 0.35, 0.9))
+
+
+# --- Picking ------------------------------------------------------------------
+
+func _pick(pos: Vector2) -> Dictionary:
 	var alpha := clampf(_accum / _tick_dt, 0.0, 1.0)
-	for i in unit_view.unit_count():
-		if own_only and unit_view.owner_of(i) != LOCAL_PLAYER:
+	var best := -1
+	var best_d := 30.0 * maxf(1.0, 20.0 / rig.zoom)
+	for i in world.entity_count:
+		if world.e_alive[i] == 0 or world.e_kind[i] != Defs.K_UNIT:
 			continue
-		var wp := unit_view.world_pos(i, alpha) + Vector3(0, 0.45, 0)
-		if rig.cam.is_position_behind(wp):
-			continue
+		var big := world.e_radius[i] > 350
+		var wp := unit_view.world_pos(i, alpha) + Vector3(0, 0.8 if big else 0.5, 0)
 		var d := rig.cam.unproject_position(wp).distance_to(pos)
-		if d < best_d:
+		if d < best_d * (1.4 if big else 1.0):
 			best_d = d
 			best = i
-	return best
+	if best >= 0:
+		return {"kind": "unit", "id": best, "point": rig.ground_point(pos)}
+	var g := rig.ground_point(pos)
+	# Buildings: test the footprint at ground level and at roof height.
+	for h in [0.0, 1.2]:
+		var gp := _plane_point(pos, h)
+		for b in world.building_ids:
+			if world.e_alive[b] == 1 and world.dist_to(b, int(gp.x * 1000), int(gp.z * 1000)) == 0:
+				return {"kind": "building", "id": b, "point": g}
+	for n in world.node_ids:
+		if world.e_alive[n] == 1 and world.dist_to(n, int(g.x * 1000), int(g.z * 1000)) < 350:
+			return {"kind": "node", "id": n, "point": g}
+	for h in [0.0, 0.8]:
+		var tp := _plane_point(pos, h)
+		var tx := int(floor(tp.x))
+		var ty := int(floor(tp.z))
+		if world.map.is_tree(tx, ty):
+			return {"kind": "tree", "tile": Vector2i(tx, ty), "point": g}
+	return {"kind": "ground", "point": g}
 
+
+func _plane_point(screen: Vector2, h: float) -> Vector3:
+	var o := rig.cam.project_ray_origin(screen)
+	var d := rig.cam.project_ray_normal(screen)
+	if absf(d.y) < 0.0001:
+		return o
+	return o + d * ((h - o.y) / d.y)
+
+
+# --- Selection helpers ----------------------------------------------------------
+
+func _own_units() -> Array[int]:
+	var out: Array[int] = []
+	for id in selected:
+		if world.e_alive[id] == 1 and world.e_kind[id] == Defs.K_UNIT and world.e_owner[id] == LOCAL:
+			out.append(id)
+	out.sort()
+	return out
+
+
+func _own_villagers() -> Array[int]:
+	var out: Array[int] = []
+	for id in _own_units():
+		if world.e_type[id] == Defs.U_VILLAGER:
+			out.append(id)
+	return out
+
+
+func _selected_building() -> int:
+	for id in selected:
+		if world.e_alive[id] == 1 and world.e_kind[id] == Defs.K_BUILDING:
+			return id
+	return -1
+
+
+func _select(ids: Array) -> void:
+	selected.clear()
+	for i in ids:
+		selected[i] = true
+	placing = -1
+	amove_mode = false
+	structure_view.hide_ghost()
+	hud.show_placement(false)
+	_ui_t = 0.0
+
+
+func _send(cmd: Dictionary) -> void:
+	cmd["p"] = LOCAL
+	world.queue_command(cmd, world.tick + INPUT_DELAY_TICKS)
+
+
+func _marker_at(p: Vector3, col: Color) -> void:
+	_marker.position = Vector3(p.x, 0.05, p.z)
+	_marker.visible = true
+	_marker_t = 0.0
+	_marker_mat.albedo_color = col
+
+
+func _update_marker(delta: float) -> void:
+	if not _marker.visible:
+		return
+	_marker_t += delta
+	var k := _marker_t / 0.7
+	_marker.scale = Vector3.ONE * (1.0 + k * 0.6)
+	_marker_mat.albedo_color.a = 0.9 * (1.0 - k)
+	if k >= 1.0:
+		_marker.visible = false
+
+
+# --- Input --------------------------------------------------------------------
 
 func _on_tap(pos: Vector2, from_mouse: bool) -> void:
-	var u := _unit_at_screen(pos, true)
-	if u >= 0:
-		selected = {u: true}
-	elif from_mouse:
-		selected.clear()
-	elif not selected.is_empty():
-		_issue_move(pos)
-	hud.set_selection(selected.size())
+	if not running:
+		return
+	var hit := _pick(pos)
+	if placing >= 0:
+		_set_place_tile(hit["point"])
+		if from_mouse:
+			_confirm_place()
+		return
+	if amove_mode and not _own_units().is_empty():
+		amove_mode = false
+		_issue(hit, true)
+		return
+	match hit["kind"]:
+		"unit":
+			var id: int = hit["id"]
+			if world.e_owner[id] == LOCAL or from_mouse or _own_units().is_empty():
+				_select([id])
+			else:
+				_issue(hit)
+		"building":
+			var b: int = hit["id"]
+			var vills := _own_villagers()
+			var own := world.e_owner[b] == LOCAL
+			if own and not vills.is_empty() and not from_mouse and (world.e_state[b] == SimWorld.BS_FOUNDATION \
+					or Defs.BUILDINGS[world.e_type[b]].has("src")):
+				_issue(hit)
+			elif not own and not _own_units().is_empty() and not from_mouse:
+				_issue(hit)
+			else:
+				_select([b])
+		"node", "tree":
+			if from_mouse or (_own_villagers().is_empty() and _selected_building() < 0):
+				if hit["kind"] == "node":
+					_select([hit["id"]])
+				elif from_mouse:
+					_select([])
+			else:
+				_issue(hit)
+		"ground":
+			if from_mouse:
+				_select([])
+			elif not _own_units().is_empty() or _selected_building() >= 0:
+				_issue(hit)
+
+
+func _on_right_click(pos: Vector2) -> void:
+	if not running:
+		return
+	if placing >= 0:
+		_cancel_place()
+		return
+	_issue(_pick(pos))
+
+
+func _on_hover(pos: Vector2) -> void:
+	if placing >= 0:
+		_set_place_tile(rig.ground_point(pos))
+
+
+## Issues the context command for the current selection at a pick result.
+func _issue(hit: Dictionary, attack_move: bool = false) -> void:
+	var units := _own_units()
+	var p: Vector3 = hit["point"]
+	var kind: String = hit["kind"]
+	if units.is_empty():
+		var b := _selected_building()
+		if b >= 0 and world.e_owner[b] == LOCAL:
+			var rp := p
+			if kind == "node" or kind == "building":
+				var e: int = hit["id"]
+				rp = Vector3(world.e_x[e] / 1000.0, 0, world.e_y[e] / 1000.0)
+			elif kind == "tree":
+				var t: Vector2i = hit["tile"]
+				rp = Vector3(t.x + 0.5, 0, t.y + 0.5)
+			_send({"t": "rally", "e": b, "x": int(rp.x * 1000), "y": int(rp.z * 1000)})
+			_marker_at(rp, Color(1.0, 0.85, 0.3))
+		return
+	var vills := _own_villagers()
+	match kind:
+		"unit", "building":
+			var e: int = hit["id"]
+			if world.is_enemy(LOCAL, world.e_owner[e]):
+				_send({"t": "attack", "u": units, "e": e})
+				_marker_at(Vector3(world.e_x[e] / 1000.0, 0, world.e_y[e] / 1000.0), Color(1.0, 0.35, 0.3))
+				return
+			if kind == "building" and not vills.is_empty():
+				_send({"t": "repair", "u": vills, "e": e})
+				_marker_at(Vector3(world.e_x[e] / 1000.0, 0, world.e_y[e] / 1000.0), Color(1.0, 0.85, 0.3))
+				return
+		"node":
+			if not vills.is_empty():
+				_send({"t": "gather", "u": vills, "e": hit["id"]})
+				_marker_at(p, Color(1.0, 0.85, 0.3))
+				_move_rest(units, vills, p)
+				return
+		"tree":
+			if not vills.is_empty():
+				var t: Vector2i = hit["tile"]
+				_send({"t": "gather", "u": vills, "tx": t.x, "ty": t.y})
+				_marker_at(Vector3(t.x + 0.5, 0, t.y + 0.5), Color(1.0, 0.85, 0.3))
+				_move_rest(units, vills, p)
+				return
+	_send({"t": "move", "u": units, "x": clampi(int(p.x * 1000), 0, MAP_W * 1000 - 1),
+		"y": clampi(int(p.z * 1000), 0, MAP_H * 1000 - 1), "am": 1 if attack_move else 0})
+	_marker_at(p, Color(1.0, 0.4, 0.3) if attack_move else Color(0.55, 1.0, 0.9))
+
+
+## Moves the non-villagers of a mixed selection.
+func _move_rest(units: Array[int], vills: Array[int], p: Vector3) -> void:
+	var rest: Array[int] = []
+	for u in units:
+		if not vills.has(u):
+			rest.append(u)
+	if not rest.is_empty():
+		_send({"t": "move", "u": rest, "x": int(p.x * 1000), "y": int(p.z * 1000)})
 
 
 func _on_double_tap(pos: Vector2) -> void:
-	var u := _unit_at_screen(pos, true)
-	if u < 0:
+	var hit := _pick(pos)
+	if hit["kind"] != "unit":
 		return
-	# Every unit of the same owner and type that's visible on screen.
+	var u: int = hit["id"]
+	if world.e_owner[u] != LOCAL:
+		return
 	var rect := get_viewport().get_visible_rect()
 	var alpha := clampf(_accum / _tick_dt, 0.0, 1.0)
-	selected.clear()
-	for i in unit_view.unit_count():
-		if world.u_owner[i] != LOCAL_PLAYER or world.u_type[i] != world.u_type[u]:
-			continue
-		if rect.has_point(rig.cam.unproject_position(unit_view.world_pos(i, alpha))):
-			selected[i] = true
-	hud.set_selection(selected.size())
+	var ids: Array = []
+	for i in world.entity_count:
+		if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT and world.e_owner[i] == LOCAL \
+				and world.e_type[i] == world.e_type[u]:
+			if rect.has_point(rig.cam.unproject_position(unit_view.world_pos(i, alpha))):
+				ids.append(i)
+	_select(ids)
 
 
 func _on_box(rect: Rect2) -> void:
 	var alpha := clampf(_accum / _tick_dt, 0.0, 1.0)
-	selected.clear()
-	for i in unit_view.unit_count():
-		if world.u_owner[i] != LOCAL_PLAYER:
+	var ids: Array = []
+	var military: Array = []
+	for i in world.entity_count:
+		if world.e_alive[i] == 0 or world.e_kind[i] != Defs.K_UNIT or world.e_owner[i] != LOCAL:
 			continue
 		var sp := rig.cam.unproject_position(unit_view.world_pos(i, alpha) + Vector3(0, 0.4, 0))
-		if rect.grow(6.0).has_point(sp):
-			selected[i] = true
-	hud.set_selection(selected.size())
+		if rect.grow(8.0).has_point(sp):
+			ids.append(i)
+			if world.e_type[i] != Defs.U_VILLAGER:
+				military.append(i)
+	# Boxing an army with a few villagers in it selects just the army.
+	_select(military if military.size() >= 3 and military.size() * 2 >= ids.size() else ids)
 
 
-func _on_command(pos: Vector2) -> void:
-	if not selected.is_empty():
-		_issue_move(pos)
+# --- HUD actions ----------------------------------------------------------------
+
+func _on_command_button(action: String, arg: int) -> void:
+	var pl := world.players[LOCAL]
+	match action:
+		"build":
+			var d: Dictionary = Defs.BUILDINGS[arg]
+			if not pl.can_afford(d["cost"]):
+				hud.toast("Not enough resources for a %s (%s)" % [d["name"], Defs.cost_text(d["cost"])])
+				return
+			placing = arg
+			place_tile = Vector2i(-1, -1)
+			hud.show_placement(true)
+			var c := rig.ground_point(get_viewport().get_visible_rect().size * 0.5)
+			_set_place_tile(c)
+		"train":
+			var b := _selected_building()
+			var ud: Dictionary = Defs.UNITS[arg]
+			if not pl.can_afford(ud["cost"]):
+				hud.toast("Not enough resources for a %s (%s)" % [ud["name"], Defs.cost_text(ud["cost"])])
+				return
+			if pl.pop + int(ud["pop"]) > pl.pop_cap:
+				hud.toast("Population limit reached - build Houses")
+			_send({"t": "train", "e": b, "ut": arg, "n": 1})
+		"cancel":
+			_send({"t": "cancel", "e": _selected_building()})
+		"age":
+			if pl.aging_left > 0 or pl.age >= Defs.MAX_AGE:
+				return
+			if not pl.can_afford(Defs.AGE_COST[pl.age + 1]):
+				hud.toast("Advancing needs %s" % Defs.cost_text(Defs.AGE_COST[pl.age + 1]))
+				return
+			hud.show_ministers(pl.age + 1)
+		"stop":
+			_send({"t": "stop", "u": _own_units()})
+		"amove":
+			amove_mode = not amove_mode
+			if amove_mode:
+				hud.toast("Tap where to attack-move")
+		"gather_hint":
+			hud.toast("Tap berries, elk, trees or a mine to gather")
+	_ui_t = 0.0
 
 
-func _issue_move(screen_pos: Vector2) -> void:
-	var gp := rig.ground_point(screen_pos)
-	_issue_move_world(gp)
+func _on_minister(idx: int) -> void:
+	var hall := _selected_building()
+	if hall < 0 or world.e_type[hall] != Defs.B_TOWN_HALL:
+		hall = world._first_hall(LOCAL)
+	_send({"t": "age", "e": hall, "m": idx})
 
 
-func _issue_move_world(gp: Vector3) -> void:
-	var ids: Array[int] = []
-	for k in selected:
-		ids.append(int(k))
+func _on_util(action: String) -> void:
+	match action:
+		"ship":
+			var pl := world.players[LOCAL]
+			if pl.renown >= pl.ship_cost() and pl.ship_card == SimWorld.NO_ID:
+				hud.show_cards(pl)
+		"menu":
+			hud.show_pause_menu()
+		"idle":
+			_next_idle()
+		"army":
+			var ids: Array = []
+			for i in world.entity_count:
+				if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT and world.e_owner[i] == LOCAL \
+						and world.e_type[i] != Defs.U_VILLAGER:
+					ids.append(i)
+			_select(ids)
+			if ids.is_empty():
+				hud.toast("No army yet - build a Barracks")
+		"home":
+			_focus_home()
+		"place_ok":
+			_confirm_place()
+		"place_cancel":
+			_cancel_place()
+
+
+func _next_idle() -> void:
+	var idle: Array[int] = []
+	for i in world.entity_count:
+		if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT and world.e_owner[i] == LOCAL \
+				and world.e_type[i] == Defs.U_VILLAGER and world.e_task[i] == SimWorld.TK_IDLE:
+			idle.append(i)
+	if idle.is_empty():
+		hud.toast("No idle Settlers")
+		return
+	var pick := idle[0]
+	for i in idle:
+		if i > _idle_cursor:
+			pick = i
+			break
+	_idle_cursor = pick
+	_select([pick])
+	rig.focus_on(unit_view.world_pos(pick, 1.0))
+
+
+func _focus_home() -> void:
+	var hall := world._first_hall(LOCAL)
+	if hall >= 0:
+		var side := 4.0 if world.e_x[hall] < MAP_W * 500 else -4.0
+		rig.focus_on(Vector3(world.e_x[hall] / 1000.0 + side, 0, world.e_y[hall] / 1000.0))
+
+
+func _set_place_tile(p: Vector3) -> void:
+	var sz: int = Defs.BUILDINGS[placing]["size"]
+	place_tile = Vector2i(int(floor(p.x - sz * 0.5 + 0.5)), int(floor(p.z - sz * 0.5 + 0.5)))
+	structure_view.show_ghost(placing, place_tile.x, place_tile.y,
+		world.can_place(LOCAL, placing, place_tile.x, place_tile.y), LOCAL)
+
+
+func _confirm_place() -> void:
+	if placing < 0 or place_tile.x < 0:
+		return
+	if not world.can_place(LOCAL, placing, place_tile.x, place_tile.y):
+		hud.toast("Can't build there")
+		return
+	var vills := _own_villagers()
+	if vills.is_empty():
+		_cancel_place()
+		return
+	_send({"t": "build", "u": vills, "b": placing, "tx": place_tile.x, "ty": place_tile.y})
+	var sz: int = Defs.BUILDINGS[placing]["size"]
+	_marker_at(Vector3(place_tile.x + sz * 0.5, 0, place_tile.y + sz * 0.5), Color(1.0, 0.85, 0.3))
+	_cancel_place()
+
+
+func _cancel_place() -> void:
+	placing = -1
+	structure_view.hide_ghost()
+	hud.show_placement(false)
+
+
+func _on_game_over(winner: int) -> void:
+	if _game_over_shown:
+		return
+	_game_over_shown = true
+	var pl := world.players[LOCAL]
+	var mins := world.tick / 600
+	var secs := (world.tick / 10) % 60
+	var summary := "Time %d:%02d   Kills %d   Losses %d   Shipments %d\nGathered: %d food, %d wood, %d gold" % [
+		mins, secs, pl.kills, pl.losses, pl.ships_sent,
+		pl.gathered[0] / Fx.ONE, pl.gathered[1] / Fx.ONE, pl.gathered[2] / Fx.ONE]
+	hud.show_game_over(winner == LOCAL, summary)
+
+
+# --- Selection panel & command card -------------------------------------------
+
+func _task_text(i: int) -> String:
+	match world.e_task[i]:
+		SimWorld.TK_IDLE:
+			return "Idle"
+		SimWorld.TK_MOVE:
+			return "Moving"
+		SimWorld.TK_AMOVE:
+			return "Attack-moving"
+		SimWorld.TK_ATTACK:
+			return "Attacking"
+		SimWorld.TK_BUILD:
+			return "Building"
+		SimWorld.TK_GATHER:
+			var src := world._gather_src(i)
+			return "Gathering %s" % Defs.RES_NAMES[Defs.SRC_RES[src]] if src >= 0 else "Gathering"
+	return ""
+
+
+func _refresh_selection_ui() -> void:
+	var pl := world.players[LOCAL]
+	var cmds: Array = []
+	if selected.is_empty():
+		hud.show_selection("", -1.0, "")
+		hud.set_commands(cmds)
+		if placing >= 0:
+			structure_view.show_ghost(placing, place_tile.x, place_tile.y,
+				world.can_place(LOCAL, placing, place_tile.x, place_tile.y), LOCAL)
+		structure_view.hide_flag()
+		return
+	var ids: Array = selected.keys()
 	ids.sort()
-	# Floats become integers here, at the edge of the sim. The command is what
-	# would be sent over the network.
-	world.queue_command({
-		"t": "move", "p": LOCAL_PLAYER, "u": ids,
-		"x": clampi(int(gp.x * 1000.0), 0, MAP_W * 1000 - 1),
-		"y": clampi(int(gp.z * 1000.0), 0, MAP_H * 1000 - 1),
-	}, world.tick + INPUT_DELAY_TICKS)
-	_marker.position = Vector3(gp.x, 0.05, gp.z)
-	_marker.visible = true
-	_marker_t = 0.0
-
-
-func _select_all() -> void:
-	selected.clear()
-	for i in world.unit_count:
-		if world.u_alive[i] == 1 and world.u_owner[i] == LOCAL_PLAYER:
-			selected[i] = true
-	hud.set_selection(selected.size())
-
-
-func _clear_selection() -> void:
-	selected.clear()
-	hud.set_selection(0)
-
-
-func _spawn_more() -> void:
-	var gp := rig.ground_point(get_viewport().get_visible_rect().size * 0.5)
-	world.queue_command({"t": "spawn", "p": LOCAL_PLAYER, "n": 100,
-		"x": int(gp.x), "y": int(gp.z)}, world.tick + INPUT_DELAY_TICKS)
+	var first: int = ids[0]
+	var kind := world.e_kind[first]
+	structure_view.hide_flag()
+	if kind == Defs.K_UNIT:
+		var own := world.e_owner[first] == LOCAL
+		if ids.size() == 1:
+			var d: Dictionary = Defs.UNITS[world.e_type[first]]
+			var info := "%s\n%s" % [_task_text(first), d["desc"]]
+			if not own:
+				info = "Enemy  -  " + info
+			hud.show_selection("%s   %d/%d" % [d["name"], world.e_hp[first], world.e_maxhp[first]],
+				float(world.e_hp[first]) / world.e_maxhp[first], info)
+		else:
+			var counts := {}
+			var hp := 0
+			var mhp := 0
+			for i in ids:
+				var n: String = Defs.UNITS[world.e_type[i]]["short"]
+				counts[n] = int(counts.get(n, 0)) + 1
+				hp += world.e_hp[i]
+				mhp += world.e_maxhp[i]
+			var parts: PackedStringArray = []
+			for n in counts:
+				parts.append("%d %s" % [counts[n], n])
+			hud.show_selection("%d units" % ids.size(), float(hp) / maxf(mhp, 1), ", ".join(parts))
+		if own:
+			if not _own_villagers().is_empty():
+				for bt in Defs.BUILD_MENU:
+					var bd: Dictionary = Defs.BUILDINGS[bt]
+					var age_ok := int(bd["age"]) <= pl.age
+					cmds.append({"label": bd["name"], "sub": Defs.cost_text(bd["cost"]) if age_ok else Defs.AGE_NAMES[bd["age"]] + " Age",
+						"action": "build", "arg": bt, "enabled": age_ok})
+			if _own_units().size() > _own_villagers().size():
+				cmds.append({"label": "Attack", "sub": "move", "action": "amove", "toggled": amove_mode})
+			cmds.append({"label": "Stop", "action": "stop"})
+	elif kind == Defs.K_BUILDING:
+		var b := first
+		var bd: Dictionary = Defs.BUILDINGS[world.e_type[b]]
+		var own := world.e_owner[b] == LOCAL
+		var info := ""
+		if world.e_state[b] == SimWorld.BS_FOUNDATION:
+			info = "Under construction: %d%%" % (world.e_prog[b] * 100 / int(bd["time"]))
+		else:
+			info = bd["desc"]
+			var q: Array = world.queues.get(b, [])
+			if not q.is_empty():
+				var ud: Dictionary = Defs.UNITS[q[0]]
+				info += "\nTraining %s  %d%%" % [ud["name"], world.e_prog[b] * 100 / int(ud["time"])]
+				if world.e_prog[b] == 0 and pl.pop + int(ud["pop"]) > pl.pop_cap and own:
+					info += "  (need Houses!)"
+				if q.size() > 1:
+					info += "  +%d queued" % (q.size() - 1)
+			if own and world.rally.has(b):
+				var rp: Vector2i = world.rally[b]
+				structure_view.show_flag(Vector3(rp.x / 1000.0, 0, rp.y / 1000.0))
+			if own and not (bd["trains"] as Array).is_empty():
+				info += "\nTap the map to set a rally point."
+		if not own:
+			info = "Enemy  -  " + info
+		hud.show_selection("%s   %d/%d" % [bd["name"], world.e_hp[b], world.e_maxhp[b]],
+			float(world.e_hp[b]) / world.e_maxhp[b], info)
+		if own and world.e_state[b] == SimWorld.BS_ACTIVE:
+			var q: Array = world.queues.get(b, [])
+			for ut: int in bd["trains"]:
+				var ud: Dictionary = Defs.UNITS[ut]
+				var age_ok := int(ud["age"]) <= pl.age
+				cmds.append({"label": ud["short"], "sub": Defs.cost_text(ud["cost"]) if age_ok else Defs.AGE_NAMES[ud["age"]] + " Age",
+					"action": "train", "arg": ut, "enabled": age_ok, "badge": q.count(ut)})
+			if world.e_type[b] == Defs.B_TOWN_HALL:
+				if pl.age < Defs.MAX_AGE:
+					var label := "Age Up"
+					var sub := "%s" % Defs.cost_text(Defs.AGE_COST[pl.age + 1])
+					if pl.aging_left > 0:
+						sub = "advancing..."
+					cmds.append({"label": label, "sub": sub, "action": "age", "enabled": pl.aging_left == 0})
+			if not q.is_empty():
+				cmds.append({"label": "Cancel", "sub": "last", "action": "cancel"})
+	elif kind == Defs.K_RESOURCE:
+		var nd: Dictionary = Defs.NODES[world.e_type[first]]
+		hud.show_selection(nd["name"], -1.0, "%d %s left" % [world.e_prog[first] / Fx.ONE,
+			Defs.RES_NAMES[Defs.SRC_RES[nd["src"]]]])
+	hud.set_commands(cmds)
 
 
 # --- Automation (screenshots for CI and docs) ---------------------------------
@@ -264,20 +803,62 @@ func _parse_args() -> void:
 
 
 func _apply_scripted_args() -> void:
+	if _args.has("warp"):
+		var helper := SkirmishAI.new(LOCAL, 4242, SkirmishAI.HARD)
+		for _t in int(_args["warp"]):
+			helper.think(world)
+			if ai != null:
+				ai.think(world)
+			world.step()
+			for ev: Array in world.events:
+				if ev[0] == "tree":
+					map_view.hide_tree(ev[1], ev[2])
+		unit_view.snapshot()
+		unit_view.snapshot()
+		if _args.has("ai0"):
+			ai_self = helper
+	elif _args.has("ai0"):
+		ai_self = SkirmishAI.new(LOCAL, 4242, SkirmishAI.HARD)
+	if _args.has("battle"):
+		var mx := MAP_W / 2
+		var my := MAP_H / 2
+		var army := [[Defs.U_FUSILIER, 10], [Defs.U_CHASSEUR, 6], [Defs.U_CUIRASSIER, 4], [Defs.U_FIELD_GUN, 2]]
+		for p in 2:
+			var sx := mx - 9 if p == 0 else mx + 9
+			for k in army.size():
+				world.queue_command({"t": "spawn", "p": p, "n": army[k][1], "x": sx + (k - 1) * (2 if p == 0 else -2), "y": my - 3 + k * 2, "ut": army[k][0]}, world.tick)
+		world.step()
+		for p in 2:
+			var ids: Array[int] = []
+			for i in world.entity_count:
+				if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT and world.e_owner[i] == p and world.e_type[i] != Defs.U_VILLAGER:
+					ids.append(i)
+			world.queue_command({"t": "move", "p": p, "u": ids, "x": (mx + (6 if p == 0 else -6)) * 1000, "y": my * 1000, "am": 1}, world.tick)
+		unit_view.snapshot()
+		rig.focus_on(Vector3(mx, 0, my))
 	if _args.has("zoom"):
 		rig.set_zoom(float(_args["zoom"]))
 	if _args.has("focus"):
 		var f := (_args["focus"] as String).split(",")
 		rig.focus_on(Vector3(float(f[0]), 0, float(f[1])))
 	if _args.has("select"):
-		var n := int(_args["select"])
-		for i in world.unit_count:
-			if world.u_owner[i] == LOCAL_PLAYER and selected.size() < n:
-				selected[i] = true
-		hud.set_selection(selected.size())
-	if _args.has("move-to"):
-		var m := (_args["move-to"] as String).split(",")
-		_issue_move_world(Vector3(float(m[0]), 0, float(m[1])))
+		var want: String = _args["select"]
+		var ids: Array = []
+		for i in world.entity_count:
+			if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT and world.e_owner[i] == LOCAL:
+				if want == "all" or (want == "army" and world.e_type[i] != Defs.U_VILLAGER) or str(world.e_type[i]) == want:
+					ids.append(i)
+		if want == "hall":
+			ids = [world._first_hall(LOCAL)]
+		_select(ids)
+	match _args.get("dialog", ""):
+		"cards":
+			world.players[LOCAL].renown = world.players[LOCAL].ship_cost()
+			hud.show_cards(world.players[LOCAL])
+		"ministers":
+			hud.show_ministers(world.players[LOCAL].age + 1)
+		"menu":
+			hud.show_start_menu()
 
 
 func _check_screenshot() -> void:

@@ -20,14 +20,24 @@ var height: int
 var dist: PackedInt32Array
 var dir: PackedByteArray
 var ready := false
+## The SimMap.version this field was built against.
+var version: int = -1
 
 
+## Builds from the map's current state (main thread).
 func build(map: SimMap, goal_tile: Vector2i) -> void:
+	build_from(map.nbr_mask, map.width, map.height, goal_tile, map.version)
+
+
+## Builds from a snapshot of the neighbor masks. Packed arrays are
+## copy-on-write, so a worker thread can safely build from a snapshot while
+## the main thread keeps changing the map.
+func build_from(mask: PackedByteArray, w: int, h: int, goal_tile: Vector2i, ver: int) -> void:
 	goal = goal_tile
-	width = map.width
-	height = map.height
+	width = w
+	height = h
+	version = ver
 	var n := width * height
-	var mask := map.nbr_mask
 	var off := PackedInt32Array()
 	for d in 8:
 		off.append(DY[d] * width + DX[d])

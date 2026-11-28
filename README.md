@@ -4,25 +4,35 @@ A mobile real-time strategy game for Android, built with Godot 4. It's set in an
 1700s flintlock-fantasy world, and its depth is inspired by Age of Empires III: ages, a card
 deck shipped from your Capital, an explorer hero, and hard unit counters.
 
-![Phase 0 group move](docs/screenshots/phase0-group-move.png)
+![Phase 1 base](docs/screenshots/phase1-base.png)
 
-## Status: Phase 0 (tech spike)
+## Status: Phase 1 (core loop) is playable
 
-The current build proves the risky technical parts:
+You play a skirmish against an AI (Easy, Normal or Hard). Both sides are the Aurelian Empire.
 
-- **Deterministic lockstep-ready simulation** (`game/sim/`)
-  - Integer-only math with a fixed 10 Hz tick
-  - Every change goes through a command; state hashes detect desyncs
-- **Flow-field pathfinding**
-  - Built on worker threads; group moves with separation and bump arrival
-  - 300 units on a 160×160 map
-- **Low-poly "chunky storybook" rendering**
-  - MultiMesh instancing, toon shading, team colors through instance data
-- **Touch controls**
-  - Tap to select or move, double-tap to select a type, drag to pan
-  - Pinch to zoom, twist to rotate, and a Box toggle for box-select
-- **Headless tests**: determinism, pathing and a benchmark
-- **APK export from the command line**, plus a GitHub Actions workflow
+- **Economy**
+  - Food, Wood and Gold come from berries, elk, trees, gold mines, Mills and Plantations.
+  - Gathering needs no drop-off, as in AoE3.
+  - Forests recede as they're cut.
+- **Construction**: Settlers build Houses, Mills, Plantations, Barracks, Stables,
+  Foundries and Outposts. Sites rise from the ground as they're built.
+- **Military**: 7 unit types with a hard counter web.
+  - Fusilier, Chasseur and Pikeguard (infantry)
+  - Cuirassier and Dragoon (cavalry)
+  - Field Gun and Long Gun (artillery)
+- **Ages**: Expedition, then Colony, then Citadel. At each advance you choose one of three
+  **Ministers** for a reward.
+- **Capital shipments**: everything earns **Renown**. Spend it to ship 18 cards: resources,
+  settlers, troops, and economic or military upgrades.
+- **Skirmish AI**: it booms, times its age-ups, ships cards, builds counter-armies, defends
+  and attacks in waves.
+- **Win condition**: destroy the enemy Town Hall.
+- **Deterministic lockstep sim**: integer math, threaded flow fields built from map
+  snapshots, and state hashing. It's ready for multiplayer.
+
+| | |
+|---|---|
+| ![Battle](docs/screenshots/phase1-battle.png) | ![Cards](docs/screenshots/phase1-cards.png) |
 
 See the docs for the full plan:
 
@@ -39,24 +49,33 @@ See the docs for the full plan:
 2. On the phone, allow *Install unknown apps* for your browser or file manager.
 3. Open the APK and install it. You need Android 7+ and a 64-bit ARM device.
 
-### Controls (Phase 0)
+### How to play
 
 | Touch | Action |
 |---|---|
-| Tap a blue soldier | Select it |
-| Double-tap a soldier | Select all your soldiers on screen |
-| Tap ground (with a selection) | Move there |
-| One-finger drag | Pan |
+| Tap your unit | Select it |
+| Double-tap your unit | Select all of that type on screen |
 | **Box** button, then drag | Box-select |
-| Pinch / two-finger drag | Zoom / pan |
-| Two-finger twist, or **Rot** buttons | Rotate the camera 90° |
-| **All** / **Clear** / **Home** / **+100** | Select all / deselect / jump to base / spawn 100 more units |
+| Tap ground / berries / elk / trees / mine | Move / gather (with Settlers) |
+| Tap an enemy | Attack |
+| Tap your construction site, Mill or Plantation | Build / work it (with Settlers) |
+| Tap a building | Select it: train units, **Age Up** (Town Hall), and tap the map to set a rally point |
+| Command card (bottom right) | Build menu for Settlers; **Attack move** / **Stop** for troops |
+| **Ship** (top right, glows when ready) | Choose a Capital card |
+| **Idle** / **Army** / **Home** | Next idle Settler / select the army / jump to your base |
+| One finger / pinch / twist | Pan / zoom / rotate the camera |
 
-On desktop: left-click or drag to select, right-click to move, the mouse wheel zooms, WASD
-pans, and Q/E rotate.
+On desktop: left-click selects, right-click commands, the mouse wheel zooms, WASD pans, and
+Q/E rotate.
 
-The red army is a placeholder bot that keeps marching around the map to stress-test
-pathfinding. The top-left panel shows FPS, sim cost and the determinism hash.
+**Tips**
+- Keep the Town Hall training Settlers.
+- Build Houses before you hit the population cap.
+- Advance to the Colony Age for troops.
+- Counter what the enemy fields:
+  - Pikes and Fusiliers vs cavalry
+  - Chasseurs vs infantry
+  - Cuirassiers vs Chasseurs and guns
 
 ## Develop
 
@@ -66,8 +85,8 @@ The project needs Godot **4.7.2**.
 # Open in the editor
 godot --path game -e
 
-# Headless tests (determinism, pathing, benchmark)
-GODOT=godot scripts/run_tests.sh
+# Headless tests: sim (determinism, economy, counters, AI match) and UI flow
+GODOT=godot scripts/run_tests.sh          # add --quick to skip the AI match
 
 # Build a debug APK. Needs an Android SDK with build-tools and platform-tools,
 # plus JDK 17 and the Godot export templates.
@@ -90,8 +109,9 @@ Never commit keystores.
 ```
 game/
   sim/    deterministic simulation (no engine nodes, integers only)
-  ai/     bots: issue commands like players
-  view/   3D rendering, camera, meshes
+  data/   game data: units, buildings, resources, cards, ministers
+  ai/     skirmish AI: issues commands like a player
+  view/   3D rendering, camera, procedural low-poly meshes, effects, game controller
   input/  touch and mouse gestures
   ui/     HUD
   tests/  headless test runner

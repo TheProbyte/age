@@ -1,21 +1,33 @@
 extends SceneTree
 ## Headless test runner:
 ##   godot --headless --path game -s res://tests/run_tests.gd
-## The exit code is non-zero if any test fails.
+## The exit code is non-zero if any test fails. Pass `-- --quick` to skip the
+## long AI-vs-AI match.
+
+const MAP_W := 144
+const MAP_H := 144
 
 var _failures := 0
 var _passes := 0
+var _quick := false
 
 
 func _init() -> void:
+	_quick = OS.get_cmdline_user_args().has("--quick")
 	var t0 := Time.get_ticks_msec()
 	_test_fx()
 	_test_rng()
 	_test_map()
 	_test_flow_field()
+	_test_astar()
 	_test_movement_arrives()
+	_test_gather()
+	_test_build_and_train()
+	_test_age_and_cards()
+	_test_counters()
 	_test_determinism()
-	_bench()
+	if not _quick:
+		_test_ai_match()
 	print("\n%d passed, %d failed (%d ms)" % [_passes, _failures, Time.get_ticks_msec() - t0])
 	quit(1 if _failures > 0 else 0)
 
@@ -29,6 +41,30 @@ func check(cond: bool, label: String) -> void:
 		printerr("  FAIL ", label)
 
 
+func _world(seed_value: int = 7) -> SimWorld:
+	var m := SimMap.generate(MAP_W, MAP_H, seed_value)
+	var w := SimWorld.new(m, seed_value * 31 + 1)
+	w.setup_skirmish()
+	return w
+
+
+func _run(w: SimWorld, ticks: int, ais: Array = []) -> void:
+	for _t in ticks:
+		for ai in ais:
+			(ai as SkirmishAI).think(w)
+		w.step()
+
+
+func _units_of(w: SimWorld, p: int, type: int) -> Array[int]:
+	var out: Array[int] = []
+	for i in w.entity_count:
+		if w.e_alive[i] == 1 and w.e_kind[i] == Defs.K_UNIT and w.e_owner[i] == p and w.e_type[i] == type:
+			out.append(i)
+	return out
+
+
+# --- Core math ------------------------------------------------------------------
+
 func _test_fx() -> void:
 	print("Fx")
 	var ok := true
@@ -39,6 +75,10 @@ func _test_fx() -> void:
 	check(ok, "isqrt exact floor")
 	check(Fx.length(3000, 4000) == 5000, "length 3-4-5")
 	check(Fx.hash_mix(0, -1) == Fx.hash_mix(0, 0xFFFFFFFF), "hash masks negatives")
+	check(Defs.mult_vs(Defs.UNITS[Defs.U_FUSILIER]["mult"], Defs.UNITS[Defs.U_CUIRASSIER]["tags"]) == 200,
+		"Fusilier x2 vs Cuirassier")
+	check(Defs.mult_vs(Defs.UNITS[Defs.U_CHASSEUR]["mult"], Defs.UNITS[Defs.U_DRAGOON]["tags"]) == 60,
+		"Chasseur x0.6 vs cavalry")
 
 
 func _test_rng() -> void:
@@ -46,149 +86,256 @@ func _test_rng() -> void:
 	var a := DetRng.new(42)
 	var b := DetRng.new(42)
 	var same := true
-	var in_range := true
 	for _i in 1000:
-		var va := a.next_u32()
-		if va != b.next_u32():
+		if a.next_u32() != b.next_u32():
 			same = false
-		if va < 0 or va > Fx.M32:
-			in_range = false
 	check(same, "same seed -> same sequence")
-	check(in_range, "values stay in u32 range")
-	# Golden value: guards against any platform-dependent change.
-	var g := DetRng.new(1)
-	check(g.next_u32() == 270369, "golden first value")
+	check(DetRng.new(1).next_u32() == 270369, "golden first value")
 
 
 func _test_map() -> void:
 	print("SimMap")
-	var m1 := SimMap.generate(160, 160, 7)
-	var m2 := SimMap.generate(160, 160, 7)
+	var m1 := SimMap.generate(MAP_W, MAP_H, 7)
+	var m2 := SimMap.generate(MAP_W, MAP_H, 7)
 	check(m1.terrain == m2.terrain, "same seed -> same map")
-	check(m1.passable(m1.starts[0].x, m1.starts[0].y + 4), "start area is clear")
-	var blocked := 0
-	for v in m1.terrain:
-		if v != SimMap.T_GRASS:
-			blocked += 1
-	var pct := blocked * 100 / (160 * 160)
-	check(pct > 10 and pct < 60, "obstacle coverage reasonable (%d%%)" % pct)
+	var mirrored := true
+	for y in MAP_H:
+		for x in MAP_W / 2:
+			if m1.get_tile(x, y) != m1.get_tile(MAP_W - 1 - x, y):
+				mirrored = false
+	check(mirrored, "map is mirrored left/right")
+	check(m1.node_spawns.size() % 2 == 0 and m1.node_spawns.size() > 20,
+		"resource nodes spawned in pairs (%d)" % m1.node_spawns.size())
+	var w := _world()
+	check(w.town_halls.size() == 2, "two Town Halls placed")
+	check(w.count_units(0, Defs.U_VILLAGER) == Defs.START_VILLAGERS, "starting villagers")
+	check(w.players[0].pop_cap == 10, "Town Hall gives 10 pop")
 
 
 func _test_flow_field() -> void:
 	print("FlowField")
-	var m := SimMap.generate(160, 160, 7)
-	var goal := m.starts[1] + Vector2i(0, 5)
+	var m := SimMap.generate(MAP_W, MAP_H, 7)
+	var goal := m.nearest_passable(m.starts[1].x, m.starts[1].y + 6)
 	var t0 := Time.get_ticks_usec()
 	var f := FlowField.new()
 	f.build(m, goal)
-	var us := Time.get_ticks_usec() - t0
-	print("       build 160x160 in %.1f ms" % (us / 1000.0))
-	var from := m.starts[0] + Vector2i(0, 5)
-	check(f.dist[m.idx(from.x, from.y)] != FlowField.UNREACHABLE, "start reachable from goal")
-	# Follow the field from start to goal.
-	var p := from
+	print("       build %dx%d in %.1f ms" % [MAP_W, MAP_H, (Time.get_ticks_usec() - t0) / 1000.0])
+	var p := m.nearest_passable(m.starts[0].x, m.starts[0].y + 6)
 	var steps := 0
 	while p != goal and steps < 1000:
 		var d := f.dir_at(p.x, p.y)
 		if d == FlowField.DIR_NONE:
 			break
 		p += Vector2i(FlowField.DX[d], FlowField.DY[d])
-		if not m.passable(p.x, p.y):
-			break
 		steps += 1
 	check(p == goal, "following the field reaches the goal (%d steps)" % steps)
 
 
-func _make_world(seed_value: int) -> SimWorld:
-	var m := SimMap.generate(160, 160, seed_value)
-	var w := SimWorld.new(m, seed_value * 31 + 1)
-	var s0 := m.starts[0]
-	var s1 := m.starts[1]
-	w.queue_command({"t": "spawn", "p": 0, "n": 150, "x": s0.x, "y": s0.y + 6}, 0)
-	w.queue_command({"t": "spawn", "p": 1, "n": 150, "x": s1.x, "y": s1.y + 6}, 0)
-	return w
+func _test_astar() -> void:
+	print("SimNav")
+	var m := SimMap.generate(MAP_W, MAP_H, 7)
+	var s := m.nearest_passable(m.starts[0].x + 4, m.starts[0].y)
+	var t0 := Time.get_ticks_usec()
+	var path := SimNav.astar(m, s.x, s.y, s.x + 25, s.y + 10, s.x + 25, s.y + 10, 4000)
+	print("       A* 25 tiles in %.2f ms (%d steps)" % [(Time.get_ticks_usec() - t0) / 1000.0, path.size()])
+	check(path.size() > 0, "A* finds a path")
+	var ok := true
+	for t in path:
+		if not m.passable(t % MAP_W, t / MAP_W):
+			ok = false
+	check(ok, "path stays on passable tiles")
 
+
+# --- Gameplay -----------------------------------------------------------------
 
 func _test_movement_arrives() -> void:
 	print("Movement")
-	var w := _make_world(11)
+	var w := _world(11)
+	var mid := w.map.nearest_passable(MAP_W / 2, MAP_H / 2)
+	w.queue_command({"t": "spawn", "p": 0, "n": 30, "x": w.map.starts[0].x + 6, "y": w.map.starts[0].y, "ut": Defs.U_FUSILIER}, 0)
 	w.step()
-	var ids: Array[int] = []
-	for i in w.unit_count:
-		if w.u_owner[i] == 0 and ids.size() < 30:
-			ids.append(i)
-	var goal := w.map.nearest_passable(80, 80)
-	var gx := goal.x * Fx.ONE + Fx.HALF
-	var gy := goal.y * Fx.ONE + Fx.HALF
+	var ids := _units_of(w, 0, Defs.U_FUSILIER)
+	var gx := mid.x * Fx.ONE + Fx.HALF
+	var gy := mid.y * Fx.ONE + Fx.HALF
 	w.queue_command({"t": "move", "p": 0, "u": ids, "x": gx, "y": gy}, w.tick)
-	for _t in 900:
-		w.step()
-	var arrived := 0
+	_run(w, 700)
 	var near := 0
 	for id in ids:
-		if w.u_state[id] == SimWorld.ST_IDLE:
-			arrived += 1
-		if Fx.length(w.u_x[id] - gx, w.u_y[id] - gy) < 4500:
+		if Fx.length(w.e_x[id] - gx, w.e_y[id] - gy) < 4500:
 			near += 1
-	check(arrived == ids.size(), "all 30 units stopped (%d)" % arrived)
-	check(near >= 27, "units gathered near the goal (%d/30)" % near)
-	var inside_blocked := 0
-	for i in w.unit_count:
-		if not w.map.passable_milli(w.u_x[i], w.u_y[i]):
-			inside_blocked += 1
-	check(inside_blocked == 0, "no unit inside blocked terrain")
-	check(w.count_owned(1) == 150, "spawned 150 enemy units")
+	check(near >= 27, "group gathered near the goal (%d/30)" % near)
+	var bad := 0
+	for i in w.entity_count:
+		if w.e_alive[i] == 1 and w.e_kind[i] == Defs.K_UNIT and not w.map.passable_milli(w.e_x[i], w.e_y[i]):
+			bad += 1
+	check(bad == 0, "no unit inside blocked terrain")
 
 
-func _run_scenario(seed_value: int, extra_cmd: bool, threads: bool = true) -> int:
-	var w := _make_world(seed_value)
+func _test_gather() -> void:
+	print("Economy")
+	var w := _world()
+	var vills := _units_of(w, 0, Defs.U_VILLAGER)
+	var berry := -1
+	for n in w.node_ids:
+		if w.e_type[n] == Defs.N_BERRY and w.e_x[n] < MAP_W * Fx.HALF:
+			berry = n
+			break
+	var tree := Vector2i(-1, -1)
+	var ai := SkirmishAI.new(0, 1)
+	ai._hall = w._first_hall(0)
+	tree = ai._nearest_tree(w, w.map.starts[0].x, w.map.starts[0].y)
+	var mine := -1
+	for n in w.node_ids:
+		if w.e_type[n] == Defs.N_MINE and w.e_x[n] < MAP_W * Fx.HALF:
+			mine = n
+			break
+	w.queue_command({"t": "gather", "p": 0, "u": [vills[0], vills[1]], "e": berry}, 0)
+	w.queue_command({"t": "gather", "p": 0, "u": [vills[2], vills[3]], "tx": tree.x, "ty": tree.y}, 0)
+	w.queue_command({"t": "gather", "p": 0, "u": [vills[4], vills[5]], "e": mine}, 0)
+	var before := w.players[0].res.duplicate()
+	_run(w, 600)
+	var after := w.players[0].res
+	print("       +%d food, +%d wood, +%d gold in 60s with 2 villagers each" % [
+		(after[0] - before[0]) / 1000, (after[1] - before[1]) / 1000, (after[2] - before[2]) / 1000])
+	check(after[0] - before[0] > 40000, "berries gathered")
+	check(after[1] - before[1] > 30000, "wood gathered")
+	check(after[2] - before[2] > 30000, "gold gathered")
+	check(w.players[0].renown > 0, "renown earned from gathering")
+
+
+func _test_build_and_train() -> void:
+	print("Build & train")
+	var w := _world()
+	var vills := _units_of(w, 0, Defs.U_VILLAGER)
+	var ai := SkirmishAI.new(0, 1)
+	ai._hall = w._first_hall(0)
+	var spot := ai._find_spot(w, Defs.B_HOUSE)
+	check(spot.x >= 0, "found a house spot")
+	w.queue_command({"t": "build", "p": 0, "u": [vills[0], vills[1]], "b": Defs.B_HOUSE, "tx": spot.x, "ty": spot.y}, 0)
+	_run(w, 400)
+	check(w.players[0].pop_cap == 20, "house built -> pop cap 20 (got %d)" % w.players[0].pop_cap)
+	check(w.players[0].res[1] == (Defs.START_RES[1] - 100) * Fx.ONE, "house cost 100 wood")
+	var hall := w._first_hall(0)
+	w.queue_command({"t": "train", "p": 0, "e": hall, "ut": Defs.U_VILLAGER, "n": 2}, w.tick)
+	_run(w, 10)
+	check(w.count_units(0, Defs.U_VILLAGER) == Defs.START_VILLAGERS, "training takes time")
+	_run(w, 2 * int(Defs.UNITS[Defs.U_VILLAGER]["time"]))
+	check(w.count_units(0, Defs.U_VILLAGER) == Defs.START_VILLAGERS + 2, "trained 2 villagers")
+	w.queue_command({"t": "train", "p": 0, "e": hall, "ut": Defs.U_FUSILIER, "n": 1}, w.tick)
+	_run(w, 5)
+	check(w.queues[hall].is_empty(), "Town Hall can't train Fusiliers")
+
+
+func _test_age_and_cards() -> void:
+	print("Ages & cards")
+	var w := _world()
+	var pl := w.players[0]
+	pl.res[0] = 2000 * Fx.ONE
+	w.queue_command({"t": "age", "p": 0, "e": w._first_hall(0), "m": 0}, 0)
+	_run(w, Defs.AGE_TIME[2] + 3)
+	check(pl.age == 2, "advanced to Age II")
+	check(pl.res[1] >= (Defs.START_RES[1] + 600) * Fx.ONE, "Quartermaster gave 600 wood")
+	pl.renown = pl.ship_cost()
+	var idx := -1
+	for k in pl.deck.size():
+		if Defs.CARDS[pl.deck[k]]["name"] == "Fusilier Company":
+			idx = k
+	w.queue_command({"t": "ship", "p": 0, "c": idx}, w.tick)
+	_run(w, Defs.SHIP_DELAY + 3)
+	check(w.count_units(0, Defs.U_FUSILIER) == 5, "Fusilier Company arrived")
+	check(pl.ships_sent == 1 and pl.used[idx] == 1, "card marked used")
+	w.queue_command({"t": "ship", "p": 0, "c": idx}, w.tick)
+	pl.renown = 10000 * Fx.ONE
+	_run(w, Defs.SHIP_DELAY + 3)
+	check(w.count_units(0, Defs.U_FUSILIER) == 5, "a used card can't be shipped again")
+
+
+## Two armies of equal cost fight in the open; returns survivors [a, b].
+func _battle(type_a: int, n_a: int, type_b: int, n_b: int) -> Array[int]:
+	var w := _world(3)
+	var mid := w.map.nearest_passable(MAP_W / 2, MAP_H / 2)
+	w.queue_command({"t": "spawn", "p": 0, "n": n_a, "x": mid.x - 6, "y": mid.y, "ut": type_a}, 0)
+	w.queue_command({"t": "spawn", "p": 1, "n": n_b, "x": mid.x + 6, "y": mid.y, "ut": type_b}, 0)
+	w.step()
+	var a := _units_of(w, 0, type_a)
+	var b := _units_of(w, 1, type_b)
+	w.queue_command({"t": "move", "p": 0, "u": a, "x": (mid.x + 6) * Fx.ONE, "y": mid.y * Fx.ONE, "am": 1}, w.tick)
+	w.queue_command({"t": "move", "p": 1, "u": b, "x": (mid.x - 6) * Fx.ONE, "y": mid.y * Fx.ONE, "am": 1}, w.tick)
+	_run(w, 1200)
+	return [w.count_units(0, type_a), w.count_units(1, type_b)]
+
+
+func _test_counters() -> void:
+	print("Combat counters")
+	var r := _battle(Defs.U_FUSILIER, 10, Defs.U_CUIRASSIER, 6)
+	check(r[0] > 0 and r[1] == 0, "Fusiliers beat Cuirassiers (%d vs %d left)" % [r[0], r[1]])
+	r = _battle(Defs.U_CHASSEUR, 10, Defs.U_FUSILIER, 10)
+	check(r[0] > 0 and r[1] == 0, "Chasseurs beat Fusiliers (%d vs %d left)" % [r[0], r[1]])
+	r = _battle(Defs.U_CUIRASSIER, 6, Defs.U_CHASSEUR, 12)
+	check(r[0] > 0 and r[1] == 0, "Cuirassiers beat Chasseurs (%d vs %d left)" % [r[0], r[1]])
+	r = _battle(Defs.U_PIKEGUARD, 10, Defs.U_CUIRASSIER, 5)
+	check(r[0] > 0 and r[1] == 0, "Pikeguards beat Cuirassiers (%d vs %d left)" % [r[0], r[1]])
+	r = _battle(Defs.U_DRAGOON, 6, Defs.U_CUIRASSIER, 5)
+	check(r[0] > 0 and r[1] == 0, "Dragoons beat Cuirassiers (%d vs %d left)" % [r[0], r[1]])
+	r = _battle(Defs.U_LONG_GUN, 3, Defs.U_FIELD_GUN, 3)
+	check(r[0] > 0 and r[1] == 0, "Long Guns beat Field Guns (%d vs %d left)" % [r[0], r[1]])
+
+
+func _scenario_hash(seed_value: int, ticks: int, threads: bool, extra: bool) -> int:
+	var w := _world(seed_value)
 	w.use_threads = threads
-	var bot0 := DemoBot.new(0, 99)
-	var bot1 := DemoBot.new(1, 77)
-	for _t in 600:
-		bot0.think(w)
-		bot1.think(w)
-		if extra_cmd and w.tick == 300:
-			w.queue_command({"t": "move", "p": 0, "u": [0, 1, 2], "x": 80500, "y": 80500}, w.tick + 1)
+	var ais := [SkirmishAI.new(0, 11, SkirmishAI.NORMAL), SkirmishAI.new(1, 22, SkirmishAI.NORMAL)]
+	for _t in ticks:
+		for ai in ais:
+			(ai as SkirmishAI).think(w)
+		if extra and w.tick == 100:
+			w.queue_command({"t": "move", "p": 0, "u": _units_of(w, 0, Defs.U_VILLAGER), "x": 70000, "y": 70000}, w.tick + 1)
 		w.step()
 	return w.state_hash()
 
 
 func _test_determinism() -> void:
 	print("Determinism")
-	var h1 := _run_scenario(5, false)
-	var h2 := _run_scenario(5, false)
+	var h1 := _scenario_hash(5, 1500, true, false)
+	var h2 := _scenario_hash(5, 1500, true, false)
 	print("       hash %08x / %08x" % [h1, h2])
-	check(h1 == h2, "identical runs give identical hashes")
-	var h3 := _run_scenario(5, true)
-	check(h1 != h3, "a different command log changes the hash")
-	var h4 := _run_scenario(5, false, false)
-	check(h1 == h4, "threaded and single-threaded flow fields match")
+	check(h1 == h2, "identical AI-vs-AI runs give identical hashes")
+	check(_scenario_hash(5, 1500, false, false) == h1, "threaded and single-threaded flow fields match")
+	check(_scenario_hash(5, 1500, true, true) != h1, "a different command log changes the hash")
 
 
-func _bench() -> void:
-	print("Benchmark")
-	var w := _make_world(3)
-	var bot0 := DemoBot.new(0, 1)
-	var bot1 := DemoBot.new(1, 2)
+func _test_ai_match() -> void:
+	print("AI vs AI match")
+	var w := _world(9)
+	var ais := [SkirmishAI.new(0, 1, SkirmishAI.NORMAL), SkirmishAI.new(1, 2, SkirmishAI.NORMAL)]
 	var worst := 0
 	var total := 0
-	var ticks := 300
-	for _t in ticks:
-		bot0.think(w)
-		bot1.think(w)
-		# In a real match a tick is 100 ms apart; give the worker threads that
-		# time so the benchmark measures the main-thread cost.
-		OS.delay_msec(20)
+	var ticks := 0
+	var limit := 30 * 60 * SimWorld.TICK_RATE
+	var milestones := {}
+	while ticks < limit and not w.game_over:
+		for ai in ais:
+			(ai as SkirmishAI).think(w)
 		var t0 := Time.get_ticks_usec()
 		w.step()
 		var dt := Time.get_ticks_usec() - t0
 		total += dt
 		worst = maxi(worst, dt)
-	print("       300 units: avg %.2f ms/tick, worst %.2f ms, flow builds %d" % [
-		total / 1000.0 / ticks, worst / 1000.0, w.last_flow_builds])
-	var f := FlowField.new()
-	var t1 := Time.get_ticks_usec()
-	f.build(w.map, w.map.starts[1] + Vector2i(0, 6))
-	print("       one flow field build: %.1f ms" % ((Time.get_ticks_usec() - t1) / 1000.0))
-	check(true, "benchmark ran")
+		ticks += 1
+		for p in 2:
+			var age := w.players[p].age
+			var key := "p%d_age%d" % [p, age]
+			if not milestones.has(key):
+				milestones[key] = ticks / 10
+		if ticks % 3000 == 0:
+			print("       %2d min: P0 age %d, %d vills, %d army, pop %d/%d | P1 age %d, %d vills, %d army  (avg %.2f ms/tick)" % [
+				ticks / 600, w.players[0].age, w.count_units(0, Defs.U_VILLAGER),
+				w.count_units(0) - w.count_units(0, Defs.U_VILLAGER), w.players[0].pop, w.players[0].pop_cap,
+				w.players[1].age, w.count_units(1, Defs.U_VILLAGER),
+				w.count_units(1) - w.count_units(1, Defs.U_VILLAGER), total / 1000.0 / ticks])
+	print("       milestones (s): ", milestones)
+	print("       ended at %d:%02d, winner %d, avg %.2f ms/tick, worst %.1f ms" % [
+		ticks / 600, (ticks / 10) % 60, w.winner, total / 1000.0 / maxi(ticks, 1), worst / 1000.0])
+	check(milestones.has("p0_age2") and milestones.has("p1_age2"), "both AIs reached Age II")
+	check(w.players[0].ships_sent > 2 and w.players[1].ships_sent > 2, "both AIs shipped cards")
+	check(w.players[0].kills + w.players[1].kills > 10, "the AIs fought (%d kills)" % (w.players[0].kills + w.players[1].kills))

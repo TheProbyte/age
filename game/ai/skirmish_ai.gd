@@ -1,0 +1,466 @@
+class_name SkirmishAI
+extends RefCounted
+## Skirmish opponent. Like a human player it acts only through commands, and
+## it reads only simulation state with its own seeded RNG, so it's fully
+## deterministic. That means it also works in lockstep multiplayer.
+
+const EASY := 0
+const NORMAL := 1
+const HARD := 2
+
+var p: int
+var rng: DetRng
+var difficulty: int
+var period: int
+var wave := 0
+var last_attack := -100000
+var _hall := -1
+var _enemy_hall := -1
+
+## Gatherer share targets (percent) per age: food, wood, gold.
+const RATIOS := {1: [60, 32, 8], 2: [45, 30, 25], 3: [38, 25, 37]}
+const CARD_PRIORITY: Array[String] = [
+	"Colonists", "Settler Wagon Train", "Provisions", "Royal Hunt", "Surveyed Forests",
+	"Timber Barge", "Fusilier Company", "Mill Charters", "Bayonet Drill", "Dragoon Troop",
+	"Lumber Fleet", "Royal Treasury", "Pike Levy", "Veteran Drill", "Cuirassier Squadron",
+	"Founders' Gift", "Crown Gold", "Fortified Masonry",
+]
+
+
+func _init(player: int, seed_value: int, p_difficulty: int = NORMAL) -> void:
+	p = player
+	rng = DetRng.new(seed_value)
+	difficulty = p_difficulty
+	period = [30, 15, 10][clampi(difficulty, 0, 2)]
+
+
+func think(w: SimWorld) -> void:
+	if w.game_over or p >= w.players.size() or w.players[p].defeated:
+		return
+	if (w.tick + p * 7) % period != 0:
+		return
+	_hall = w._first_hall(p)
+	_enemy_hall = -1
+	for h in w.town_halls:
+		if w.e_alive[h] == 1 and w.e_owner[h] != p:
+			_enemy_hall = h
+			break
+	if _hall < 0:
+		_military(w)
+		return
+	var vills := _units(w, true)
+	_train_villagers(w, vills.size())
+	_assign_idle(w, vills)
+	_build(w, vills)
+	_age_up(w, vills.size())
+	_ship(w)
+	_military(w)
+
+
+func _cmd(w: SimWorld, c: Dictionary) -> void:
+	c["p"] = p
+	# Two ticks ahead gives flow fields time to build on a worker thread.
+	w.queue_command(c, w.tick + 2)
+
+
+func _units(w: SimWorld, villagers: bool) -> Array[int]:
+	var out: Array[int] = []
+	for i in w.entity_count:
+		if w.e_alive[i] == 1 and w.e_kind[i] == Defs.K_UNIT and w.e_owner[i] == p:
+			if (w.e_type[i] == Defs.U_VILLAGER) == villagers:
+				out.append(i)
+	return out
+
+
+func _villager_cap() -> int:
+	return [24, 38, 50][difficulty]
+
+
+# --- Economy ------------------------------------------------------------------
+
+func _train_villagers(w: SimWorld, count: int) -> void:
+	if count >= _villager_cap():
+		return
+	var q: Array = w.queues[_hall]
+	var pl := w.players[p]
+	# Stop booming briefly to bank food for the next Age.
+	if pl.aging_left == 0 and pl.age < Defs.MAX_AGE and count >= _age_need(pl.age + 1) + 3 \
+			and not pl.can_afford(Defs.AGE_COST[pl.age + 1]):
+		return
+	if q.size() < 2 and pl.res[Defs.R_FOOD] >= 100 * Fx.ONE:
+		_cmd(w, {"t": "train", "e": _hall, "ut": Defs.U_VILLAGER, "n": 1})
+
+
+func _gatherer_counts(w: SimWorld, vills: Array[int]) -> Array[int]:
+	var c: Array[int] = [0, 0, 0]
+	for v in vills:
+		if w.e_task[v] == SimWorld.TK_GATHER:
+			var src := w._gather_src(v)
+			if src >= 0:
+				c[Defs.SRC_RES[src]] += 1
+	return c
+
+
+func _assign_idle(w: SimWorld, vills: Array[int]) -> void:
+	var idle: Array[int] = []
+	for v in vills:
+		if w.e_task[v] == SimWorld.TK_IDLE:
+			idle.append(v)
+	if idle.is_empty():
+		return
+	var counts := _gatherer_counts(w, vills)
+	var ratio: Array = RATIOS[w.players[p].age]
+	var total := vills.size()
+	for v in idle:
+		# Pick the resource furthest below its target share.
+		var best := 0
+		var best_gap := -100000
+		for r in 3:
+			var gap := int(ratio[r]) * total / 100 - counts[r]
+			if gap > best_gap:
+				best_gap = gap
+				best = r
+		if _send_gather(w, v, best):
+			counts[best] += 1
+		else:
+			for r in 3:
+				if r != best and _send_gather(w, v, r):
+					counts[r] += 1
+					break
+
+
+func _send_gather(w: SimWorld, v: int, res: int) -> bool:
+	var hx := w.e_x[_hall]
+	var hy := w.e_y[_hall]
+	if res == Defs.R_WOOD:
+		var t := _nearest_tree(w, hx / Fx.ONE, hy / Fx.ONE)
+		if t.x < 0:
+			return false
+		_cmd(w, {"t": "gather", "u": [v], "tx": t.x, "ty": t.y})
+		return true
+	var best := -1
+	var best_d := 26 * Fx.ONE if res == Defs.R_FOOD else 40 * Fx.ONE
+	for n in w.node_ids:
+		if w.e_alive[n] == 0:
+			continue
+		var src: int = Defs.NODES[w.e_type[n]]["src"]
+		if Defs.SRC_RES[src] != res:
+			continue
+		var d := w.dist_to(n, hx, hy)
+		if d < best_d:
+			best_d = d
+			best = n
+	if best < 0:
+		var want := Defs.B_MILL if res == Defs.R_FOOD else Defs.B_PLANTATION
+		for b in w.building_ids:
+			if w.e_alive[b] == 1 and w.e_owner[b] == p and w.e_type[b] == want \
+					and w.e_state[b] == SimWorld.BS_ACTIVE:
+				best = b
+				break
+	if best < 0:
+		return false
+	_cmd(w, {"t": "gather", "u": [v], "e": best})
+	return true
+
+
+func _nearest_tree(w: SimWorld, cx: int, cy: int) -> Vector2i:
+	for r in range(3, 40):
+		var best := Vector2i(-1, -1)
+		var best_d := 0x7FFFFFFF
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if absi(dx) != r and absi(dy) != r:
+					continue
+				if w.map.is_tree(cx + dx, cy + dy) and w._tree_open(cx + dx, cy + dy):
+					var d := dx * dx + dy * dy
+					if d < best_d:
+						best_d = d
+						best = Vector2i(cx + dx, cy + dy)
+		if best.x >= 0:
+			return best
+	return Vector2i(-1, -1)
+
+
+# --- Construction -------------------------------------------------------------
+
+func _build(w: SimWorld, vills: Array[int]) -> void:
+	var pl := w.players[p]
+	# One construction at a time keeps the economy flowing.
+	for b in w.building_ids:
+		if w.e_alive[b] == 1 and w.e_owner[b] == p and w.e_state[b] == SimWorld.BS_FOUNDATION:
+			_ensure_builder(w, b, vills)
+			return
+	var n := vills.size()
+	var want := -1
+	if pl.pop_cap < Defs.POP_MAX and pl.pop_cap - pl.pop < 5 + pl.age * 2:
+		want = Defs.B_HOUSE
+	elif n >= 10 and w.count_buildings(p, Defs.B_BARRACKS) == 0:
+		want = Defs.B_BARRACKS
+	elif _food_nodes_left(w) == 0 and w.count_buildings(p, Defs.B_MILL) < 1 + n / 14:
+		want = Defs.B_MILL
+	elif pl.age >= 2 and w.count_buildings(p, Defs.B_STABLE) == 0 and n >= 16:
+		want = Defs.B_STABLE
+	elif pl.age >= 2 and _gold_nodes_left(w) == 0 and w.count_buildings(p, Defs.B_PLANTATION) < 1 + n / 16:
+		want = Defs.B_PLANTATION
+	elif pl.age >= 3 and w.count_buildings(p, Defs.B_FOUNDRY) == 0:
+		want = Defs.B_FOUNDRY
+	elif pl.age >= 2 and difficulty == HARD and w.count_buildings(p, Defs.B_BARRACKS) < 2 and n >= 30:
+		want = Defs.B_BARRACKS
+	elif difficulty >= NORMAL and pl.age >= 2 and w.count_buildings(p, Defs.B_OUTPOST) < 1 and n >= 20:
+		want = Defs.B_OUTPOST
+	elif pl.age >= 2 and _floating(pl) > 900:
+		# Banking too much: add production.
+		if w.count_buildings(p, Defs.B_BARRACKS) < 3:
+			want = Defs.B_BARRACKS if w.count_buildings(p, Defs.B_BARRACKS) <= w.count_buildings(p, Defs.B_STABLE) else Defs.B_STABLE
+		elif w.count_buildings(p, Defs.B_STABLE) < 3:
+			want = Defs.B_STABLE
+	if want < 0:
+		return
+	var d: Dictionary = Defs.BUILDINGS[want]
+	if int(d["age"]) > pl.age or not pl.can_afford(d["cost"]):
+		return
+	var spot := _find_spot(w, want)
+	if spot.x < 0:
+		return
+	var builders := _pick_builders(w, vills, 2 if want == Defs.B_HOUSE else 3)
+	if builders.is_empty():
+		return
+	_cmd(w, {"t": "build", "u": builders, "b": want, "tx": spot.x, "ty": spot.y})
+
+
+func _floating(pl: SimWorld.Player) -> int:
+	return int((pl.res[0] + pl.res[1] + pl.res[2]) / Fx.ONE)
+
+
+func _ensure_builder(w: SimWorld, b: int, vills: Array[int]) -> void:
+	for v in vills:
+		if w.e_task[v] == SimWorld.TK_BUILD and w.e_target[v] == b:
+			return
+	var builders := _pick_builders(w, vills, 2)
+	if not builders.is_empty():
+		_cmd(w, {"t": "repair", "u": builders, "e": b})
+
+
+func _pick_builders(w: SimWorld, vills: Array[int], n: int) -> Array[int]:
+	var out: Array[int] = []
+	# Prefer woodcutters, then anyone not already building.
+	for pass_i in 2:
+		for v in vills:
+			if out.size() >= n:
+				return out
+			if out.has(v) or w.e_task[v] == SimWorld.TK_BUILD:
+				continue
+			var src := w._gather_src(v) if w.e_task[v] == SimWorld.TK_GATHER else -1
+			if pass_i == 0 and src != Defs.SRC_TREE:
+				continue
+			out.append(v)
+	return out
+
+
+func _food_nodes_left(w: SimWorld) -> int:
+	var n := 0
+	for i in w.node_ids:
+		if w.e_alive[i] == 1 and Defs.SRC_RES[Defs.NODES[w.e_type[i]]["src"]] == Defs.R_FOOD \
+				and w.dist_to(i, w.e_x[_hall], w.e_y[_hall]) < 26 * Fx.ONE:
+			n += 1
+	return n
+
+
+func _gold_nodes_left(w: SimWorld) -> int:
+	var n := 0
+	for i in w.node_ids:
+		if w.e_alive[i] == 1 and w.e_type[i] == Defs.N_MINE \
+				and w.dist_to(i, w.e_x[_hall], w.e_y[_hall]) < 40 * Fx.ONE:
+			n += 1
+	return n
+
+
+## Ring search around the Town Hall for a footprint with a 1-tile margin.
+func _find_spot(w: SimWorld, btype: int) -> Vector2i:
+	var sz: int = Defs.BUILDINGS[btype]["size"]
+	var cx := w.e_x[_hall] / Fx.ONE
+	var cy := w.e_y[_hall] / Fx.ONE
+	var side := 1 if cx < w.map.width / 2 else -1
+	var start := rng.range_int(0, 8)
+	for r in range(5, 22):
+		var ring: Array[Vector2i] = []
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if absi(dx) == r or absi(dy) == r:
+					ring.append(Vector2i(cx + dx * side, cy + dy))
+		var n := ring.size()
+		for k in n:
+			var c: Vector2i = ring[(k + start * n / 8) % n]
+			var tx := c.x - sz / 2
+			var ty := c.y - sz / 2
+			if w.can_place(p, btype, tx, ty) and _margin_ok(w, tx, ty, sz):
+				return Vector2i(tx, ty)
+	return Vector2i(-1, -1)
+
+
+func _margin_ok(w: SimWorld, tx: int, ty: int, sz: int) -> bool:
+	for y in range(ty - 1, ty + sz + 1):
+		for x in range(tx - 1, tx + sz + 1):
+			if not w.map.in_bounds(x, y):
+				return false
+			var t := w.map.get_tile(x, y)
+			if t == SimMap.T_BUILDING or t == SimMap.T_NODE:
+				return false
+	return true
+
+
+# --- Ages and cards -----------------------------------------------------------
+
+func _age_up(w: SimWorld, vills: int) -> void:
+	var pl := w.players[p]
+	if pl.aging_left > 0 or pl.age >= Defs.MAX_AGE:
+		return
+	if vills < _age_need(pl.age + 1):
+		return
+	if not pl.can_afford(Defs.AGE_COST[pl.age + 1]):
+		return
+	var m := rng.range_int(0, 3)
+	if difficulty == HARD and pl.age == 1:
+		m = 1 # The Governor: more settlers
+	_cmd(w, {"t": "age", "e": _hall, "m": m})
+
+
+func _age_need(next_age: int) -> int:
+	if next_age == 2:
+		return [16, 14, 13][difficulty]
+	return [30, 26, 24][difficulty]
+
+
+func _ship(w: SimWorld) -> void:
+	var pl := w.players[p]
+	if pl.ship_card != SimWorld.NO_ID or pl.renown < pl.ship_cost():
+		return
+	var under_attack := _threat(w) != -1
+	for name in CARD_PRIORITY:
+		for k in pl.deck.size():
+			var card: Dictionary = Defs.CARDS[pl.deck[k]]
+			if card["name"] != name or pl.used[k] == 1 or int(card["age"]) > pl.age:
+				continue
+			if under_attack and not card.has("units"):
+				continue
+			_cmd(w, {"t": "ship", "c": k})
+			return
+	# Under attack with no military card left: ship anything legal.
+	for k in pl.deck.size():
+		if pl.used[k] == 0 and int(Defs.CARDS[pl.deck[k]]["age"]) <= pl.age:
+			_cmd(w, {"t": "ship", "c": k})
+			return
+
+
+# --- Military -----------------------------------------------------------------
+
+## An enemy unit close to our base, or -1.
+func _threat(w: SimWorld) -> int:
+	if _hall < 0:
+		return -1
+	return w.find_enemy(p, w.e_x[_hall], w.e_y[_hall], 22 * Fx.ONE, true)
+
+
+func _military(w: SimWorld) -> void:
+	var pl := w.players[p]
+	var army := _units(w, false)
+	_train_army(w, pl)
+	var threat := _threat(w)
+	if threat != -1:
+		var ids: Array[int] = []
+		var tx := w.e_x[threat]
+		var ty := w.e_y[threat]
+		for u in army:
+			if w.e_task[u] == SimWorld.TK_ATTACK:
+				continue
+			# Already heading to the fight.
+			if w.e_task[u] == SimWorld.TK_AMOVE and Fx.length(w.e_ax[u] - tx, w.e_ay[u] - ty) < 10 * Fx.ONE:
+				continue
+			ids.append(u)
+		if not ids.is_empty():
+			_cmd(w, {"t": "move", "u": ids, "x": tx, "y": ty, "am": 1})
+		return
+	if _enemy_hall < 0:
+		return
+	var idle: Array[int] = []
+	for u in army:
+		if w.e_task[u] == SimWorld.TK_IDLE:
+			idle.append(u)
+	var wave_size: int = [16, 10, 8][difficulty] + wave * [3, 4, 5][difficulty]
+	var cooldown: int = [2400, 1200, 900][difficulty]
+	if idle.size() >= mini(wave_size, 50) and w.tick - last_attack > cooldown:
+		wave += 1
+		last_attack = w.tick
+		_cmd(w, {"t": "move", "u": army, "x": w.e_x[_enemy_hall], "y": w.e_y[_enemy_hall], "am": 1})
+	elif not idle.is_empty() and w.tick - last_attack > 300:
+		# Gather idle troops in front of the base.
+		var fx := w.e_x[_hall] + (6000 if w.e_x[_hall] < w.map.width * Fx.HALF else -6000)
+		var far: Array[int] = []
+		for u in idle:
+			if Fx.length(w.e_x[u] - fx, w.e_y[u] - w.e_y[_hall]) > 6000:
+				far.append(u)
+		if far.size() >= 3:
+			_cmd(w, {"t": "move", "u": far, "x": fx, "y": w.e_y[_hall]})
+
+
+func _train_army(w: SimWorld, pl: SimWorld.Player) -> void:
+	if pl.age < 2 and _threat(w) == -1:
+		return
+	# Save for the next age when close to it.
+	var saving: bool = pl.aging_left == 0 and pl.age < Defs.MAX_AGE \
+			and _units(w, true).size() >= _age_need(pl.age + 1)
+	var enemy_tags := _enemy_mix(w)
+	for b in w.building_ids:
+		if w.e_alive[b] == 0 or w.e_owner[b] != p or w.e_state[b] != SimWorld.BS_ACTIVE:
+			continue
+		var trains: Array = Defs.BUILDINGS[w.e_type[b]]["trains"]
+		if trains.is_empty() or w.e_type[b] == Defs.B_TOWN_HALL:
+			continue
+		var q: Array = w.queues[b]
+		if q.size() >= 2:
+			continue
+		var best := -1
+		var best_score := -1000000
+		for ut: int in trains:
+			var ud: Dictionary = Defs.UNITS[ut]
+			if int(ud["age"]) > pl.age or not pl.can_afford(ud["cost"]):
+				continue
+			if saving and pl.res[Defs.R_FOOD] < 1400 * Fx.ONE:
+				continue
+			var score := _counter_score(ut, enemy_tags) + rng.range_int(0, 60)
+			if score > best_score:
+				best_score = score
+				best = ut
+		if best >= 0:
+			_cmd(w, {"t": "train", "e": b, "ut": best, "n": 2 if difficulty == HARD else 1})
+
+
+## Enemy army composition: tag -> count.
+func _enemy_mix(w: SimWorld) -> Dictionary:
+	var mix := {}
+	for i in w.entity_count:
+		if w.e_alive[i] == 1 and w.e_kind[i] == Defs.K_UNIT and w.is_enemy(p, w.e_owner[i]):
+			var tags: int = Defs.UNITS[w.e_type[i]]["tags"]
+			mix[tags] = int(mix.get(tags, 0)) + 1
+	return mix
+
+
+## How well a unit type fares against the enemy mix: its damage bonus vs
+## them, minus their bonus vs it.
+func _counter_score(ut: int, enemy: Dictionary) -> int:
+	var ud: Dictionary = Defs.UNITS[ut]
+	var my_tags: int = ud["tags"]
+	var score := 0
+	var total := 0
+	for tags: int in enemy:
+		var n: int = enemy[tags]
+		total += n
+		score += n * (Defs.mult_vs(ud["mult"], tags) - 100)
+		for eu in Defs.UNITS:
+			if int(eu["tags"]) == tags:
+				score -= n * (Defs.mult_vs(eu["mult"], my_tags) - 100)
+				break
+	if total == 0:
+		# No enemy army yet: favor solid line infantry and skirmishers.
+		return 100 if ut == Defs.U_FUSILIER or ut == Defs.U_CHASSEUR else 50
+	return score / total

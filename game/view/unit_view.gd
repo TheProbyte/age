@@ -1,145 +1,306 @@
 class_name UnitView
 extends Node3D
-## Draws every unit with one MultiMesh (a single draw call per mesh type).
-## It interpolates between the last two sim ticks, so movement looks smooth
-## at 30-60 fps even though the sim runs at 10 ticks/s.
+## Draws units with one MultiMesh per unit type (one draw call each). It
+## interpolates between the last two sim ticks, so movement looks smooth at
+## 30-60 fps even though the sim runs at 10 ticks/s. It also draws fallen
+## units, selection rings and health bars.
 
 const TEAM_COLORS: Array[Color] = [Color("3d6fd1"), Color("d14a3d"), Color("3dae5a"), Color("d1a53d")]
-const MODEL_SCALE := 1.2
 const STRIDE := 16 ## 12 floats transform + 4 floats custom data
+const CORPSE_TIME := 6.0
 
-var _mm: MultiMesh
+var world: SimWorld
+var _mm: Array[MultiMesh] = []
+var _bufs: Array[PackedFloat32Array] = []
+var _caps: PackedInt32Array = PackedInt32Array()
+var _counts: PackedInt32Array = PackedInt32Array()
 var _ring_mm: MultiMesh
-var _capacity := 0
+var _bar_mm: MultiMesh
 var _prev_x := PackedInt32Array()
 var _prev_y := PackedInt32Array()
 var _cur_x := PackedInt32Array()
 var _cur_y := PackedInt32Array()
 var _yaw := PackedFloat32Array()
-var _count := 0
-var _owner := PackedByteArray()
+var _known := 0
 var _time := 0.0
 var _team_lin: Array[Color] = []
+var _corpses: Array = [] ## [type, owner, x, z, yaw, age]
 
 
-func _ready() -> void:
+func setup(p_world: SimWorld) -> void:
+	world = p_world
 	for c in TEAM_COLORS:
 		_team_lin.append(c.srgb_to_linear())
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://view/unit.gdshader")
-	var mesh := MeshKit.soldier()
-	mesh.surface_set_material(0, mat)
-	_mm = MultiMesh.new()
-	_mm.transform_format = MultiMesh.TRANSFORM_3D
-	_mm.use_custom_data = true
-	_mm.mesh = mesh
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = _mm
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	add_child(mmi)
+	for t in Defs.UNITS.size():
+		var mesh := MeshKit.unit_mesh(t)
+		mesh.surface_set_material(0, mat)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = mesh
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		add_child(mmi)
+		_mm.append(mm)
+		_bufs.append(PackedFloat32Array())
+	_caps.resize(Defs.UNITS.size())
+	_counts.resize(Defs.UNITS.size())
 
 	var ring_mat := StandardMaterial3D.new()
 	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ring_mat.albedo_color = Color(1.0, 0.92, 0.45, 1.0)
-	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var ring := MeshKit.ring(0.3, 0.4)
+	ring_mat.vertex_color_use_as_albedo = true
+	var ring := MeshKit.ring(0.82, 1.0, 20)
 	ring.surface_set_material(0, ring_mat)
 	_ring_mm = MultiMesh.new()
 	_ring_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_ring_mm.use_colors = true
 	_ring_mm.mesh = ring
 	var rmi := MultiMeshInstance3D.new()
 	rmi.multimesh = _ring_mm
 	rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(rmi)
 
+	var bar := QuadMesh.new()
+	bar.size = Vector2(1.0, 0.13)
+	var bar_mat := ShaderMaterial.new()
+	bar_mat.shader = load("res://view/hp_bar.gdshader")
+	bar.surface_set_material(0, bar_mat)
+	_bar_mm = MultiMesh.new()
+	_bar_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_bar_mm.use_custom_data = true
+	_bar_mm.mesh = bar
+	var bmi := MultiMeshInstance3D.new()
+	bmi.multimesh = _bar_mm
+	bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bmi.sorting_offset = 100.0
+	add_child(bmi)
+
 
 ## Call after every sim tick.
-func snapshot(world: SimWorld) -> void:
-	var n := world.unit_count
-	if n != _count:
+func snapshot() -> void:
+	var n := world.entity_count
+	if n != _known:
 		_prev_x.resize(n)
 		_prev_y.resize(n)
 		_yaw.resize(n)
-		for i in range(_count, n):
-			_prev_x[i] = world.u_x[i]
-			_prev_y[i] = world.u_y[i]
-			_yaw[i] = PI if world.u_owner[i] == 1 else 0.0
-		_count = n
-	else:
-		_prev_x = _cur_x
-		_prev_y = _cur_y
-	_cur_x = world.u_x.duplicate()
-	_cur_y = world.u_y.duplicate()
-	_owner = world.u_owner
-	if n > _capacity:
-		_capacity = maxi(maxi(n, _capacity * 2), 256)
-		_mm.instance_count = _capacity
-		_ring_mm.instance_count = _capacity
+		_cur_x.resize(n)
+		_cur_y.resize(n)
+		for i in range(_known, n):
+			_prev_x[i] = world.e_x[i]
+			_prev_y[i] = world.e_y[i]
+			_cur_x[i] = world.e_x[i]
+			_cur_y[i] = world.e_y[i]
+			var cx := world.map.width * Fx.HALF
+			_yaw[i] = PI * 0.5 if world.e_x[i] < cx else -PI * 0.5
+		_known = n
+	_prev_x = _cur_x
+	_prev_y = _cur_y
+	_cur_x = world.e_x.duplicate()
+	_cur_y = world.e_y.duplicate()
 
 
 func world_pos(i: int, alpha: float) -> Vector3:
+	if i >= _known:
+		return Vector3(world.e_x[i] / 1000.0, 0, world.e_y[i] / 1000.0)
 	var x := lerpf(_prev_x[i], _cur_x[i], alpha) / 1000.0
 	var z := lerpf(_prev_y[i], _cur_y[i], alpha) / 1000.0
 	return Vector3(x, 0, z)
 
 
-func unit_count() -> int:
-	return _count
+func yaw_of(i: int) -> float:
+	return _yaw[i] if i < _known else 0.0
 
 
-func owner_of(i: int) -> int:
-	return _owner[i]
+func add_corpse(i: int) -> void:
+	if i >= _known:
+		return
+	_corpses.append([world.e_type[i], world.e_owner[i], _cur_x[i] / 1000.0, _cur_y[i] / 1000.0, _yaw[i], 0.0])
+
+
+func _ensure_cap(t: int, n: int) -> void:
+	if n <= _caps[t]:
+		return
+	var cap := maxi(maxi(n, _caps[t] * 2), 32)
+	_caps[t] = cap
+	_mm[t].instance_count = cap
+	_bufs[t].resize(cap * STRIDE)
+
+
+static func _put(buf: PackedFloat32Array, o: int, b: Basis, p: Vector3) -> void:
+	buf[o] = b.x.x
+	buf[o + 1] = b.y.x
+	buf[o + 2] = b.z.x
+	buf[o + 3] = p.x
+	buf[o + 4] = b.x.y
+	buf[o + 5] = b.y.y
+	buf[o + 6] = b.z.y
+	buf[o + 7] = p.y
+	buf[o + 8] = b.x.z
+	buf[o + 9] = b.y.z
+	buf[o + 10] = b.z.z
+	buf[o + 11] = p.z
 
 
 func render(alpha: float, delta: float, selected: Dictionary) -> void:
 	_time += delta
-	var buf := PackedFloat32Array()
-	buf.resize(_capacity * STRIDE)
+	var w := world
+	_counts.fill(0)
+	# Count first so buffers are big enough.
+	for i in w.entity_count:
+		if w.e_alive[i] == 1 and w.e_kind[i] == Defs.K_UNIT:
+			_counts[w.e_type[i]] += 1
+	for c in _corpses:
+		_counts[c[0]] += 1
+	for t in _counts.size():
+		_ensure_cap(t, _counts[t])
+	_counts.fill(0)
+
 	var ring_buf := PackedFloat32Array()
-	ring_buf.resize(_capacity * 12)
+	var bar_buf := PackedFloat32Array()
 	var rings := 0
+	var bars := 0
 	var turn := clampf(delta * 10.0, 0.0, 1.0)
-	for i in _count:
-		var dx := float(_cur_x[i] - _prev_x[i])
-		var dz := float(_cur_y[i] - _prev_y[i])
-		var moving := dx * dx + dz * dz > 400.0
-		if moving:
-			_yaw[i] = lerp_angle(_yaw[i], atan2(dx, dz), turn)
-		var p := world_pos(i, alpha)
-		var bob := absf(sin(_time * 11.0 + i * 0.7)) * 0.06 if moving else 0.0
-		var s := sin(_yaw[i]) * MODEL_SCALE
-		var c := cos(_yaw[i]) * MODEL_SCALE
-		var o := i * STRIDE
-		# Row-major 3x4 transform: rotation about Y, then translation.
-		buf[o] = c
-		buf[o + 1] = 0.0
-		buf[o + 2] = s
-		buf[o + 3] = p.x
-		buf[o + 4] = 0.0
-		buf[o + 5] = MODEL_SCALE
-		buf[o + 6] = 0.0
-		buf[o + 7] = bob
-		buf[o + 8] = -s
-		buf[o + 9] = 0.0
-		buf[o + 10] = c
-		buf[o + 11] = p.z
-		var team := _team_lin[_owner[i] % _team_lin.size()]
+	for i in mini(w.entity_count, _known):
+		if w.e_alive[i] == 0:
+			continue
+		var kind := w.e_kind[i]
+		if kind == Defs.K_UNIT:
+			var t := w.e_type[i]
+			var dx := float(_cur_x[i] - _prev_x[i])
+			var dz := float(_cur_y[i] - _prev_y[i])
+			var moving := dx * dx + dz * dz > 300.0
+			var p := world_pos(i, alpha)
+			if moving:
+				_yaw[i] = lerp_angle(_yaw[i], atan2(dx, dz), turn)
+			else:
+				var tg := w.e_target[i]
+				if tg >= 0 and tg < w.entity_count and w.e_alive[tg] == 1 \
+						and (w.e_task[i] == SimWorld.TK_ATTACK or w.e_task[i] == SimWorld.TK_GATHER or w.e_task[i] == SimWorld.TK_BUILD):
+					var tx := w.e_x[tg] / 1000.0 - p.x
+					var tz := w.e_y[tg] / 1000.0 - p.z
+					if tx * tx + tz * tz > 0.01:
+						_yaw[i] = lerp_angle(_yaw[i], atan2(tx, tz), turn)
+				elif w.e_task[i] == SimWorld.TK_GATHER and tg < 0:
+					var tx2 := w.e_tx[i] + 0.5 - p.x
+					var tz2 := w.e_ty[i] + 0.5 - p.z
+					_yaw[i] = lerp_angle(_yaw[i], atan2(tx2, tz2), turn)
+			var bob := 0.0
+			if moving:
+				bob = absf(sin(_time * 11.0 + i * 0.7)) * 0.06
+			elif w.e_task[i] == SimWorld.TK_GATHER or w.e_task[i] == SimWorld.TK_BUILD:
+				bob = absf(sin(_time * 7.0 + i)) * 0.04
+			var b := Basis(Vector3.UP, _yaw[i]).scaled(Vector3.ONE * 1.15)
+			var buf := _bufs[t]
+			var o := _counts[t] * STRIDE
+			_put(buf, o, b, p + Vector3(0, bob, 0))
+			var team := _team_lin[w.e_owner[i] % _team_lin.size()]
+			buf[o + 12] = team.r
+			buf[o + 13] = team.g
+			buf[o + 14] = team.b
+			var sel := selected.has(i)
+			buf[o + 15] = 1.0 if sel else 0.0
+			_counts[t] += 1
+			var rad := w.e_radius[i] / 1000.0 * 1.25
+			if sel:
+				_append_ring(ring_buf, p + Vector3(0, 0.03, 0), rad, _team_ring(w.e_owner[i]))
+				rings += 1
+			if sel or w.e_hp[i] < w.e_maxhp[i]:
+				_append_bar(bar_buf, p + Vector3(0, 1.45 if rad > 0.4 else 1.25, 0), 0.7 if rad > 0.4 else 0.55,
+					float(w.e_hp[i]) / float(w.e_maxhp[i]), 0.0)
+				bars += 1
+		elif kind == Defs.K_BUILDING:
+			var sel_b := selected.has(i)
+			var sz: float = float(Defs.BUILDINGS[w.e_type[i]]["size"])
+			var bp := Vector3(w.e_x[i] / 1000.0, 0, w.e_y[i] / 1000.0)
+			if sel_b:
+				_append_ring(ring_buf, bp + Vector3(0, 0.04, 0), sz * 0.75, _team_ring(w.e_owner[i]))
+				rings += 1
+			var found := w.e_state[i] == SimWorld.BS_FOUNDATION
+			if sel_b or found or w.e_hp[i] < w.e_maxhp[i]:
+				var frac := float(w.e_hp[i]) / float(w.e_maxhp[i])
+				if found:
+					frac = float(w.e_prog[i]) / float(Defs.BUILDINGS[w.e_type[i]]["time"])
+				_append_bar(bar_buf, bp + Vector3(0, sz * 0.55 + 1.6, 0), sz * 0.55, frac, 1.0 if found else 0.0)
+				bars += 1
+		elif kind == Defs.K_RESOURCE and selected.has(i):
+			var rp := Vector3(w.e_x[i] / 1000.0, 0.04, w.e_y[i] / 1000.0)
+			_append_ring(ring_buf, rp, w.e_radius[i] / 1000.0 * 1.3 + 0.3, Color(1, 1, 1))
+			rings += 1
+
+	# Fallen units tip over and sink into the ground.
+	var keep: Array = []
+	for c in _corpses:
+		c[5] = float(c[5]) + delta
+		var age: float = c[5]
+		if age > CORPSE_TIME:
+			continue
+		keep.append(c)
+		var t: int = c[0]
+		var tip := minf(age * 4.0, 1.0)
+		var sink := maxf(age - CORPSE_TIME + 2.0, 0.0) * 0.25
+		var b := Basis(Vector3.UP, float(c[4])) * Basis(Vector3.RIGHT, -tip * PI * 0.5)
+		b = b.scaled(Vector3.ONE * 1.15)
+		var buf := _bufs[t]
+		var o := _counts[t] * STRIDE
+		_put(buf, o, b, Vector3(c[2], 0.1 * tip - sink, c[3]))
+		var team := _team_lin[int(c[1]) % _team_lin.size()].darkened(0.25)
 		buf[o + 12] = team.r
 		buf[o + 13] = team.g
 		buf[o + 14] = team.b
-		var sel := selected.has(i)
-		buf[o + 15] = 1.0 if sel else 0.0
-		if sel:
-			var r := rings * 12
-			ring_buf[r] = 1.0
-			ring_buf[r + 3] = p.x
-			ring_buf[r + 5] = 1.0
-			ring_buf[r + 7] = 0.03
-			ring_buf[r + 10] = 1.0
-			ring_buf[r + 11] = p.z
-			rings += 1
-	_mm.buffer = buf
-	_mm.visible_instance_count = _count
-	_ring_mm.buffer = ring_buf
-	_ring_mm.visible_instance_count = rings
+		buf[o + 15] = 0.0
+		_counts[t] += 1
+	_corpses = keep
+
+	for t in _mm.size():
+		_mm[t].buffer = _bufs[t]
+		_mm[t].visible_instance_count = _counts[t]
+	_set_mm(_ring_mm, ring_buf, rings)
+	_set_mm(_bar_mm, bar_buf, bars)
+
+
+func _set_mm(mm: MultiMesh, buf: PackedFloat32Array, n: int) -> void:
+	var stride := 16
+	var cap := maxi(n, 1)
+	if mm.instance_count < cap:
+		mm.instance_count = maxi(cap, mm.instance_count * 2)
+	buf.resize(mm.instance_count * stride)
+	mm.buffer = buf
+	mm.visible_instance_count = n
+
+
+func _team_ring(owner: int) -> Color:
+	if owner == 0:
+		return Color(1.0, 0.92, 0.45)
+	return Color(1.0, 0.45, 0.35)
+
+
+func _append_ring(buf: PackedFloat32Array, p: Vector3, r: float, col: Color) -> void:
+	var o := buf.size()
+	buf.resize(o + 16)
+	buf[o] = r
+	buf[o + 3] = p.x
+	buf[o + 5] = 1.0
+	buf[o + 7] = p.y
+	buf[o + 10] = r
+	buf[o + 11] = p.z
+	buf[o + 12] = col.r
+	buf[o + 13] = col.g
+	buf[o + 14] = col.b
+	buf[o + 15] = col.a
+
+
+func _append_bar(buf: PackedFloat32Array, p: Vector3, width: float, frac: float, kind: float) -> void:
+	var o := buf.size()
+	buf.resize(o + 16)
+	buf[o] = width
+	buf[o + 3] = p.x
+	buf[o + 5] = 1.0
+	buf[o + 7] = p.y
+	buf[o + 10] = 1.0
+	buf[o + 11] = p.z
+	buf[o + 12] = clampf(frac, 0.0, 1.0)
+	buf[o + 13] = kind

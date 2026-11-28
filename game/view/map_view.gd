@@ -4,13 +4,26 @@ extends Node3D
 ## painted gradients, plus MultiMesh trees, rocks and the Town Halls.
 
 var map: SimMap
+var _tree_mm: Array[MultiMesh] = []
+var _tree_slot: Dictionary = {} ## tile index -> [variant, instance]
 
 
 func build(p_map: SimMap, seed_value: int) -> void:
 	map = p_map
 	_build_ground(seed_value)
 	_build_scenery(seed_value)
-	_build_halls()
+
+
+## Hides the tree on a tile once it has been cut down.
+func hide_tree(x: int, y: int) -> void:
+	var key := map.idx(x, y)
+	if not _tree_slot.has(key):
+		return
+	var slot: Array = _tree_slot[key]
+	var mm := _tree_mm[slot[0]]
+	var xf := mm.get_instance_transform(slot[1])
+	mm.set_instance_transform(slot[1], Transform3D(Basis().scaled(Vector3(0.001, 0.001, 0.001)), xf.origin))
+	_tree_slot.erase(key)
 
 
 func _build_ground(seed_value: int) -> void:
@@ -63,11 +76,9 @@ func _build_ground(seed_value: int) -> void:
 						acc += tile_col[ty * w + tx]
 						cnt += 1
 			acc /= float(cnt)
-			# Hall plazas get a dirt apron.
-			for hall in map.halls:
-				var cx := hall.x + 2.0
-				var cy := hall.y + 2.0
-				var d := Vector2(vx - cx, vy - cy).length()
+			# Town Hall plazas get a dirt apron.
+			for sp in map.starts:
+				var d := Vector2(vx - sp.x, vy - sp.y).length()
 				if d < 5.0:
 					acc = acc.lerp(dirt, clampf((5.0 - d) / 2.0, 0.0, 0.8))
 			st.set_color(acc.srgb_to_linear())
@@ -120,7 +131,9 @@ func _build_scenery(seed_value: int) -> void:
 				var jitter := Vector3(rng.randf_range(-0.25, 0.25), 0, rng.randf_range(-0.25, 0.25))
 				var s := rng.randf_range(0.8, 1.25)
 				var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.9, 1.15), s))
-				(tree_xf[rng.randi() % 2] as Array).append(Transform3D(b, Vector3(x + 0.5, 0, y + 0.5) + jitter))
+				var v := rng.randi() % 2
+				_tree_slot[map.idx(x, y)] = [v, (tree_xf[v] as Array).size()]
+				(tree_xf[v] as Array).append(Transform3D(b, Vector3(x + 0.5, 0, y + 0.5) + jitter))
 			elif t == SimMap.T_ROCK:
 				var s := rng.randf_range(0.8, 1.3)
 				var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s))
@@ -129,13 +142,13 @@ func _build_scenery(seed_value: int) -> void:
 	for v in 2:
 		var mesh := MeshKit.tree(v)
 		mesh.surface_set_material(0, mat)
-		_add_multimesh(mesh, tree_xf[v])
+		_tree_mm.append(_add_multimesh(mesh, tree_xf[v]))
 	var rmesh := MeshKit.rock()
 	rmesh.surface_set_material(0, mat)
 	_add_multimesh(rmesh, rock_xf)
 
 
-func _add_multimesh(mesh: Mesh, xfs: Array) -> void:
+func _add_multimesh(mesh: Mesh, xfs: Array) -> MultiMesh:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
@@ -145,17 +158,4 @@ func _add_multimesh(mesh: Mesh, xfs: Array) -> void:
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	add_child(mmi)
-
-
-func _build_halls() -> void:
-	var mat := _scenery_material()
-	for p in map.halls.size():
-		var hall := map.halls[p]
-		var mesh := MeshKit.town_hall(UnitView.TEAM_COLORS[p])
-		mesh.surface_set_material(0, mat)
-		var mi := MeshInstance3D.new()
-		mi.mesh = mesh
-		mi.position = Vector3(hall.x + 2.0, 0, hall.y + 2.0)
-		# Face the hall's door toward the map center.
-		mi.rotation.y = PI * 0.5 if p == 0 else -PI * 0.5
-		add_child(mi)
+	return mm
