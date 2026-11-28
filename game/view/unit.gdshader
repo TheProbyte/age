@@ -76,6 +76,9 @@ void fragment() {
 	float glow_part = step(abs(COLOR.a - 0.5), 0.05);
 	vec3 base = mix(v_team, COLOR.rgb, max(COLOR.a, glow_part));
 	float f = v_sel < -0.5 ? 1.0 : fog_at(wpos.xz);
+	if (v_sel > -0.5) {
+		base *= cloud_shade(wpos.xz, TIME);
+	}
 	base = apply_fog(base, f);
 	ALBEDO = base;
 	ROUGHNESS = 1.0;

@@ -61,6 +61,8 @@ var _base_quality := 2
 func _ready() -> void:
 	_parse_args()
 	GameConfig.load_all()
+	# The Android back button steps back (deselect, close menus) instead of quitting.
+	get_tree().quit_on_go_back = false
 	var map_seed := GameConfig.map_seed if GameConfig.map_seed != 0 else int(Time.get_unix_time_from_system()) % 100000
 	if _args.has("seed"):
 		map_seed = int(_args["seed"])
@@ -176,6 +178,7 @@ func _load_settings_into_audio(audio: AudioManager) -> void:
 	audio.sfx_volume = GameConfig.sfx
 	audio.music_volume = GameConfig.music
 	audio.haptics = GameConfig.haptics
+	audio.muted = GameConfig.muted
 	audio.apply_volumes()
 
 
@@ -198,10 +201,14 @@ func _set_quality(q: int) -> void:
 		else DirectionalLight3D.SHADOW_ORTHOGONAL
 	get_viewport().msaa_3d = Viewport.MSAA_2X if q >= 1 else Viewport.MSAA_DISABLED
 	map_view.set_decor_visible(q >= 1)
+	RenderingServer.global_shader_parameter_set("cloud_amt", 1.0 if q >= 1 else 0.0)
 	effects.quality = q
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_back()
+		return
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT \
 			or what == NOTIFICATION_WM_CLOSE_REQUEST:
 		if running and not world.game_over and world != null:
@@ -344,6 +351,24 @@ func _process(delta: float) -> void:
 	_check_screenshot()
 
 
+## Android back button / Escape: step back one level, from the innermost state.
+func _back() -> void:
+	if hud.close_popups():
+		return
+	if hud.dialog_open():
+		hud.close_dialog()
+	elif placing >= 0:
+		_cancel_place()
+	elif amove_mode or volley_mode:
+		amove_mode = false
+		volley_mode = false
+		_ui_t = 0.0
+	elif not selected.is_empty():
+		_clear_selection()
+	elif running:
+		hud.show_pause_menu()
+
+
 ## Keyboard shortcuts for playing on PC.
 func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
@@ -354,15 +379,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			var fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if fs else DisplayServer.WINDOW_MODE_FULLSCREEN)
 		KEY_ESCAPE:
-			if hud.dialog_open():
-				hud.close_dialog()
-			elif placing >= 0:
-				_cancel_place()
-			elif amove_mode or volley_mode:
-				amove_mode = false
-				volley_mode = false
-			elif running:
-				hud.show_pause_menu()
+			_back()
 	if not running or hud.dialog_open():
 		return
 	match k.keycode:
@@ -1266,10 +1283,22 @@ func _on_util(action: String) -> void:
 				for id in selected:
 					c += unit_view.world_pos(id, 1.0) if world.e_kind[id] == Defs.K_UNIT else Vector3(world.e_x[id] / 1000.0, 0, world.e_y[id] / 1000.0)
 				rig.focus_on(c / selected.size())
+		"deselect":
+			_clear_selection()
 		"place_ok":
 			_confirm_place()
 		"place_cancel":
 			_cancel_place()
+
+
+## Drops the selection and any pending targeting mode.
+func _clear_selection() -> void:
+	amove_mode = false
+	volley_mode = false
+	if placing >= 0:
+		_cancel_place()
+	_select([])
+	hud.hide_tip()
 
 
 func _next_idle() -> void:
@@ -1644,6 +1673,9 @@ func _apply_scripted_args() -> void:
 		unit_view.snapshot()
 		unit_view.snapshot()
 		rig.focus_on(Vector3(hx + 6, 0, hy + 5))
+	if _args.has("nohud"):
+		hud.visible = false
+		hud.set_process(false)
 	if _args.has("zoom"):
 		rig.set_zoom(float(_args["zoom"]))
 	if _args.has("focus"):
@@ -1673,6 +1705,8 @@ func _apply_scripted_args() -> void:
 			hud.show_deck_builder(GameConfig.faction)
 		"tip":
 			_unit_tip(Defs.U_FUSILIER)
+		"volume":
+			hud.toggle_volume_popup.call_deferred()
 
 
 func _check_screenshot() -> void:

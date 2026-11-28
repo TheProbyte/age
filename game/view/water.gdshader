@@ -27,6 +27,7 @@ void fragment() {
 	col = mix(col, vec3(0.92, 0.96, 0.98), smoothstep(0.35, 0.0, COLOR.r) * (0.55 + 0.2 * w2));
 	col = mix(col, vec3(0.84, 0.92, 0.97), ice * 0.65);
 	float f = fog_at(wpos.xz);
+	col *= cloud_shade(wpos.xz, TIME);
 	ALBEDO = apply_fog(col, f);
 	ALPHA = mix(0.82, 0.95, ice);
 	ROUGHNESS = 0.3;

@@ -132,6 +132,21 @@ func _run() -> void:
 	ke2.keycode = KEY_2
 	m._unhandled_input(ke2)
 	check(m.selected.size() == 1 and m.selected.has(vills[4]), "Ctrl+2 / 2 hotkeys save and recall a group")
+	# Deselect: the X button and the Android back button clear the selection.
+	m._select([vills[4]])
+	m._on_util("deselect")
+	check(m.selected.is_empty(), "deselect button clears the selection")
+	m._select([vills[4]])
+	m._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	check(m.selected.is_empty() and not m.hud.dialog_open(), "back button deselects first")
+	m._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	check(m.hud.dialog_open(), "back again opens the pause menu")
+	m._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	check(not m.hud.dialog_open(), "back closes the pause menu")
+	# Quick volume popup.
+	m.hud.toggle_volume_popup()
+	check(m.hud._vol_pop != null and m.hud._vol_pop.visible, "sound button opens the volume popup")
+	m.hud.close_popups()
 	# Long-press a unit shows its info card.
 	m._focus_home()
 	await _frames(1)

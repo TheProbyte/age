@@ -40,3 +40,33 @@ vec3 apply_fog(vec3 col, float f) {
 	vec3 fogged = mix(dark, dusk, smoothstep(0.0, 0.5, f));
 	return mix(fogged, col, smoothstep(0.45, 1.0, f));
 }
+
+// --- Drifting cloud shadows and small-scale ground variation -----------------
+global uniform float cloud_amt;
+
+float ifx_hash(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+float ifx_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float a = ifx_hash(i);
+	float b = ifx_hash(i + vec2(1.0, 0.0));
+	float c = ifx_hash(i + vec2(0.0, 1.0));
+	float d = ifx_hash(i + vec2(1.0, 1.0));
+	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+// 1.0 in sunlight, a little darker under a passing cloud.
+float cloud_shade(vec2 xz, float t) {
+	if (cloud_amt <= 0.0) {
+		return 1.0;
+	}
+	vec2 p = xz * 0.035 + t * vec2(0.018, 0.007);
+	float n = ifx_noise(p) * 0.65 + ifx_noise(p * 2.3 + 7.1) * 0.35;
+	return 1.0 - cloud_amt * 0.2 * smoothstep(0.5, 0.72, n);
+}

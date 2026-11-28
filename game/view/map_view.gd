@@ -175,6 +175,7 @@ func _build_ground(seed_value: int) -> void:
 	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+	mi.set_instance_shader_parameter("ground", 1.0)
 	_build_water()
 
 
@@ -288,7 +289,20 @@ func _scenery_material() -> ShaderMaterial:
 func _build_scenery(seed_value: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
-	var tree_xf: Array = [[], []]
+	var variants: Array = [0, 1, 4, 5]
+	var weights: Array = [4, 4, 2, 2]
+	if map.biome == SimMap.BIOME_FROST:
+		variants = [2, 6, 5]
+		weights = [6, 2, 2]
+	elif map.biome == SimMap.BIOME_PRAIRIE:
+		variants = [3, 0, 4]
+		weights = [5, 3, 2]
+	var wsum := 0
+	for wv in weights:
+		wsum += int(wv)
+	var tree_xf: Array = []
+	for _v in variants:
+		tree_xf.append([])
 	var rock_xf: Array[Transform3D] = []
 	for y in map.height:
 		for x in map.width:
@@ -297,7 +311,11 @@ func _build_scenery(seed_value: int) -> void:
 				var jitter := Vector3(rng.randf_range(-0.25, 0.25), 0, rng.randf_range(-0.25, 0.25))
 				var s := rng.randf_range(0.8, 1.25)
 				var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.9, 1.15), s))
-				var v := rng.randi() % 2
+				var roll := rng.randi() % wsum
+				var v := 0
+				while roll >= int(weights[v]):
+					roll -= int(weights[v])
+					v += 1
 				_tree_slot[map.idx(x, y)] = [v, (tree_xf[v] as Array).size()]
 				(tree_xf[v] as Array).append(Transform3D(b, Vector3(x + 0.5, 0, y + 0.5) + jitter))
 			elif t == SimMap.T_ROCK:
@@ -305,12 +323,7 @@ func _build_scenery(seed_value: int) -> void:
 				var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s))
 				rock_xf.append(Transform3D(b, Vector3(x + 0.5, 0, y + 0.5)))
 	var mat := _scenery_material()
-	var variants := [0, 1]
-	if map.biome == SimMap.BIOME_FROST:
-		variants = [2, 2]
-	elif map.biome == SimMap.BIOME_PRAIRIE:
-		variants = [3, 0]
-	for v in 2:
+	for v in variants.size():
 		var mesh := MeshKit.tree(variants[v])
 		mesh.surface_set_material(0, mat)
 		_tree_mm.append(_add_multimesh(mesh, tree_xf[v]))
@@ -318,6 +331,101 @@ func _build_scenery(seed_value: int) -> void:
 	rmesh.surface_set_material(0, mat)
 	_add_multimesh(rmesh, rock_xf)
 	_build_decor(rng, mat)
+	_build_props(rng, mat)
+
+
+func _near_forest(x: int, y: int) -> bool:
+	for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		if map.in_bounds(x + d.x, y + d.y) and map.get_tile(x + d.x, y + d.y) == SimMap.T_FOREST:
+			return true
+	return false
+
+
+## Bushes, logs, stumps and mushrooms at forest edges; reeds and lily pads at
+## lakes. Purely visual (the sim never sees them).
+func _build_props(rng: RandomNumberGenerator, mat: Material) -> void:
+	var frost := map.biome == SimMap.BIOME_FROST
+	var leaf := Color("4f8a3c") if map.biome == SimMap.BIOME_VERDANT else (Color("7f8f42") if not frost else Color("6f8a78"))
+	var bush := MeshKit.combine([
+		[MeshKit.ball(0.26, 6, 3), MeshKit.at(Vector3(0, 0.2, 0)), leaf],
+		[MeshKit.ball(0.2, 6, 3), MeshKit.at(Vector3(0.22, 0.15, 0.08)), leaf.lightened(0.12)],
+		[MeshKit.ball(0.18, 6, 3), MeshKit.at(Vector3(-0.2, 0.13, -0.06)), leaf.darkened(0.1)],
+	] + ([[MeshKit.ball(0.16, 6, 2), MeshKit.at(Vector3(0, 0.36, 0), Vector3.ZERO, Vector3(1.3, 0.5, 1.3)), Color("f4f8fa")]] if frost else []))
+	var log := MeshKit.combine([
+		[MeshKit.cyl(0.1, 0.1, 0.9, 7), MeshKit.at(Vector3(0, 0.1, 0), Vector3(0, 0, 90)), Color("6b4a2f")],
+		[MeshKit.cyl(0.085, 0.085, 0.02, 7), MeshKit.at(Vector3(0.455, 0.1, 0), Vector3(0, 0, 90)), Color("c9a46a")],
+		[MeshKit.cyl(0.085, 0.085, 0.02, 7), MeshKit.at(Vector3(-0.455, 0.1, 0), Vector3(0, 0, 90)), Color("c9a46a")],
+		[MeshKit.ball(0.07, 5, 2), MeshKit.at(Vector3(0.1, 0.2, 0.04)), Color("6f9e45") if not frost else Color("f4f8fa")],
+	])
+	var stump := MeshKit.combine([
+		[MeshKit.cyl(0.13, 0.16, 0.2, 7), MeshKit.at(Vector3(0, 0.1, 0)), Color("6b4a2f")],
+		[MeshKit.cyl(0.11, 0.11, 0.02, 7), MeshKit.at(Vector3(0, 0.21, 0)), Color("d1ac70")],
+	])
+	var shroom := MeshKit.combine([
+		[MeshKit.cyl(0.02, 0.025, 0.08, 5), MeshKit.at(Vector3(0, 0.04, 0)), Color("f0e8d8")],
+		[MeshKit.cyl(0.0, 0.06, 0.05, 6), MeshKit.at(Vector3(0, 0.1, 0)), Color("c8442e")],
+		[MeshKit.cyl(0.015, 0.02, 0.06, 5), MeshKit.at(Vector3(0.08, 0.03, 0.04)), Color("f0e8d8")],
+		[MeshKit.cyl(0.0, 0.045, 0.04, 6), MeshKit.at(Vector3(0.08, 0.07, 0.04)), Color("c8442e")],
+	])
+	var reed_col := Color("6f9a4a") if not frost else Color("c9c1a6")
+	var reed_parts: Array = []
+	for k in 6:
+		var a := k * 1.05
+		var p := Vector3(cos(a) * 0.12 * (k % 3), 0, sin(a) * 0.12 * (k % 3))
+		var h := 0.45 + (k % 3) * 0.12
+		reed_parts.append([MeshKit.cyl(0.012, 0.02, h, 3), MeshKit.at(p + Vector3(0, h * 0.5, 0), Vector3(randf_range(-8, 8), 0, randf_range(-8, 8))), reed_col])
+		if k % 2 == 0:
+			reed_parts.append([MeshKit.cyl(0.03, 0.03, 0.1, 5), MeshKit.at(p + Vector3(0, h - 0.02, 0)), Color("6b4528")])
+	var reeds := MeshKit.combine(reed_parts)
+	var lily := MeshKit.combine([
+		[MeshKit.cyl(0.16, 0.16, 0.01, 8), MeshKit.at(Vector3(0, 0, 0)), Color("4f8f45")],
+		[MeshKit.cyl(0.11, 0.11, 0.01, 7), MeshKit.at(Vector3(0.25, 0, 0.12)), Color("5ea04f")],
+		[MeshKit.ball(0.045, 5, 2), MeshKit.at(Vector3(0.02, 0.03, 0.02)), Color("f2a6c8")],
+	])
+	var meshes: Array[ArrayMesh] = [bush, log, stump, shroom, reeds, lily]
+	var lists: Array = [[], [], [], [], [], []]
+	for y in map.height:
+		for x in map.width:
+			var t := map.get_tile(x, y)
+			var r := rng.randf()
+			var pos := Vector3(x + rng.randf_range(0.2, 0.8), 0, y + rng.randf_range(0.2, 0.8))
+			var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.8, 1.25))
+			if t == SimMap.T_WATER:
+				if not frost and r < 0.35 and _near_water_count(x, y) >= 7:
+					lists[5].append(Transform3D(b, pos + Vector3(0, -0.115, 0)))
+				continue
+			if t != SimMap.T_GRASS:
+				continue
+			if _near_water(x, y):
+				if r < 0.45:
+					lists[4].append(Transform3D(b, pos))
+			elif _near_forest(x, y):
+				if r < 0.16:
+					lists[0].append(Transform3D(b, pos))
+				elif r < 0.19:
+					lists[1].append(Transform3D(b, pos))
+				elif r < 0.22:
+					lists[2].append(Transform3D(b, pos))
+				elif r < 0.25 and not frost:
+					lists[3].append(Transform3D(b, pos))
+			elif r < 0.006:
+				lists[0].append(Transform3D(b, pos))
+	for k in meshes.size():
+		meshes[k].surface_set_material(0, mat)
+		_add_multimesh(meshes[k], lists[k])
+		if k >= 3:
+			_decor.append(get_child(get_child_count() - 1) as Node3D)
+
+
+func _near_water_count(x: int, y: int) -> int:
+	var n := 0
+	for oy in [-1, 0, 1]:
+		for ox in [-1, 0, 1]:
+			var tx: int = x + ox
+			var ty: int = y + oy
+			if map.in_bounds(tx, ty) and map.get_tile(tx, ty) == SimMap.T_WATER:
+				n += 1
+	return n
 
 
 ## Grass tufts, wildflowers and pebbles scattered over open ground.

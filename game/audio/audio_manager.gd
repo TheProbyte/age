@@ -13,6 +13,7 @@ const CACHE_DIR := "user://audio_cache_v1"
 var listener := Vector3.ZERO ## camera focus, for distance attenuation
 var sfx_volume := 0.8
 var music_volume := 0.55
+var muted := false
 var haptics := true
 var _streams: Dictionary = {}
 var _players: Array[AudioStreamPlayer] = []
@@ -79,8 +80,12 @@ func _ensure_bus(name: String) -> void:
 
 
 func apply_volumes() -> void:
-	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("SFX"), linear_to_db(maxf(sfx_volume, 0.001)))
-	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Music"), linear_to_db(maxf(music_volume, 0.001)))
+	var sfx_bus := AudioServer.get_bus_index("SFX")
+	var music_bus := AudioServer.get_bus_index("Music")
+	AudioServer.set_bus_volume_db(sfx_bus, linear_to_db(maxf(sfx_volume, 0.001)))
+	AudioServer.set_bus_volume_db(music_bus, linear_to_db(maxf(music_volume, 0.001)))
+	AudioServer.set_bus_mute(sfx_bus, muted or sfx_volume <= 0.001)
+	AudioServer.set_bus_mute(music_bus, muted or music_volume <= 0.001)
 
 
 func _generate() -> void:

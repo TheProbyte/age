@@ -19,6 +19,7 @@ static var left_handed := false
 static var sfx := 0.8
 static var music := 0.55
 static var haptics := true
+static var muted := false
 static var _loaded := false
 
 const SETTINGS_PATH := "user://settings.cfg"
@@ -36,6 +37,7 @@ static func load_all() -> void:
 		ui_scale = float(cfg.get_value("video", "ui_scale", ui_scale))
 		left_handed = bool(cfg.get_value("input", "left_handed", left_handed))
 		haptics = bool(cfg.get_value("input", "haptics", haptics))
+		muted = bool(cfg.get_value("audio", "muted", muted))
 		sfx = float(cfg.get_value("audio", "sfx", sfx))
 		music = float(cfg.get_value("audio", "music", music))
 		faction = int(cfg.get_value("game", "faction", faction))
@@ -58,6 +60,7 @@ static func save_settings() -> void:
 	cfg.set_value("input", "haptics", haptics)
 	cfg.set_value("audio", "sfx", sfx)
 	cfg.set_value("audio", "music", music)
+	cfg.set_value("audio", "muted", muted)
 	cfg.set_value("game", "faction", faction)
 	cfg.set_value("game", "biome", biome)
 	cfg.set_value("game", "map_size", map_size)

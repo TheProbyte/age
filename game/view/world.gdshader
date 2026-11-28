@@ -6,6 +6,7 @@ render_mode diffuse_toon, specular_disabled;
 #include "res://view/fog.gdshaderinc"
 
 instance uniform float glow = 0.0;
+instance uniform float ground = 0.0;
 
 varying vec3 wpos;
 
@@ -22,7 +23,13 @@ void vertex() {
 
 void fragment() {
 	float f = fog_at(wpos.xz);
-	vec3 col = apply_fog(COLOR.rgb, f);
+	vec3 base = COLOR.rgb;
+	if (ground > 0.0) {
+		// Painterly variation so open grass isn't a flat color.
+		base *= 1.0 + (ifx_noise(wpos.xz * 1.7) - 0.5) * 0.09 + (ifx_noise(wpos.xz * 6.0) - 0.5) * 0.06;
+	}
+	base *= cloud_shade(wpos.xz, TIME);
+	vec3 col = apply_fog(base, f);
 	ALBEDO = col;
 	ROUGHNESS = 1.0;
 	// Vertex alpha 0.5 marks glowing Aether parts.

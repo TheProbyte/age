@@ -126,6 +126,13 @@ static func _torso(coat: Color, y: float = 0.0) -> Array:
 		[ball(0.17, 7, 4), at(Vector3(0, 0.74 + y, 0.02)), SKIN],
 		[box(Vector3(0.05, 0.05, 0.03)), at(Vector3(-0.06, 0.77 + y, 0.18)), DARK],
 		[box(Vector3(0.05, 0.05, 0.03)), at(Vector3(0.06, 0.77 + y, 0.18)), DARK],
+		# Belt with a brass buckle, coat buttons and white cuffs.
+		[cyl(0.175, 0.18, 0.05, 8), at(Vector3(0, 0.3 + y, 0)), Color("3a2a1c")],
+		[box(Vector3(0.06, 0.05, 0.03)), at(Vector3(0, 0.3 + y, 0.18)), BRASS],
+		[box(Vector3(0.03, 0.03, 0.02)), at(Vector3(0, 0.42 + y, 0.165)), BRASS],
+		[box(Vector3(0.03, 0.03, 0.02)), at(Vector3(0, 0.5 + y, 0.155)), BRASS],
+		[cyl(0.065, 0.065, 0.05, 5), at(Vector3(-0.235, 0.33 + y, 0.02), Vector3(0, 0, -12)), LINEN, P_ARM_L, Vector3(0, 0.57 + y, 0.02)],
+		[cyl(0.065, 0.065, 0.05, 5), at(Vector3(0.235, 0.33 + y, 0.02), Vector3(0, 0, 12)), LINEN, P_ARM_R, Vector3(0, 0.57 + y, 0.02)],
 	]
 
 
@@ -156,6 +163,11 @@ static func villager() -> ArrayMesh:
 		[cyl(0.11, 0.13, 0.1, 8), at(Vector3(0, 0.94, 0)), Color("b8955a")],
 		[box(Vector3(0.04, 0.4, 0.04)), at(Vector3(0.24, 0.42, 0.12), Vector3(20, 0, 0)), WOOD, P_ARM_R, Vector3(0, 0.57, 0.02)],
 		[box(Vector3(0.03, 0.1, 0.12)), at(Vector3(0.24, 0.6, 0.2), Vector3(20, 0, 0)), STEEL, P_ARM_R, Vector3(0, 0.57, 0.02)],
+		# Rope belt with a pouch, a rolled blanket on the back, a hat band.
+		[cyl(0.18, 0.185, 0.04, 8), at(Vector3(0, 0.33, 0)), Color("8a6a44")],
+		[box(Vector3(0.09, 0.1, 0.06)), at(Vector3(-0.14, 0.28, 0.1)), Color("7a5a3a")],
+		[cyl(0.07, 0.07, 0.3, 6), at(Vector3(0, 0.6, -0.17), Vector3(0, 0, 90)), Color("a8743e")],
+		[cyl(0.115, 0.135, 0.03, 8), at(Vector3(0, 0.9, 0)), Color("7a4a26")],
 	]
 	return combine(parts)
 
@@ -595,6 +607,36 @@ static func tree(variant: int) -> ArrayMesh:
 			[cyl(0.0, 0.36, 0.16, 6), at(Vector3(0, 1.16, 0), Vector3(0, 30, 0)), Color("eef4f7")],
 			[cyl(0.0, 0.28, 0.45, 6), at(Vector3(0, 1.35, 0)), Color("f4f8fa")],
 		])
+	if variant == 4:
+		# Birch: pale trunk with dark marks, airy light-green crown.
+		var bark := Color("ece6da")
+		return combine([
+			[cyl(0.05, 0.07, 0.9, 5), at(Vector3(0, 0.45, 0)), bark],
+			[box(Vector3(0.11, 0.03, 0.11)), at(Vector3(0, 0.3, 0)), Color("3a3530")],
+			[box(Vector3(0.1, 0.03, 0.1)), at(Vector3(0, 0.55, 0), Vector3(0, 40, 0)), Color("3a3530")],
+			[ball(0.34, 7, 4), at(Vector3(0, 1.05, 0), Vector3.ZERO, Vector3(1, 1.25, 1)), Color("8cc152")],
+			[ball(0.24, 6, 3), at(Vector3(0.2, 0.85, 0.1)), Color("a2d066")],
+			[ball(0.2, 6, 3), at(Vector3(-0.18, 0.9, -0.1)), Color("7bb04a")],
+		])
+	if variant == 5:
+		# Tall, narrow fir.
+		return combine([
+			[cyl(0.06, 0.09, 0.4, 5), at(Vector3(0, 0.2, 0)), trunk],
+			[cyl(0.0, 0.45, 0.6, 7), at(Vector3(0, 0.65, 0)), Color("2f6a3c")],
+			[cyl(0.0, 0.38, 0.55, 7), at(Vector3(0, 0.95, 0), Vector3(0, 25, 0)), Color("387a44")],
+			[cyl(0.0, 0.3, 0.5, 7), at(Vector3(0, 1.25, 0)), Color("41874c")],
+			[cyl(0.0, 0.2, 0.45, 7), at(Vector3(0, 1.55, 0), Vector3(0, 25, 0)), Color("4c9656")],
+		])
+	if variant == 6:
+		# Bare winter tree with snow on its branches.
+		var parts: Array = [[cyl(0.06, 0.09, 0.9, 5), at(Vector3(0, 0.45, 0)), Color("5a4434")]]
+		for k in 5:
+			var a := k * 72.0
+			var d := Vector3(sin(deg_to_rad(a)), 0, cos(deg_to_rad(a)))
+			parts.append([box(Vector3(0.04, 0.45, 0.04)), at(d * 0.14 + Vector3(0, 0.85 + (k % 2) * 0.15, 0), Vector3(d.z * 40, 0, -d.x * 40)), Color("5a4434")])
+			parts.append([ball(0.07, 5, 2), at(d * 0.28 + Vector3(0, 1.05 + (k % 2) * 0.15, 0)), Color("f4f8fa")])
+		parts.append([ball(0.12, 6, 3), at(Vector3(0, 0.95, 0)), Color("f4f8fa")])
+		return combine(parts)
 	if variant == 3:
 		return combine([
 			[cyl(0.07, 0.1, 0.5, 5), at(Vector3(0, 0.25, 0)), trunk],
@@ -709,6 +751,31 @@ static func town_hall(team: Color) -> ArrayMesh:
 		[box(Vector3(0.45, 1.2, 0.45)), at(Vector3(0.9, 2.6, -0.5)), STONE],
 		[cyl(0.03, 0.03, 1.4, 4), at(Vector3(-1.3, 2.4, 1.0)), TIMBER],
 		[box(Vector3(0.6, 0.38, 0.03)), at(Vector3(-1.0, 2.85, 1.0)), team],
+		# Porch with columns and steps.
+		[box(Vector3(1.3, 0.08, 0.6)), at(Vector3(0, 1.3, 1.55)), TIMBER],
+		[cyl(0.05, 0.05, 1.0, 6), at(Vector3(-0.55, 0.8, 1.75)), WALL],
+		[cyl(0.05, 0.05, 1.0, 6), at(Vector3(0.55, 0.8, 1.75)), WALL],
+		[box(Vector3(1.4, 0.06, 0.66)), at(Vector3(0, 1.36, 1.55), Vector3(-10, 0, 0)), team],
+		[box(Vector3(1.0, 0.1, 0.25)), at(Vector3(0, 0.35, 1.6)), STONE],
+		[box(Vector3(0.9, 0.1, 0.25)), at(Vector3(0, 0.45, 1.45)), STONE],
+		# Window frames, shutters and corner posts.
+		[box(Vector3(0.6, 0.06, 0.1)), at(Vector3(-0.9, 0.88, 1.33)), TIMBER],
+		[box(Vector3(0.6, 0.06, 0.1)), at(Vector3(0.9, 0.88, 1.33)), TIMBER],
+		[box(Vector3(0.12, 0.42, 0.06)), at(Vector3(-1.22, 1.1, 1.33)), team],
+		[box(Vector3(0.12, 0.42, 0.06)), at(Vector3(1.22, 1.1, 1.33)), team],
+		[box(Vector3(0.12, 1.4, 0.12)), at(Vector3(-1.5, 1.0, 1.3)), TIMBER],
+		[box(Vector3(0.12, 1.4, 0.12)), at(Vector3(1.5, 1.0, 1.3)), TIMBER],
+		[box(Vector3(0.12, 1.4, 0.12)), at(Vector3(-1.5, 1.0, -1.3)), TIMBER],
+		[box(Vector3(0.12, 1.4, 0.12)), at(Vector3(1.5, 1.0, -1.3)), TIMBER],
+		# Bell cupola on the ridge.
+		[box(Vector3(0.5, 0.45, 0.5)), at(Vector3(-0.6, 3.15, 0)), WALL],
+		[cyl(0.0, 0.45, 0.4, 4), at(Vector3(-0.6, 3.58, 0), Vector3(0, 45, 0)), team],
+		[cyl(0.1, 0.14, 0.18, 8), at(Vector3(-0.6, 3.1, 0.26)), BRASS],
+		[cyl(0.02, 0.02, 0.35, 4), at(Vector3(-0.6, 3.95, 0)), BRASS],
+		# Barrels and a crate by the door.
+		[cyl(0.16, 0.18, 0.38, 8), at(Vector3(1.0, 0.49, 1.6)), WOOD],
+		[cyl(0.16, 0.18, 0.38, 8), at(Vector3(1.32, 0.49, 1.45)), WOOD],
+		[box(Vector3(0.34, 0.3, 0.34)), at(Vector3(-1.1, 0.45, 1.6), Vector3(0, 20, 0)), Color("a8743e")],
 	])
 
 
@@ -719,6 +786,22 @@ static func house(team: Color) -> ArrayMesh:
 		[box(Vector3(0.3, 0.5, 0.06)), at(Vector3(0, 0.37, 0.56)), TIMBER],
 		[box(Vector3(0.26, 0.22, 0.05)), at(Vector3(0.4, 0.6, 0.56)), GLASS],
 		[box(Vector3(0.18, 0.5, 0.18)), at(Vector3(0.4, 1.3, -0.25)), STONE],
+		# Door frame, shutters, a flower box and a little fence.
+		[box(Vector3(0.4, 0.06, 0.08)), at(Vector3(0, 0.64, 0.57)), TIMBER],
+		[box(Vector3(0.08, 0.24, 0.05)), at(Vector3(0.24, 0.6, 0.57)), team],
+		[box(Vector3(0.08, 0.24, 0.05)), at(Vector3(0.56, 0.6, 0.57)), team],
+		[box(Vector3(0.32, 0.07, 0.1)), at(Vector3(0.4, 0.46, 0.6)), Color("8a5a2b")],
+		[ball(0.04, 5, 2), at(Vector3(0.32, 0.52, 0.62)), Color("e8505a")],
+		[ball(0.04, 5, 2), at(Vector3(0.42, 0.52, 0.62)), Color("f2d24e")],
+		[ball(0.04, 5, 2), at(Vector3(0.5, 0.52, 0.62)), Color("e8505a")],
+		[box(Vector3(0.1, 0.8, 0.1)), at(Vector3(-0.62, 0.52, 0.52)), TIMBER],
+		[box(Vector3(0.1, 0.8, 0.1)), at(Vector3(0.62, 0.52, 0.52)), TIMBER],
+		[box(Vector3(0.7, 0.05, 0.04)), at(Vector3(-0.4, 0.3, 0.76)), Color("c9a46a")],
+		[box(Vector3(0.7, 0.05, 0.04)), at(Vector3(-0.4, 0.18, 0.76)), Color("c9a46a")],
+		[box(Vector3(0.05, 0.36, 0.05)), at(Vector3(-0.72, 0.18, 0.76)), Color("8a6a44")],
+		[box(Vector3(0.05, 0.36, 0.05)), at(Vector3(-0.08, 0.18, 0.76)), Color("8a6a44")],
+		[box(Vector3(0.2, 0.1, 0.2)), at(Vector3(0.58, 0.17, -0.7)), Color("a8743e")],
+		[box(Vector3(0.5, 0.18, 0.12)), at(Vector3(-0.4, 0.15, -0.68)), Color("b88a52")],
 	] + _gable(1.5, 1.35, 0.6, 0.9, team))
 
 
@@ -773,6 +856,16 @@ static func barracks(team: Color) -> ArrayMesh:
 		[box(Vector3(0.04, 0.8, 0.04)), at(Vector3(-0.95, 0.65, 0.95), Vector3(-10, 0, 0)), WOOD],
 		[box(Vector3(0.04, 0.8, 0.04)), at(Vector3(-0.7, 0.65, 0.95), Vector3(-10, 0, 0)), WOOD],
 		[box(Vector3(0.04, 0.8, 0.04)), at(Vector3(-0.45, 0.65, 0.95), Vector3(-10, 0, 0)), WOOD],
+		# Practice target, drum and windows.
+		[cyl(0.28, 0.28, 0.06, 12), at(Vector3(0.4, 0.55, 1.15), Vector3(80, 0, 0)), Color("e9e1cc")],
+		[cyl(0.18, 0.18, 0.07, 12), at(Vector3(0.4, 0.55, 1.15), Vector3(80, 0, 0)), Color("c0392b")],
+		[cyl(0.07, 0.07, 0.08, 8), at(Vector3(0.4, 0.55, 1.15), Vector3(80, 0, 0)), Color("e9e1cc")],
+		[box(Vector3(0.05, 0.55, 0.05)), at(Vector3(0.4, 0.27, 1.12)), TIMBER],
+		[cyl(0.14, 0.14, 0.18, 8), at(Vector3(-1.1, 0.24, 1.05)), team],
+		[box(Vector3(0.36, 0.3, 0.06)), at(Vector3(-0.8, 0.8, 0.51)), GLASS],
+		[box(Vector3(0.36, 0.3, 0.06)), at(Vector3(0.8, 0.8, 0.51)), GLASS],
+		[box(Vector3(0.44, 0.06, 0.08)), at(Vector3(-0.8, 0.62, 0.52)), TIMBER],
+		[box(Vector3(0.44, 0.06, 0.08)), at(Vector3(0.8, 0.62, 0.52)), TIMBER],
 	] + _gable(2.65, 1.8, 0.75, 1.14, team).map(func(pp: Array) -> Array:
 		return [pp[0], Transform3D(pp[1].basis, pp[1].origin + Vector3(0, 0, -0.3)), pp[2]]))
 

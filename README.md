@@ -6,9 +6,27 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.5.0 (improvement plan done), ready for playtesting
+## Status: v0.5.1, ready for playtesting
 
-**v0.5.0 adds** (the full [improvement plan](docs/improvement-plan.md), Sprints A–F):
+**v0.5.1**
+- **Deselecting:**
+  - An **✕** button on the selection panel.
+  - The Android **back** button steps back: it cancels placement, then deselects, then opens
+    the pause menu.
+- **Sound:** a quick **Sound** button (top right) with Music and Effects sliders and Mute.
+  The same sliders are in Settings.
+- **Command cards:** long cards page with a **More** tile in portrait instead of overflowing.
+- **World:**
+  - Drifting cloud shadows, painterly ground and mixed forests (birch, fir, bare winter
+    trees).
+  - Bushes, logs, stumps and mushrooms at forest edges, plus reeds and lily pads at lakes.
+- **Buildings and units:**
+  - Town Halls get a porch, bell cupola and barrels. Houses get fences and flower boxes.
+    Barracks get a practice target.
+  - Soldiers get belts and cuffs, and Settlers get packs.
+
+
+**v0.5.0 added** (the full [improvement plan](docs/improvement-plan.md), Sprints A–F):
 - **Sound and music**
   - Synthesized sound effects for every action, with calm and battle music that crossfade.
   - Vibration feedback.
@@ -144,7 +162,7 @@ window switches to the portrait layout.
 | Z | Stop |
 | Space | Jump to the last attack |
 | Delete | Cancel the last unit in the queue |
-| Esc | Cancel placement or targeting, close dialogs, or open the pause menu |
+| Esc | Step back: close popups and dialogs, cancel placement or targeting, deselect, then open the pause menu |
 | F11 | Fullscreen |
 
 ### How to play

@@ -68,6 +68,19 @@ static func draw(ci: CanvasItem, name: String, r: Rect2, tint: Color = Color.WHI
 		"attack":
 			_sword(ci, c, s * 1.1, -45.0, tint)
 			_star(ci, c + Vector2(s * 0.2, -s * 0.2), s * 0.16, s * 0.07, Color("f29a3a"))
+		"sound", "mute":
+			var col := Color("fff3d6") * tint
+			var sp := PackedVector2Array([c + Vector2(-s * 0.36, -s * 0.12), c + Vector2(-s * 0.16, -s * 0.12),
+				c + Vector2(s * 0.06, -s * 0.32), c + Vector2(s * 0.06, s * 0.32), c + Vector2(-s * 0.16, s * 0.12),
+				c + Vector2(-s * 0.36, s * 0.12)])
+			ci.draw_colored_polygon(sp, col)
+			if name == "sound":
+				ci.draw_arc(c + Vector2(s * 0.08, 0), s * 0.16, -0.9, 0.9, 8, col, s * 0.06, true)
+				ci.draw_arc(c + Vector2(s * 0.08, 0), s * 0.3, -0.9, 0.9, 10, col, s * 0.06, true)
+			else:
+				var red := Color("ff8a70")
+				ci.draw_line(c + Vector2(s * 0.16, -s * 0.14), c + Vector2(s * 0.42, s * 0.14), red, s * 0.08, true)
+				ci.draw_line(c + Vector2(s * 0.16, s * 0.14), c + Vector2(s * 0.42, -s * 0.14), red, s * 0.08, true)
 		"settings":
 			var col := Color("6b5236") * tint
 			for k in 8:

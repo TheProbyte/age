@@ -86,6 +86,10 @@ var _lp_t := 0.0
 var _lp_cb: Callable
 var _lp_fired: Dictionary = {} ## button -> true when its long-press fired
 var _dialog_pauses := false
+var _strip_x: Button
+var _sel_x: Button
+var _vol_pop: PanelContainer
+var _sound_btn: Button
 var left_handed := false
 
 
@@ -335,6 +339,144 @@ func show_tip(title: String, lines: Array, action_label: String = "", action: Ca
 	_tip.position = Vector2((S.x - _tip.size.x) * 0.5, maxf(y, 70))
 
 
+func _deselect_button(size: float) -> Button:
+	var b := round_button("cancel", size, func() -> void: util_pressed.emit("deselect"), false)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.tooltip_text = "Deselect"
+	return b
+
+
+# --- Quick volume popup -------------------------------------------------------------
+
+## Closes the volume popup and tooltip; true if anything was open.
+func close_popups() -> bool:
+	var any := false
+	if _vol_pop != null and _vol_pop.visible:
+		_vol_pop.visible = false
+		GameConfig.save_settings()
+		any = true
+	if _tip != null and _tip.visible:
+		_tip.visible = false
+		any = true
+	return any
+
+
+func toggle_volume_popup() -> void:
+	if _vol_pop != null and _vol_pop.visible:
+		close_popups()
+		return
+	if _vol_pop == null:
+		_vol_pop = PanelContainer.new()
+		_vol_pop.add_theme_stylebox_override("panel", T.box(T.PARCH, T.WOOD_DARK, 3, 16, 10, 14))
+		_vol_pop.mouse_filter = Control.MOUSE_FILTER_STOP
+		_safe.add_child(_vol_pop)
+		_block(_vol_pop)
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 8)
+		_vol_pop.add_child(v)
+		v.add_child(T.label("Sound", 20, T.INK, T.title_font()))
+		_volume_rows(v)
+	_vol_pop.visible = true
+	_vol_pop.size = _vol_pop.get_combined_minimum_size()
+	_vol_pop.position = Vector2(_safe.size.x - _vol_pop.size.x, _top_right.position.y + _top_right.size.y + 8)
+
+
+## Music and effects sliders plus a mute switch; changes apply live.
+func _volume_rows(v: VBoxContainer) -> void:
+	for kind in ["Music", "Effects"]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		v.add_child(row)
+		var l := T.label(kind, 17, T.INK, T.bold_font())
+		l.custom_minimum_size = Vector2(80, 0)
+		row.add_child(l)
+		var sl := _slider(GameConfig.music if kind == "Music" else GameConfig.sfx)
+		row.add_child(sl)
+		var pct := T.label("", 15, T.INK_SOFT, T.bold_font())
+		pct.custom_minimum_size = Vector2(48, 0)
+		pct.text = "%d%%" % roundi(sl.value * 100)
+		row.add_child(pct)
+		var is_music: bool = kind == "Music"
+		sl.value_changed.connect(func(val: float) -> void:
+			pct.text = "%d%%" % roundi(val * 100)
+			if is_music:
+				GameConfig.music = val
+			else:
+				GameConfig.sfx = val
+			_push_audio()
+			if not is_music:
+				AudioManager.play("tap", null, 0.0, 120))
+		sl.drag_ended.connect(func(_changed: bool) -> void: GameConfig.save_settings())
+	var mute := CheckButton.new()
+	mute.text = "Mute all"
+	mute.button_pressed = GameConfig.muted
+	mute.focus_mode = Control.FOCUS_NONE
+	mute.add_theme_font_override("font", T.bold_font())
+	mute.add_theme_font_size_override("font_size", 17)
+	mute.add_theme_color_override("font_color", T.INK)
+	mute.add_theme_color_override("font_pressed_color", T.INK)
+	mute.add_theme_color_override("font_hover_color", T.INK)
+	mute.custom_minimum_size = Vector2(0, 48)
+	mute.toggled.connect(func(on: bool) -> void:
+		GameConfig.muted = on
+		_push_audio()
+		GameConfig.save_settings())
+	v.add_child(mute)
+
+
+func _push_audio() -> void:
+	if AudioManager.inst != null:
+		AudioManager.inst.music_volume = GameConfig.music
+		AudioManager.inst.sfx_volume = GameConfig.sfx
+		AudioManager.inst.muted = GameConfig.muted
+		AudioManager.inst.apply_volumes()
+	if _sound_btn != null:
+		for c in _sound_btn.get_children():
+			if c is Icons.IconRect:
+				(c as Icons.IconRect).set_icon("mute" if GameConfig.muted or (GameConfig.music <= 0.0 and GameConfig.sfx <= 0.0) else "sound")
+
+
+func _slider(value: float) -> HSlider:
+	var sl := HSlider.new()
+	sl.min_value = 0.0
+	sl.max_value = 1.0
+	sl.step = 0.05
+	sl.value = value
+	sl.custom_minimum_size = Vector2(220, 44)
+	sl.focus_mode = Control.FOCUS_NONE
+	sl.add_theme_stylebox_override("slider", T.box(T.PARCH_SHADE, T.WOOD, 2, 6, 0, 4))
+	sl.add_theme_stylebox_override("grabber_area", T.box(T.BRASS, T.BRASS_DARK, 2, 6, 0, 4))
+	sl.add_theme_stylebox_override("grabber_area_highlight", T.box(T.BRASS, T.BRASS_DARK, 2, 6, 0, 4))
+	var knob := _knob_texture()
+	sl.add_theme_icon_override("grabber", knob)
+	sl.add_theme_icon_override("grabber_highlight", knob)
+	return sl
+
+
+static var _knob: Texture2D = null
+
+
+static func _knob_texture() -> Texture2D:
+	if _knob != null:
+		return _knob
+	var n := 34
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var c := Vector2(n / 2.0 - 0.5, n / 2.0 - 0.5)
+	for y in n:
+		for x in n:
+			var d := Vector2(x, y).distance_to(c)
+			var col := Color(0, 0, 0, 0)
+			if d < n * 0.5 - 1:
+				col = Color("43291a")
+			if d < n * 0.5 - 4:
+				col = Color("fff3d6")
+			if d < n * 0.5 - 9:
+				col = Color("d9a441")
+			img.set_pixel(x, y, col)
+	_knob = ImageTexture.create_from_image(img)
+	return _knob
+
+
 func hide_tip() -> void:
 	if _tip != null:
 		_tip.visible = false
@@ -479,6 +621,9 @@ func _build_top_right() -> void:
 	_ship.pressed.connect(func() -> void: util_pressed.emit("ship"))
 	row.add_child(_ship)
 	_block(_ship)
+	_sound_btn = round_button("mute" if GameConfig.muted else "sound", 56, func() -> void: toggle_volume_popup())
+	_sound_btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	row.add_child(_sound_btn)
 	var menu := round_button("menu", 56, func() -> void: util_pressed.emit("menu"))
 	menu.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	row.add_child(menu)
@@ -588,6 +733,8 @@ func _build_bottom_left() -> void:
 	_sel_groups = HBoxContainer.new()
 	_sel_groups.add_theme_constant_override("separation", 4)
 	v.add_child(_sel_groups)
+	_sel_x = _deselect_button(48)
+	h.add_child(_sel_x)
 
 
 ## data: {title, portrait, icon, hp, hp_text, info, groups: [[portrait, count]]}
@@ -693,9 +840,28 @@ func set_hero_state(knocked_out: bool) -> void:
 
 ## commands: Array of {label, portrait, icon, cost, action, arg, enabled,
 ## lock, badge, toggled, afford}
+var _cmd_page := 0
+var _cmd_actions_sig := ""
+
+
 func set_commands(commands: Array) -> void:
 	# Rebuilding tiles mid-tap can swallow the tap, so only rebuild on change.
 	_cmd_last = commands
+	# The portrait dock holds two rows; longer cards get pages with a "More" tile.
+	var acts := ""
+	for c: Dictionary in commands:
+		acts += "%s:%d," % [c["action"], c.get("arg", 0)]
+	if acts != _cmd_actions_sig:
+		_cmd_actions_sig = acts
+		_cmd_page = 0
+	var cap := 10 if portrait else 15
+	if commands.size() > cap:
+		var per := cap - 1
+		var pages := ceili(commands.size() / float(per))
+		_cmd_page = _cmd_page % pages
+		var view := commands.slice(_cmd_page * per, (_cmd_page + 1) * per)
+		view.append({"label": "More", "icon": "menu", "action": "_more", "sub": "page %d/%d" % [_cmd_page + 1, pages]})
+		commands = view
 	var sig := str(commands) + str(_tile_size) + str(Portraits.ready)
 	if sig == _cmd_sig:
 		return
@@ -709,8 +875,14 @@ func set_commands(commands: Array) -> void:
 		var arg: int = c.get("arg", 0)
 		var tile := CommandTile.new(c, _tile_size)
 		tile.pressed.connect(func() -> void:
-			if not _consume_long(tile):
-				command_pressed.emit(action, arg))
+			if _consume_long(tile):
+				return
+			if action == "_more":
+				_cmd_page += 1
+				_cmd_sig = ""
+				set_commands.call_deferred(_cmd_last)
+				return
+			command_pressed.emit(action, arg))
 		_add_long_press(tile, func() -> void: command_long.emit(action, arg))
 		_block(tile)
 		_cmd_grid.add_child(tile)
@@ -791,6 +963,9 @@ func _build_dock() -> void:
 	_strip_groups.add_theme_constant_override("separation", 4)
 	_strip_groups.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(_strip_groups)
+	# Big, obvious "done with this selection" button.
+	_strip_x = _deselect_button(56)
+	h.add_child(_strip_x)
 	_grid_holder = Control.new()
 	_grid_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_dock_v.add_child(_grid_holder)
@@ -798,6 +973,7 @@ func _build_dock() -> void:
 
 
 func _update_strip(data: Dictionary) -> void:
+	_strip_x.visible = not data.is_empty()
 	if data.is_empty():
 		_strip_title.text = "Nothing selected"
 		_strip_status.text = "Tap a unit or building - or use the buttons below"
@@ -878,6 +1054,10 @@ func is_over_ui(pos: Vector2) -> bool:
 		return true
 	if _tip != null and _tip.visible and not _tip.get_global_rect().has_point(pos):
 		_tip.visible = false
+		return true
+	if _vol_pop != null and _vol_pop.visible and not _vol_pop.get_global_rect().has_point(pos) \
+			and not _sound_btn.get_global_rect().has_point(pos):
+		close_popups()
 		return true
 	for c in _blocking:
 		if is_instance_valid(c) and c.is_visible_in_tree() and c.get_global_rect().has_point(pos):
@@ -1097,10 +1277,12 @@ func show_settings(from_menu: bool) -> void:
 		GameConfig.ui_scale = steps[(i + 1) % steps.size()])
 	opt.call("Handedness", "Left-handed" if GameConfig.left_handed else "Right-handed", func() -> void:
 		GameConfig.left_handed = not GameConfig.left_handed)
-	opt.call("Music", "%d%%" % roundi(GameConfig.music * 100), func() -> void:
-		GameConfig.music = 0.0 if GameConfig.music >= 0.99 else snappedf(GameConfig.music + 0.25, 0.05))
-	opt.call("Sound effects", "%d%%" % roundi(GameConfig.sfx * 100), func() -> void:
-		GameConfig.sfx = 0.0 if GameConfig.sfx >= 0.99 else snappedf(GameConfig.sfx + 0.25, 0.05))
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 6)
+	var vc := CenterContainer.new()
+	vc.add_child(vb)
+	v.add_child(vc)
+	_volume_rows(vb)
 	opt.call("Vibration", "On" if GameConfig.haptics else "Off", func() -> void:
 		GameConfig.haptics = not GameConfig.haptics)
 	var h := _row(v)
