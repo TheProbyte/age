@@ -196,6 +196,15 @@ func _build_decor(rng: RandomNumberGenerator, mat: Material) -> void:
 	for c in get_children():
 		if c is MultiMeshInstance3D and (c as MultiMeshInstance3D).multimesh.mesh in meshes:
 			(c as MultiMeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_decor.append(c)
+
+
+var _decor: Array[Node3D] = []
+
+
+func set_decor_visible(on: bool) -> void:
+	for d in _decor:
+		d.visible = on
 
 
 func _add_multimesh(mesh: Mesh, xfs: Array) -> MultiMesh:

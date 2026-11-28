@@ -113,5 +113,61 @@ func _run() -> void:
 	m._issue({"kind": "socket", "id": sock, "point": Vector3(w.e_x[sock] / 1000.0, 0, w.e_y[sock] / 1000.0)})
 	await _ticks(3)
 	check(w.e_target[sock] >= 0 and w.e_task[hero] == SimWorld.TK_BUILD, "Pathfinder starts a Trading Lodge on the socket")
+	# Control groups: assign then recall.
+	m._select([vills[2], vills[3]])
+	m._on_group_assign(0)
+	m._select([])
+	m._on_group(0)
+	check(m.selected.size() == 2 and m.selected.has(vills[2]), "control group 1 saves and recalls")
+	# Long-press a unit shows its info card.
+	m._focus_home()
+	await _frames(1)
+	m._on_long_press(_screen_of(vills[2]))
+	await _frames(2)
+	check(m.hud._tip != null and m.hud._tip.visible, "long-press shows the unit tooltip")
+	m.hud.hide_tip()
+	# Market: build one instantly, then research and trade from its command card.
+	var mk := w.add_building(0, Defs.B_MARKET, w.e_tx[hall] - 9, w.e_ty[hall] - 8, true)
+	for r in 3:
+		w.players[0].res[r] = 2000 * Fx.ONE
+	m._select([mk])
+	m._refresh_selection_ui()
+	var has_tech := false
+	var has_trade := false
+	for c in m.hud._cmd_last:
+		has_tech = has_tech or c["action"] == "research"
+		has_trade = has_trade or c["action"] == "buy"
+	check(has_tech and has_trade, "Market card offers techs and trades")
+	var food0: int = w.players[0].res[0]
+	m._on_command_button("buy", 0)
+	m._on_command_button("research", Defs.TECHS.find(Defs.TECHS.filter(func(t: Dictionary) -> bool: return t["at"] == Defs.B_MARKET and t["age"] == 1)[0]))
+	await _ticks(3)
+	check(w.players[0].res[0] > food0, "buying food at the Market")
+	check((w.queues[mk] as Array).size() == 1 and int(w.queues[mk][0]) >= Defs.TECH_BASE, "research queued at the Market")
+	m._refresh_selection_ui()
+	var cancel_tiles: Array = m.hud._cmd_last.filter(func(c: Dictionary) -> bool: return c["action"] == "cancel_i")
+	check(cancel_tiles.size() == 1, "queue shows a cancel tile")
+	m._on_command_button("cancel_i", 0)
+	await _ticks(2)
+	check((w.queues[mk] as Array).is_empty(), "cancelling the research from its tile")
+	# Town bell from the Town Hall card.
+	m._select([hall])
+	m._on_command_button("bell", 0)
+	await _ticks(3)
+	check(w.garrison.has(hall), "Town Bell rings from the command card")
+	m._on_command_button("unbell", 0)
+	await _ticks(3)
+	# Pause menu pauses the sim; settings open from it.
+	var t0: int = w.tick
+	m.hud.show_pause_menu()
+	await _frames(5)
+	check(w.tick == t0, "pause menu pauses the match")
+	m.hud.show_settings(false)
+	check(m.hud.dialog_open() and m.hud.game_paused(), "settings dialog opens paused")
+	m.hud.close_dialog()
+	# Autosave round-trips through the scene's own save path.
+	var data: Dictionary = SaveGame.capture(w, [m.ai])
+	var r: Dictionary = SaveGame.restore(bytes_to_var(var_to_bytes(data)))
+	check((r["world"] as SimWorld).state_hash() == w.state_hash(), "autosave restores the same state")
 	print("\nUI flow: %s" % ("all passed" if _fail == 0 else "%d failed" % _fail))
 	quit(1 if _fail > 0 else 0)

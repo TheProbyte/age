@@ -6,6 +6,9 @@ extends Node
 ##   tap                   select a unit, or order the selection to move there
 ##   double-tap            select all your units of that type on screen
 ##   one-finger drag       pan (in Box mode: box-select)
+##   hold 0.35s, then drag box-select
+##   long-press (0.55s)    info / attack-move (see main.gd)
+##   drag while placing    moves the building ghost
 ##   two-finger pinch/drag zoom + pan
 ##   two-finger twist      snap-rotate the camera 90°
 ## Mouse (desktop testing):
@@ -20,14 +23,19 @@ signal command(pos: Vector2)
 signal box_changed(rect: Rect2, active: bool)
 signal box_finished(rect: Rect2)
 signal hovered(pos: Vector2)
+signal long_pressed(pos: Vector2)
+signal place_drag(pos: Vector2)
 
 const TAP_MAX_TIME := 0.35
 const DOUBLE_TAP_TIME := 0.32
 const TWIST_SNAP := deg_to_rad(38.0)
+const HOLD_BOX := 0.35
+const LONG_PRESS := 0.55
 
 var rig: CameraRig
 var hud: Hud
 var box_mode := false
+var placing := false
 
 var _touches: Dictionary = {} ## index -> {start, pos, time, moved}
 var _drag_px := 14.0
@@ -42,6 +50,8 @@ var _mouse_left := false
 var _mouse_start := Vector2.ZERO
 var _mouse_dragging := false
 var _mouse_mid := false
+var _mouse_time := 0.0
+var _mouse_long := false
 
 
 func _ready() -> void:
@@ -54,6 +64,17 @@ func _now() -> float:
 
 
 func _process(delta: float) -> void:
+	# Long-press: one finger held still.
+	if _touches.size() == 1:
+		for k in _touches:
+			var t: Dictionary = _touches[k]
+			if not t["moved"] and not t.get("long", false) and _now() - float(t["time"]) >= LONG_PRESS:
+				t["long"] = true
+				t["moved"] = true
+				long_pressed.emit(t["pos"])
+	if _mouse_left and not _mouse_dragging and not _mouse_long and _now() - _mouse_time >= LONG_PRESS:
+		_mouse_long = true
+		long_pressed.emit(_mouse_start)
 	var v := Vector2.ZERO
 	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
 		v.x -= 1
@@ -126,12 +147,17 @@ func _on_drag(e: InputEventScreenDrag) -> void:
 	var prev: Vector2 = t["pos"]
 	t["pos"] = e.position
 	if _touches.size() == 1:
+		if t.get("long", false):
+			return
 		if not t["moved"] and (e.position - (t["start"] as Vector2)).length() > _drag_px:
 			t["moved"] = true
-			if box_mode:
+			# Box-select with the Box toggle, or by holding still briefly first.
+			if not placing and (box_mode or _now() - float(t["time"]) >= HOLD_BOX):
 				_box_active = true
 		if t["moved"]:
-			if _box_active:
+			if placing:
+				place_drag.emit(e.position)
+			elif _box_active:
 				box_changed.emit(_rect(t["start"], e.position), true)
 			else:
 				rig.pan_screen(prev, e.position)
@@ -186,13 +212,17 @@ func _on_mouse_button(e: InputEventMouseButton) -> void:
 			if e.pressed:
 				_mouse_left = true
 				_mouse_dragging = false
+				_mouse_long = false
+				_mouse_time = _now()
 				_mouse_start = e.position
 				if e.double_click:
 					double_tapped.emit(e.position)
 					_mouse_left = false
 			elif _mouse_left:
 				_mouse_left = false
-				if _mouse_dragging:
+				if _mouse_long:
+					pass
+				elif _mouse_dragging:
 					box_finished.emit(_rect(_mouse_start, e.position))
 					box_changed.emit(Rect2(), false)
 				else:
@@ -214,7 +244,7 @@ func _on_mouse_motion(e: InputEventMouseMotion) -> void:
 	hovered.emit(e.position)
 	if _mouse_mid:
 		rig.pan_screen(e.position - e.relative, e.position)
-	elif _mouse_left:
+	elif _mouse_left and not _mouse_long:
 		if not _mouse_dragging and (e.position - _mouse_start).length() > 6.0:
 			_mouse_dragging = true
 		if _mouse_dragging:

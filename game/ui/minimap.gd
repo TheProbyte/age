@@ -58,6 +58,9 @@ func _tile_color(t: int) -> Color:
 	return C_GRASS
 
 
+var _redraw_t := 0.0
+
+
 func tree_cut(x: int, y: int) -> void:
 	_terrain_img.set_pixel(x, y, C_GRASS)
 	_dirty = true
@@ -70,7 +73,11 @@ func _process(delta: float) -> void:
 	if _dirty:
 		_terrain_tex.update(_terrain_img)
 		_dirty = false
-	queue_redraw()
+	# ~20 Hz is plenty for a minimap and saves battery.
+	_redraw_t += delta
+	if _redraw_t >= 0.05 or not _pings.is_empty():
+		_redraw_t = 0.0
+		queue_redraw()
 
 
 func _yaw() -> float:

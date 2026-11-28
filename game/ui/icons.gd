@@ -68,6 +68,15 @@ static func draw(ci: CanvasItem, name: String, r: Rect2, tint: Color = Color.WHI
 		"attack":
 			_sword(ci, c, s * 1.1, -45.0, tint)
 			_star(ci, c + Vector2(s * 0.2, -s * 0.2), s * 0.16, s * 0.07, Color("f29a3a"))
+		"settings":
+			var col := Color("6b5236") * tint
+			for k in 8:
+				var ang := k * TAU / 8.0
+				ci.draw_line(c + Vector2.from_angle(ang) * s * 0.2, c + Vector2.from_angle(ang) * s * 0.4, col, s * 0.14)
+			ci.draw_circle(c, s * 0.28, col)
+			ci.draw_circle(c, s * 0.12, Color("f3e2bb"))
+		"group":
+			ci.draw_rect(Rect2(c - Vector2(s, s) * 0.3, Vector2(s, s) * 0.6), tint, false, s * 0.08)
 		"cancel":
 			ci.draw_line(c - Vector2(s, s) * 0.25, c + Vector2(s, s) * 0.25, Color("c0392b") * tint, s * 0.12, true)
 			ci.draw_line(c + Vector2(-s, s) * 0.25, c + Vector2(s, -s) * 0.25, Color("c0392b") * tint, s * 0.12, true)
@@ -94,6 +103,32 @@ static func draw(ci: CanvasItem, name: String, r: Rect2, tint: Color = Color.WHI
 			var pts := PackedVector2Array([c + Vector2(0, -s * 0.4), c + Vector2(s * 0.34, 0), c + Vector2(s * 0.14, 0),
 				c + Vector2(s * 0.14, s * 0.36), c + Vector2(-s * 0.14, s * 0.36), c + Vector2(-s * 0.14, 0), c + Vector2(-s * 0.34, 0)])
 			ci.draw_colored_polygon(pts, Color("5fae3e") * tint)
+		"aether":
+			var pts := PackedVector2Array([c + Vector2(0, -s * 0.42), c + Vector2(s * 0.26, -s * 0.05),
+				c + Vector2(0, s * 0.42), c + Vector2(-s * 0.26, -s * 0.05)])
+			ci.draw_colored_polygon(pts, Color("3fe0d0") * tint)
+			ci.draw_colored_polygon(PackedVector2Array([pts[0], pts[1], c + Vector2(0, -s * 0.05)]), Color("a8fff6") * tint)
+			ci.draw_polyline(pts + PackedVector2Array([pts[0]]), Color("1a8f86"), maxf(1.0, s * 0.05), true)
+		"bell":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-s * 0.3, s * 0.22), c + Vector2(-s * 0.2, -s * 0.2),
+				c + Vector2(0, -s * 0.32), c + Vector2(s * 0.2, -s * 0.2), c + Vector2(s * 0.3, s * 0.22)]), Color("d9a441") * tint)
+			ci.draw_circle(c + Vector2(0, s * 0.28), s * 0.08, Color("9c6f22"))
+		"stance":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-s * 0.3, -s * 0.32), c + Vector2(s * 0.3, -s * 0.32),
+				c + Vector2(s * 0.3, s * 0.05), c + Vector2(0, s * 0.38), c + Vector2(-s * 0.3, s * 0.05)]), Color("4f6d8f") * tint)
+			ci.draw_line(c + Vector2(0, -s * 0.25), c + Vector2(0, s * 0.25), Color("f3e2bb"), s * 0.08)
+		"volley":
+			for k in 3:
+				var o := Vector2((k - 1) * s * 0.22, 0)
+				ci.draw_line(c + o + Vector2(-s * 0.1, s * 0.3), c + o + Vector2(s * 0.1, -s * 0.3), Color("6b4528") * tint, s * 0.06, true)
+				ci.draw_colored_polygon(PackedVector2Array([c + o + Vector2(s * 0.14, -s * 0.38), c + o + Vector2(s * 0.03, -s * 0.28),
+					c + o + Vector2(s * 0.15, -s * 0.24)]), Color("a9b2bc") * tint)
+		"trade":
+			draw(ci, "food", Rect2(r.position, r.size * 0.6), tint)
+			draw(ci, "gold", Rect2(r.position + r.size * 0.4, r.size * 0.6), tint)
+		"surge":
+			_star(ci, c, s * 0.44, s * 0.16, Color("3fe0d0") * tint)
+			ci.draw_circle(c, s * 0.12, Color("e8fffb"))
 		"flag":
 			ci.draw_line(c + Vector2(-s * 0.2, s * 0.4), c + Vector2(-s * 0.2, -s * 0.4), Color("6b4528"), s * 0.07)
 			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-s * 0.2, -s * 0.38), c + Vector2(s * 0.35, -s * 0.22),

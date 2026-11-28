@@ -10,8 +10,8 @@ extends Node3D
 ##   --focus=<x>,<z> --zoom=<size> --select=<own unit type id|all>
 ##   --dialog=cards|ministers|menu
 
-const MAP_W := 144
-const MAP_H := 144
+var MAP_W := 144
+var MAP_H := 144
 const LOCAL := 0
 const INPUT_DELAY_TICKS := 1
 
@@ -49,18 +49,45 @@ var _last_alert := -100000
 var _game_over_shown := false
 var _sun: DirectionalLight3D
 var _menu_pending := false
+var volley_mode := false
+var _groups: Array = [[], [], []]
+var _group_tap := [-1, 0.0] ## [group, time] for double-tap focus
+var _resumed := false
+var _low_fps_t := 0.0
+var _auto_lowered := false
+var _base_quality := 2
 
 
 func _ready() -> void:
 	_parse_args()
+	GameConfig.load_all()
 	var map_seed := GameConfig.map_seed if GameConfig.map_seed != 0 else int(Time.get_unix_time_from_system()) % 100000
 	if _args.has("seed"):
 		map_seed = int(_args["seed"])
-	var map := SimMap.generate(MAP_W, MAP_H, map_seed)
-	world = SimWorld.new(map, map_seed * 7 + 3)
 	if _args.has("faction"):
 		GameConfig.faction = int(_args["faction"])
-	world.setup_skirmish(2, [GameConfig.faction, 1 - GameConfig.faction])
+	if GameConfig.resume and SaveGame.exists():
+		var data := SaveGame.read()
+		if not data.is_empty():
+			var r := SaveGame.restore(data)
+			world = r["world"]
+			ai = r["ais"][0]
+			_resumed = true
+			GameConfig.faction = world.players[LOCAL].faction
+			map_seed = world.map.map_seed
+	GameConfig.resume = false
+	if not _resumed:
+		var size := GameConfig.map_size
+		if _args.has("size"):
+			size = int(_args["size"])
+		var biome := int(_args.get("biome", GameConfig.biome))
+		var map := SimMap.generate(size, size, map_seed, biome)
+		world = SimWorld.new(map, map_seed * 7 + 3)
+		var f := GameConfig.faction
+		world.setup_skirmish(2, [f, 1 - f], [GameConfig.deck_for(f), Defs.FACTIONS[1 - f]["deck"]])
+	MAP_W = world.map.width
+	MAP_H = world.map.height
+	var map := world.map
 
 	_build_environment()
 	map_view = MapView.new()
@@ -79,6 +106,8 @@ func _ready() -> void:
 	rail_view.setup(world)
 	fog = FogOfWar.new(MAP_W, MAP_H)
 	fog.enabled = not _args.has("nofog")
+	if _resumed:
+		fog.explored = world.explored[LOCAL].duplicate()
 	unit_view.fog = fog
 	structure_view.fog = fog
 
@@ -117,7 +146,12 @@ func _ready() -> void:
 
 	unit_view.snapshot()
 	structure_view.sync(0.0)
-	if GameConfig.skip_menu or _args.has("autostart"):
+	_apply_settings()
+	if _resumed:
+		running = true
+		GameConfig.difficulty = ai.difficulty
+		hud.toast("Welcome back - your game was restored", 3.0)
+	elif GameConfig.skip_menu or _args.has("autostart"):
 		_begin(GameConfig.difficulty)
 	else:
 		_menu_pending = true
@@ -130,6 +164,7 @@ func _on_window_resized() -> void:
 	var win := DisplayServer.window_get_size()
 	var tall := win.y > win.x
 	get_tree().root.content_scale_size = Vector2i(720, 1280) if tall else Vector2i(1280, 720)
+	get_tree().root.content_scale_factor = GameConfig.ui_scale
 	rig.set_portrait(tall)
 
 
@@ -138,12 +173,47 @@ var _work_sfx_t := 0.0
 
 
 func _load_settings_into_audio(audio: AudioManager) -> void:
-	var cfg := ConfigFile.new()
-	if cfg.load("user://settings.cfg") == OK:
-		audio.sfx_volume = float(cfg.get_value("audio", "sfx", 0.8))
-		audio.music_volume = float(cfg.get_value("audio", "music", 0.55))
-		audio.haptics = bool(cfg.get_value("input", "haptics", true))
+	audio.sfx_volume = GameConfig.sfx
+	audio.music_volume = GameConfig.music
+	audio.haptics = GameConfig.haptics
 	audio.apply_volumes()
+
+
+## Applies the persisted settings: graphics quality, frame cap, UI size,
+## handedness and audio.
+func _apply_settings() -> void:
+	var q := GameConfig.quality
+	_base_quality = q
+	_set_quality(q)
+	Engine.max_fps = GameConfig.fps_cap
+	_on_window_resized()
+	hud.set_left_handed(GameConfig.left_handed)
+	if AudioManager.inst != null:
+		_load_settings_into_audio(AudioManager.inst)
+
+
+func _set_quality(q: int) -> void:
+	_sun.shadow_enabled = q >= 1
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if q >= 2 \
+		else DirectionalLight3D.SHADOW_ORTHOGONAL
+	get_viewport().msaa_3d = Viewport.MSAA_2X if q >= 1 else Viewport.MSAA_DISABLED
+	map_view.set_decor_visible(q >= 1)
+	effects.quality = q
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT \
+			or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		if running and not world.game_over and world != null:
+			_autosave()
+			if what != NOTIFICATION_WM_CLOSE_REQUEST and hud != null and not hud.dialog_open():
+				hud.show_pause_menu()
+
+
+func _autosave() -> void:
+	if world.game_over or _args.has("nosave"):
+		return
+	SaveGame.write(SaveGame.capture(world, [ai], {"faction": GameConfig.faction}))
 
 
 func _connect_signals() -> void:
@@ -161,6 +231,17 @@ func _connect_signals() -> void:
 	hud.start_game.connect(_start)
 	hud.restart_pressed.connect(_restart)
 	hud.resign_pressed.connect(func() -> void: _send({"t": "resign"}))
+	hud.command_long.connect(_on_command_long)
+	hud.group_pressed.connect(_on_group)
+	hud.group_assign.connect(_on_group_assign)
+	hud.settings_changed.connect(_apply_settings)
+	hud.continue_pressed.connect(func() -> void:
+		GameConfig.resume = true
+		get_tree().reload_current_scene())
+	touch.long_pressed.connect(_on_long_press)
+	touch.place_drag.connect(func(pos: Vector2) -> void:
+		if placing >= 0:
+			_set_place_tile(rig.ground_point(pos)))
 
 
 ## From the start menu: restart with the chosen faction if it changed.
@@ -178,6 +259,7 @@ func _begin(difficulty: int) -> void:
 	GameConfig.difficulty = difficulty
 	ai = SkirmishAI.new(1, world.rng.state ^ 0x5bd1e995, difficulty)
 	running = true
+	SaveGame.delete()
 	hud.toast("Gather resources, build up, and destroy the enemy Town Hall!", 4.0)
 
 
@@ -219,7 +301,13 @@ func _process(delta: float) -> void:
 	if _menu_pending and Portraits.ready:
 		_menu_pending = false
 		hud.show_start_menu(GameConfig.faction)
-	if running:
+	var paused := hud.game_paused()
+	touch.placing = placing >= 0
+	# Save battery while nothing is moving.
+	var cap := 30 if (not running or paused) else GameConfig.fps_cap
+	if Engine.max_fps != cap:
+		Engine.max_fps = cap
+	if running and not paused:
 		_accum += delta
 		var steps := 0
 		while _accum >= _tick_dt and steps < 4:
@@ -248,11 +336,26 @@ func _process(delta: float) -> void:
 		_ui_t = 0.25
 		_refresh_selection_ui()
 	_ambient_fx(delta)
+	_adapt_quality(delta)
 	if _frame % 15 == 0:
 		hud.set_stats("FPS %d  sim %.1f ms  tick %d  #%08x" % [
 			Engine.get_frames_per_second(), _sim_ms, world.tick, world.state_hash()])
 	_frame += 1
 	_check_screenshot()
+
+
+## Drops shadow quality once if the phone can't hold the frame rate.
+func _adapt_quality(delta: float) -> void:
+	if _auto_lowered or not running or _base_quality == 0 or _frame < 300:
+		return
+	if Engine.get_frames_per_second() < GameConfig.fps_cap * 0.66:
+		_low_fps_t += delta
+		if _low_fps_t > 8.0:
+			_auto_lowered = true
+			_set_quality(_base_quality - 1)
+			hud.toast("Lowered graphics a notch for smoother play")
+	else:
+		_low_fps_t = maxf(_low_fps_t - delta * 2.0, 0.0)
 
 
 var _chimney_t := 0.0
@@ -318,6 +421,8 @@ func _sim_step() -> void:
 	_sim_ms = lerpf(_sim_ms, (Time.get_ticks_usec() - t0) / 1000.0, 0.1)
 	unit_view.snapshot()
 	_handle_events()
+	if world.tick % 600 == 0:
+		_autosave()
 	if world.tick % 3 == 0:
 		fog.update(world, LOCAL)
 	for id in selected.keys():
@@ -607,6 +712,10 @@ func _on_tap(pos: Vector2, from_mouse: bool) -> void:
 		if from_mouse:
 			_confirm_place()
 		return
+	if volley_mode:
+		volley_mode = false
+		_fire_volley(hit["point"])
+		return
 	if amove_mode and not _own_units().is_empty():
 		amove_mode = false
 		_issue(hit, true)
@@ -737,6 +846,19 @@ func _move_rest(units: Array[int], vills: Array[int], p: Vector3) -> void:
 
 func _on_double_tap(pos: Vector2) -> void:
 	var hit := _pick(pos)
+	if hit["kind"] == "building" and world.e_owner[hit["id"]] == LOCAL:
+		var bt := world.e_type[hit["id"]]
+		var all: Array = []
+		for b in world.building_ids:
+			if world.e_alive[b] == 1 and world.e_owner[b] == LOCAL and world.e_type[b] == bt \
+					and world.e_state[b] == SimWorld.BS_ACTIVE:
+				all.append(b)
+		if hit["id"] not in all:
+			all.append(hit["id"])
+		_select(all)
+		if all.size() > 1:
+			hud.toast("Selected all %d %s" % [all.size(), Defs.building_name(bt, world.players[LOCAL].faction)])
+		return
 	if hit["kind"] != "unit":
 		return
 	var u: int = hit["id"]
@@ -794,9 +916,60 @@ func _on_command_button(action: String, arg: int) -> void:
 				return
 			if pl.pop + int(ud["pop"]) > pl.pop_cap:
 				hud.toast("Population limit reached - build Houses")
-			_send({"t": "train", "e": b, "ut": arg, "n": 1})
+			if Defs.aether_cost(arg) > pl.aether / Fx.ONE:
+				hud.toast("A %s needs %d Aether - build Well Towers" % [ud["name"], Defs.aether_cost(arg)])
+				return
+			_send({"t": "train", "e": _shortest_queue(b), "ut": arg, "n": 1})
 		"cancel":
 			_send({"t": "cancel", "e": _selected_building()})
+		"cancel_i":
+			_send({"t": "cancel", "e": _selected_building(), "i": arg})
+		"research":
+			var t: Dictionary = Defs.TECHS[arg]
+			if not pl.can_afford(t["cost"]):
+				hud.toast("%s needs %s" % [t["name"], Defs.cost_text(t["cost"])])
+				return
+			_send({"t": "research", "e": _selected_building(), "k": arg})
+			hud.toast("Researching %s" % t["name"])
+		"buy", "sell":
+			var price := pl.prices[arg]
+			if action == "buy" and pl.res[Defs.R_GOLD] < price * Fx.ONE:
+				hud.toast("Buying 100 %s costs %d gold" % [Defs.RES_NAMES[arg], price])
+				return
+			if action == "sell" and pl.res[arg] < 100 * Fx.ONE:
+				hud.toast("You need 100 %s to sell" % Defs.RES_NAMES[arg])
+				return
+			_send({"t": "trade", "r": arg, "buy": 1 if action == "buy" else 0})
+			AudioManager.play("coins")
+		"bell":
+			_send({"t": "bell", "e": _selected_building()})
+			hud.toast("Town bell! Settlers take shelter and shoot from the Town Hall")
+		"unbell":
+			_send({"t": "unbell", "e": _selected_building()})
+		"surge":
+			if pl.aether < Defs.SURGE_AETHER * Fx.ONE or not pl.can_afford(Defs.SURGE_COST):
+				hud.toast("The Surge needs %s and %d Aether" % [Defs.cost_text(Defs.SURGE_COST), Defs.SURGE_AETHER])
+				return
+			var fac: Dictionary = Defs.FACTIONS[pl.faction]
+			hud.show_tip(fac["surge_name"], [
+				"Every Settler becomes a %s." % Defs.UNITS[fac["surge_unit"]]["name"],
+				"You can't train Settlers afterwards - this is an all-in final push.",
+				"Cost: %s + %d Aether" % [Defs.cost_text(Defs.SURGE_COST), Defs.SURGE_AETHER]],
+				"Unleash", func() -> void: _send({"t": "surge"}))
+		"stance":
+			var mil := _own_military()
+			if not mil.is_empty():
+				var next := (world.e_stance[mil[0]] + 1) % 3
+				_send({"t": "stance", "u": mil, "s": next})
+				hud.toast("Stance: %s" % Defs.STANCE_NAMES[next])
+		"volley":
+			if pl.volley_cd > 0:
+				hud.toast("Volley ready in %ds" % ceili(pl.volley_cd / 10.0))
+				return
+			volley_mode = not volley_mode
+			amove_mode = false
+			if volley_mode:
+				hud.toast("Tap enemies near your Pathfinder to fire")
 		"age":
 			if pl.aging_left > 0 or pl.age >= Defs.MAX_AGE:
 				return
@@ -821,10 +994,170 @@ func _on_command_button(action: String, arg: int) -> void:
 		"stop":
 			_send({"t": "stop", "u": _own_units()})
 		"amove":
+			volley_mode = false
 			amove_mode = not amove_mode
 			if amove_mode:
 				hud.toast("Tap where to attack-move")
 	_ui_t = 0.0
+
+
+## Of the selected buildings of one type, the one with the shortest queue.
+func _shortest_queue(b: int) -> int:
+	var best := b
+	var best_n := 1 << 30
+	for id in selected:
+		if world.e_kind[id] == Defs.K_BUILDING and world.e_type[id] == world.e_type[b] \
+				and world.e_owner[id] == LOCAL and world.e_state[id] == SimWorld.BS_ACTIVE:
+			var q: Array = world.queues.get(id, [])
+			var n := q.size() * 1000 + (1000 - mini(world.e_prog[id], 999) if not q.is_empty() else 0)
+			if n < best_n:
+				best_n = n
+				best = id
+	return best
+
+
+func _own_military() -> Array[int]:
+	var out: Array[int] = []
+	for id in _own_units():
+		if not Defs.is_villager(world.e_type[id]):
+			out.append(id)
+	return out
+
+
+func _fire_volley(p: Vector3) -> void:
+	var h := world.players[LOCAL].hero
+	if h < 0 or world.e_alive[h] == 0 or world.e_hp[h] <= 0:
+		return
+	var x := int(p.x * 1000)
+	var y := int(p.z * 1000)
+	if Fx.length(world.e_x[h] - x, world.e_y[h] - y) > Defs.VOLLEY_RANGE:
+		hud.toast("Too far - the Volley reaches %d tiles from your Pathfinder" % (Defs.VOLLEY_RANGE / 1000))
+		return
+	_send({"t": "volley", "x": x, "y": y})
+	_marker_at(p, Color(1.0, 0.5, 0.2))
+
+
+# --- Long-press, tooltips, control groups -----------------------------------------
+
+func _on_long_press(pos: Vector2) -> void:
+	if not running or placing >= 0:
+		return
+	var hit := _pick(pos)
+	if hit["kind"] == "ground" or hit["kind"] == "tree":
+		if not _own_military().is_empty():
+			_issue(hit, true)
+			hud.toast("Attack-move")
+		return
+	var id: int = hit.get("id", -1)
+	if id < 0:
+		return
+	match hit["kind"]:
+		"unit":
+			_unit_tip(world.e_type[id], world.e_owner[id])
+		"building":
+			_building_tip(world.e_type[id], world.e_owner[id])
+		"node":
+			var nd: Dictionary = Defs.NODES[world.e_type[id]]
+			hud.show_tip(nd["name"], ["%d %s left" % [world.e_prog[id] / Fx.ONE, Defs.RES_NAMES[Defs.SRC_RES[nd["src"]]]]])
+		"treasure":
+			hud.show_tip(Defs.TREASURES[world.e_type[id]]["name"], ["Reward: %s" % Defs.TREASURES[world.e_type[id]]["desc"],
+				"Defeat its guardians, then walk any unit onto it."])
+		"socket":
+			var k := world.socket_kind(id)
+			var lines := {"rail": "Aether Rail socket - a Station here earns gold and Renown from every caravan.",
+				"well": "Aether Well - a Well Tower here (Industrial Age) yields Aether for powered units and the Surge.",
+				"native": "Native trading post - a Trading Lodge here lets you hire the tribe's warriors and research their lore."}
+			hud.show_tip("Socket", [lines[k]])
+
+
+func _unit_tip(ut: int, owner: int = LOCAL) -> void:
+	var d: Dictionary = Defs.UNITS[ut]
+	var lines: Array = [d["desc"]]
+	var atk := "Attack %d" % d["atk"]
+	if int(d["rng"]) > 0:
+		atk += " (range %d)" % (int(d["rng"]) / 1000)
+	if int(d.get("mdmg", 0)) > 0 and int(d["rng"]) > 0:
+		atk += ", melee %d" % d["mdmg"]
+	lines.append("HP %d   %s   Speed %.1f" % [d["hp"], atk, int(d["speed"]) / 100.0])
+	if int(d.get("rr", 0)) > 0 or int(d.get("mr", 0)) > 0:
+		lines.append("Armor: %d%% ranged, %d%% melee" % [d.get("rr", 0), d.get("mr", 0)])
+	var cost := "Cost: %s, %d pop" % [Defs.cost_text(d["cost"]), d["pop"]]
+	if Defs.aether_cost(ut) > 0:
+		cost += ", %d Aether" % Defs.aether_cost(ut)
+	lines.append(cost)
+	if owner != LOCAL:
+		lines.push_front("Enemy" if owner < world.players.size() else "Wild")
+	hud.show_tip(d["name"], lines)
+
+
+func _building_tip(bt: int, owner: int = LOCAL) -> void:
+	var d: Dictionary = Defs.BUILDINGS[bt]
+	var fac := world.players[owner].faction if owner < world.players.size() else 0
+	var lines: Array = [d["desc"], "HP %d   Cost: %s" % [d["hp"], Defs.cost_text(d["cost"])]]
+	if int(d.get("pop", 0)) > 0:
+		lines.append("+%d population" % d["pop"])
+	if int(d["age"]) > 1:
+		lines.append("Requires the %s Age" % Defs.AGE_NAMES[d["age"]])
+	hud.show_tip(Defs.building_name(bt, fac), lines)
+
+
+func _on_command_long(action: String, arg: int) -> void:
+	var pl := world.players[LOCAL]
+	match action:
+		"train":
+			_unit_tip(arg)
+			var ud: Dictionary = Defs.UNITS[arg]
+			var five := [int(ud["cost"][0]) * 5, int(ud["cost"][1]) * 5, int(ud["cost"][2]) * 5]
+			if pl.can_afford(five) and int(ud["age"]) <= pl.age and Defs.aether_cost(arg) == 0:
+				var b := _selected_building()
+				var d := Defs.UNITS[arg] as Dictionary
+				hud.show_tip(d["name"], [d["desc"], "Train 5 for %s" % Defs.cost_text(five)], "Train 5", func() -> void:
+					_send({"t": "train", "e": _shortest_queue(b), "ut": arg, "n": 5}))
+		"build":
+			_building_tip(arg)
+		"research":
+			var t: Dictionary = Defs.TECHS[arg]
+			hud.show_tip(t["name"], [t["desc"], "Cost: %s   Time %ds" % [Defs.cost_text(t["cost"]), int(t["time"]) / 10],
+				"Requires the %s Age" % Defs.AGE_NAMES[t["age"]]])
+		"surge", "volley", "stance", "bell", "unbell", "amove":
+			var tips := {
+				"surge": "Aether Surge: turn every Settler into a powerful Aether soldier. Final-age all-in.",
+				"volley": "Pathfinder's Volley: a ranged blast that damages every enemy in a small area. Long cooldown.",
+				"stance": "Aggressive: chase enemies.  Defensive: fight, then return.  Stand Ground: hold position.",
+				"bell": "Ring the bell: nearby Settlers shelter in the Town Hall, which shoots harder for each one.",
+				"unbell": "All clear: sheltered Settlers come out and go back to work.",
+				"amove": "Attack-move: walk to a spot, fighting anything met on the way. Tip: long-press the ground."}
+			hud.show_tip("Tip", [tips[action]])
+		_:
+			_on_command_button(action, arg)
+
+
+func _on_group(g: int) -> void:
+	var ids: Array = []
+	for id in _groups[g]:
+		if world.e_alive[id] == 1 and world.e_owner[id] == LOCAL:
+			ids.append(id)
+	_groups[g] = ids
+	if ids.is_empty():
+		hud.toast("Long-press %d to save your selection as group %d" % [g + 1, g + 1])
+		return
+	_select(ids)
+	var now := Time.get_ticks_msec() / 1000.0
+	if int(_group_tap[0]) == g and now - float(_group_tap[1]) < 0.45:
+		_on_util("focus_sel")
+	_group_tap = [g, now]
+
+
+func _on_group_assign(g: int) -> void:
+	var ids: Array = []
+	for id in selected:
+		if world.e_owner[id] == LOCAL:
+			ids.append(id)
+	if ids.is_empty():
+		hud.toast("Select units or buildings first")
+		return
+	_groups[g] = ids
+	hud.toast("Group %d saved (%d)" % [g + 1, ids.size()])
 
 
 func _on_minister(idx: int) -> void:
@@ -954,6 +1287,7 @@ func _on_game_over(winner: int) -> void:
 		mins, secs, pl.kills, pl.losses, pl.ships_sent, pl.treasures,
 		pl.gathered[0] / Fx.ONE, pl.gathered[1] / Fx.ONE, pl.gathered[2] / Fx.ONE]
 	hud.show_game_over(winner == LOCAL, summary)
+	SaveGame.delete()
 	AudioManager.play("victory" if winner == LOCAL else "defeat")
 
 
@@ -995,6 +1329,14 @@ func _refresh_selection_ui() -> void:
 	hud.set_idle_count(_idle_villagers().size())
 	var hero := pl.hero
 	hud.set_hero_state(hero >= 0 and world.e_alive[hero] == 1 and world.e_hp[hero] <= 0)
+	var gc: Array = []
+	for g in 3:
+		var n := 0
+		for id in _groups[g]:
+			if world.e_alive[id] == 1:
+				n += 1
+		gc.append(n)
+	hud.set_group_counts(gc)
 	var cmds: Array = []
 	structure_view.hide_flag()
 	if selected.is_empty():
@@ -1046,8 +1388,14 @@ func _refresh_selection_ui() -> void:
 					var bd: Dictionary = Defs.BUILDINGS[bt]
 					cmds.append({"label": bd["name"], "portrait": "b%d" % bt, "cost": bd["cost"],
 						"afford": _afford(bd["cost"]), "action": "build", "arg": bt})
-			if _own_units().size() > _own_villagers().size():
+			var mil := _own_military()
+			if not mil.is_empty():
 				cmds.append({"label": "Attack-move", "icon": "attack", "action": "amove", "toggled": amove_mode, "sub": "then tap"})
+				cmds.append({"label": "Stance", "icon": "stance", "action": "stance",
+					"sub": Defs.STANCE_NAMES[world.e_stance[mil[0]]]})
+			if hero >= 0 and selected.has(hero) and world.e_hp[hero] > 0:
+				cmds.append({"label": "Volley", "icon": "volley", "action": "volley", "toggled": volley_mode,
+					"enabled": pl.volley_cd == 0, "lock": "" if pl.volley_cd == 0 else "%ds" % ceili(pl.volley_cd / 10.0)})
 			cmds.append({"label": "Stop", "icon": "stop", "action": "stop", "sub": ""})
 	elif kind == Defs.K_BUILDING:
 		var b := first
@@ -1055,6 +1403,8 @@ func _refresh_selection_ui() -> void:
 		var own := world.e_owner[b] == LOCAL
 		var info := ""
 		var title: String = Defs.building_name(world.e_type[b], world.players[world.e_owner[b]].faction if world.e_owner[b] < world.players.size() else 0)
+		if ids.size() > 1:
+			title = "%d x %s" % [ids.size(), title]
 		var progress := false
 		var hp_frac := float(world.e_hp[b]) / world.e_maxhp[b]
 		var hp_text := "%d / %d" % [world.e_hp[b], world.e_maxhp[b]]
@@ -1079,7 +1429,10 @@ func _refresh_selection_ui() -> void:
 			progress = true
 		else:
 			var q: Array = world.queues.get(b, [])
-			if not q.is_empty():
+			if not q.is_empty() and int(q[0]) >= Defs.TECH_BASE:
+				var td: Dictionary = Defs.TECHS[int(q[0]) - Defs.TECH_BASE]
+				info = "Researching %s  %d%%" % [td["name"], world.e_prog[b] * 100 / int(td["time"])]
+			elif not q.is_empty():
 				var ud: Dictionary = Defs.UNITS[q[0]]
 				info = "Training %s  %d%%" % [ud["name"], world.e_prog[b] * 100 / int(ud["time"])]
 				if world.e_prog[b] == 0 and pl.pop + int(ud["pop"]) > pl.pop_cap and own:
@@ -1091,18 +1444,41 @@ func _refresh_selection_ui() -> void:
 				structure_view.show_flag(Vector3(rp.x / 1000.0, 0, rp.y / 1000.0))
 			if own and not world.trains_of(b).is_empty() and q.is_empty():
 				info += "\nTap the map to set a rally point."
+			if world.e_type[b] == Defs.B_TOWN_HALL and world.garrison.has(b) and not (world.garrison[b] as Array).is_empty():
+				info += "\n%d Settlers sheltering" % (world.garrison[b] as Array).size()
+			if world.e_type[b] == Defs.B_MARKET and own:
+				info = "Food %d  Wood %d gold per 100 (sell for 80%%)" % [pl.prices[0], pl.prices[1]]
 		if not own and world.e_owner[b] != Defs.GAIA:
 			info = "Enemy - " + info
 		hud.show_selection({"title": title, "portrait": _bportrait(b), "hp": hp_frac, "hp_text": hp_text,
 			"info": info, "progress": progress})
 		if own and world.e_state[b] == SimWorld.BS_ACTIVE:
 			var q: Array = world.queues.get(b, [])
+			var badge := {}
+			for id in ids:
+				for e in world.queues.get(id, []):
+					badge[e] = int(badge.get(e, 0)) + 1
 			for ut: int in world.trains_of(b):
 				var ud: Dictionary = Defs.UNITS[ut]
 				var age_ok := int(ud["age"]) <= pl.age
+				var ae := Defs.aether_cost(ut)
 				cmds.append({"label": ud["short"], "portrait": "u%d" % ut, "cost": ud["cost"], "afford": _afford(ud["cost"]),
-					"action": "train", "arg": ut, "enabled": age_ok, "badge": q.count(ut),
+					"action": "train", "arg": ut, "enabled": age_ok, "badge": badge.get(ut, 0),
+					"aether": ae, "aether_ok": pl.aether >= ae * Fx.ONE,
 					"lock": "" if age_ok else "Age " + ["", "I", "II", "III"][ud["age"]]})
+			for k in world.techs_of(b):
+				var td: Dictionary = Defs.TECHS[k]
+				var age_ok := int(td["age"]) <= pl.age
+				cmds.append({"label": td["name"], "icon": "upgrade", "cost": td["cost"], "afford": _afford(td["cost"]),
+					"action": "research", "arg": k, "enabled": age_ok,
+					"lock": "" if age_ok else "Age " + ["", "I", "II", "III"][td["age"]]})
+			if world.e_type[b] == Defs.B_MARKET:
+				for r in 2:
+					var nm: String = Defs.RES_NAMES[r]
+					cmds.append({"label": "Buy " + nm, "icon": "food" if r == 0 else "wood", "cost": [0, 0, pl.prices[r]],
+						"afford": _afford([0, 0, pl.prices[r]]), "action": "buy", "arg": r, "sub": "+100"})
+					cmds.append({"label": "Sell " + nm, "icon": "gold", "action": "sell", "arg": r,
+						"sub": "+%d gold" % (pl.prices[r] * 80 / 100), "enabled": pl.res[r] >= 100 * Fx.ONE})
 			if world.e_type[b] == Defs.B_TOWN_HALL:
 				if pl.age < Defs.MAX_AGE:
 					var cost: Array = Defs.AGE_COST[pl.age + 1]
@@ -1111,14 +1487,29 @@ func _refresh_selection_ui() -> void:
 				if hero >= 0 and world.e_alive[hero] == 1 and world.e_hp[hero] <= 0:
 					cmds.append({"label": "Ransom Hero", "icon": "ransom", "cost": [0, 0, 200], "afford": _afford([0, 0, 200]),
 						"action": "ransom"})
+				if world.garrison.has(b) and not (world.garrison[b] as Array).is_empty():
+					cmds.append({"label": "All Clear", "icon": "bell", "action": "unbell", "sub": "back to work"})
+				elif not pl.surged:
+					cmds.append({"label": "Town Bell", "icon": "bell", "action": "bell", "sub": "shelter"})
+				if pl.age >= Defs.MAX_AGE and not pl.surged:
+					cmds.append({"label": "Aether Surge", "icon": "surge", "cost": Defs.SURGE_COST, "afford": _afford(Defs.SURGE_COST),
+						"aether": Defs.SURGE_AETHER, "aether_ok": pl.aether >= Defs.SURGE_AETHER * Fx.ONE, "action": "surge"})
 			if world.e_type[b] == Defs.B_STATION and world.rail_level < 3:
 				var next := world.rail_level + 1
 				var cost: Array = Defs.RAIL_UPGRADE_COST[next]
 				cmds.append({"label": Defs.RAIL_LEVEL_NAMES[next], "icon": "rail", "cost": cost, "afford": _afford(cost),
 					"action": "rail_upgrade", "enabled": pl.age >= next,
 					"lock": "" if pl.age >= next else "Age " + ["", "I", "II", "III"][next]})
-			if not q.is_empty():
-				cmds.append({"label": "Cancel", "icon": "cancel", "action": "cancel", "sub": "last in queue"})
+			# The queue: tap an entry to cancel it (refunded).
+			for k in mini(q.size(), 5):
+				var e: int = q[k]
+				var entry := {"label": "Cancel", "action": "cancel_i", "arg": k, "sub": "in progress" if k == 0 else "queued #%d" % k}
+				if e >= Defs.TECH_BASE:
+					entry["icon"] = "upgrade"
+				else:
+					entry["portrait"] = "u%d" % e
+				entry["cancel"] = true
+				cmds.append(entry)
 	elif kind == Defs.K_RESOURCE:
 		var nd: Dictionary = Defs.NODES[world.e_type[first]]
 		hud.show_selection({"title": nd["name"], "portrait": "n%d" % world.e_type[first],
@@ -1200,6 +1591,12 @@ func _apply_scripted_args() -> void:
 			hud.show_ministers(world.players[LOCAL].age + 1, world.players[LOCAL].faction)
 		"menu":
 			hud.show_start_menu()
+		"settings":
+			hud.show_settings(true)
+		"deck":
+			hud.show_deck_builder(GameConfig.faction)
+		"tip":
+			_unit_tip(Defs.U_FUSILIER)
 
 
 func _check_screenshot() -> void:

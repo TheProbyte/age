@@ -6,3 +6,71 @@ static var difficulty := SkirmishAI.NORMAL
 static var skip_menu := false
 static var map_seed := 0
 static var faction := 0
+static var biome := 0
+static var map_size := 144
+static var resume := false
+## Saved decks per faction (Array of card ids); empty = default deck.
+static var decks: Dictionary = {}
+## Settings (persisted in user://settings.cfg).
+static var quality := 2 ## 0 low, 1 medium, 2 high
+static var fps_cap := 60
+static var ui_scale := 1.0
+static var left_handed := false
+static var sfx := 0.8
+static var music := 0.55
+static var haptics := true
+static var _loaded := false
+
+const SETTINGS_PATH := "user://settings.cfg"
+const DECKS_PATH := "user://decks.cfg"
+
+
+static func load_all() -> void:
+	if _loaded:
+		return
+	_loaded = true
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) == OK:
+		quality = int(cfg.get_value("video", "quality", quality))
+		fps_cap = int(cfg.get_value("video", "fps", fps_cap))
+		ui_scale = float(cfg.get_value("video", "ui_scale", ui_scale))
+		left_handed = bool(cfg.get_value("input", "left_handed", left_handed))
+		haptics = bool(cfg.get_value("input", "haptics", haptics))
+		sfx = float(cfg.get_value("audio", "sfx", sfx))
+		music = float(cfg.get_value("audio", "music", music))
+		faction = int(cfg.get_value("game", "faction", faction))
+		biome = int(cfg.get_value("game", "biome", biome))
+		map_size = int(cfg.get_value("game", "map_size", map_size))
+	var dc := ConfigFile.new()
+	if dc.load(DECKS_PATH) == OK:
+		for f in 2:
+			var d: Array = dc.get_value("decks", str(f), [])
+			if d.size() == Defs.DECK_SIZE:
+				decks[f] = d
+
+
+static func save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("video", "quality", quality)
+	cfg.set_value("video", "fps", fps_cap)
+	cfg.set_value("video", "ui_scale", ui_scale)
+	cfg.set_value("input", "left_handed", left_handed)
+	cfg.set_value("input", "haptics", haptics)
+	cfg.set_value("audio", "sfx", sfx)
+	cfg.set_value("audio", "music", music)
+	cfg.set_value("game", "faction", faction)
+	cfg.set_value("game", "biome", biome)
+	cfg.set_value("game", "map_size", map_size)
+	cfg.save(SETTINGS_PATH)
+
+
+static func save_deck(f: int, deck: Array) -> void:
+	decks[f] = deck
+	var dc := ConfigFile.new()
+	dc.load(DECKS_PATH)
+	dc.set_value("decks", str(f), deck)
+	dc.save(DECKS_PATH)
+
+
+static func deck_for(f: int) -> Array:
+	return decks.get(f, Defs.FACTIONS[f]["deck"])

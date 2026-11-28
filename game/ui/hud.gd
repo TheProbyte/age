@@ -13,6 +13,11 @@ signal minister_chosen(idx: int)
 signal start_game(difficulty: int, faction: int)
 signal restart_pressed
 signal resign_pressed
+signal command_long(action: String, arg: int)
+signal group_pressed(idx: int)
+signal group_assign(idx: int)
+signal settings_changed
+signal continue_pressed
 
 const T := preload("res://ui/ui_theme.gd")
 
@@ -70,6 +75,18 @@ var _tile_size := Vector2(98, 104)
 var _cmd_sig := ""
 var _cmd_last: Array = []
 var _groups_sig := ""
+var _aether_icon: Control
+var _aether_label: Label
+var _group_btns: Array[Button] = []
+var _tip: PanelContainer
+var _tip_t := 0.0
+# Long-press tracking for buttons.
+var _lp_btn: Button = null
+var _lp_t := 0.0
+var _lp_cb: Callable
+var _lp_fired: Dictionary = {} ## button -> true when its long-press fired
+var _dialog_pauses := false
+var left_handed := false
 
 
 func _ready() -> void:
@@ -155,9 +172,15 @@ func _apply_layout() -> void:
 		_sel_panel.size = _sel_panel.get_combined_minimum_size()
 		_br_box.size = _br_box.get_combined_minimum_size()
 		_banner_box.position = Vector2((S.x - _banner_box.size.x) * 0.5, 0)
-		_br_box.position = S - _br_box.size
-		_mini_frame.position = Vector2(0, S.y - _mini_frame.size.y)
-		_sel_panel.position = Vector2(_mini_frame.size.x + 10, S.y - _sel_panel.size.y)
+		if left_handed:
+			# Commands under the left thumb, minimap and selection on the right.
+			_br_box.position = Vector2(0, S.y - _br_box.size.y)
+			_mini_frame.position = Vector2(S.x - _mini_frame.size.x, S.y - _mini_frame.size.y)
+			_sel_panel.position = Vector2(_mini_frame.position.x - 10 - _sel_panel.size.x, S.y - _sel_panel.size.y)
+		else:
+			_br_box.position = S - _br_box.size
+			_mini_frame.position = Vector2(0, S.y - _mini_frame.size.y)
+			_sel_panel.position = Vector2(_mini_frame.size.x + 10, S.y - _sel_panel.size.y)
 		var below_top := _banner_box.size.y
 		_toast_panel.position = Vector2((S.x - _toast_panel.size.x) * 0.5, below_top + 52)
 		_place_bar.position = Vector2((S.x - _place_bar.size.x) * 0.5, below_top + 70)
@@ -182,9 +205,9 @@ func _switch_mode(mode: int, S: Vector2) -> void:
 		_cmd_grid.add_theme_constant_override("v_separation", 8)
 		_grid_holder.custom_minimum_size = Vector2(0, _tile_size.y * 2 + 8)
 		_utils_row.alignment = BoxContainer.ALIGNMENT_CENTER
-		_utils_row.add_theme_constant_override("separation", 22)
+		_utils_row.add_theme_constant_override("separation", 10)
 		for b in _util_btns:
-			_resize_round(b, 70)
+			_resize_round(b, 64)
 		minimap.custom_minimum_size = Vector2(132, 132)
 	else:
 		_br_box.add_child(_utils_row)
@@ -193,7 +216,7 @@ func _switch_mode(mode: int, S: Vector2) -> void:
 		_tile_size = Vector2(98, 104)
 		_cmd_grid.add_theme_constant_override("h_separation", 6)
 		_cmd_grid.add_theme_constant_override("v_separation", 6)
-		_utils_row.alignment = BoxContainer.ALIGNMENT_END
+		_utils_row.alignment = BoxContainer.ALIGNMENT_BEGIN if left_handed else BoxContainer.ALIGNMENT_END
 		_utils_row.add_theme_constant_override("separation", 8)
 		for b in _util_btns:
 			_resize_round(b, 58)
@@ -206,6 +229,11 @@ func _switch_mode(mode: int, S: Vector2) -> void:
 
 
 ## Fraction of the screen height covered by the bottom dock (portrait).
+func set_left_handed(on: bool) -> void:
+	left_handed = on
+	_layout_mode = -1
+
+
 func bottom_cover() -> float:
 	if not portrait or not _dock.visible:
 		return 0.0
@@ -233,6 +261,21 @@ func _resize_round(b: Button, size: float) -> void:
 
 func _process(delta: float) -> void:
 	_apply_layout()
+	if _lp_btn != null:
+		if not is_instance_valid(_lp_btn) or not _lp_btn.is_pressed():
+			_lp_btn = null
+		else:
+			_lp_t += delta
+			if _lp_t >= 0.5:
+				_lp_fired[_lp_btn] = true
+				var cb := _lp_cb
+				_lp_btn = null
+				AudioManager.buzz(20)
+				cb.call()
+	if _tip != null and _tip.visible:
+		_tip_t -= delta
+		if _tip_t <= 0.0:
+			_tip.visible = false
 	if _toast_t > 0.0:
 		_toast_t -= delta
 		_toast_panel.modulate.a = clampf(_toast_t * 2.0, 0.0, 1.0)
@@ -240,6 +283,62 @@ func _process(delta: float) -> void:
 
 
 # --- Helpers ------------------------------------------------------------------
+
+func _add_long_press(b: Button, on_long: Callable) -> void:
+	b.button_down.connect(func() -> void:
+		_lp_btn = b
+		_lp_t = 0.0
+		_lp_cb = on_long)
+
+
+## True (and resets) if this button's press was a long-press.
+func _consume_long(b: Button) -> bool:
+	if _lp_fired.has(b):
+		_lp_fired.erase(b)
+		return true
+	return false
+
+
+# --- Tooltip --------------------------------------------------------------------
+
+## A parchment info card. Optional action button (e.g. "Train 5").
+func show_tip(title: String, lines: Array, action_label: String = "", action: Callable = Callable()) -> void:
+	if _tip != null:
+		_blocking.erase(_tip)
+		_tip.queue_free()
+	_tip = PanelContainer.new()
+	_tip.add_theme_stylebox_override("panel", T.box(T.PARCH, T.BRASS_DARK, 3, 14, 10, 12))
+	_tip.mouse_filter = Control.MOUSE_FILTER_STOP
+	_safe.add_child(_tip)
+	_block(_tip)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	_tip.add_child(v)
+	v.add_child(T.label(title, 20, T.INK, T.title_font()))
+	for l in lines:
+		var lab := T.label(str(l), 15, T.INK_SOFT)
+		lab.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lab.custom_minimum_size = Vector2(340, 0)
+		v.add_child(lab)
+	if action_label != "":
+		var b := text_button(action_label, Vector2(160, 48), func() -> void:
+			_tip.visible = false
+			action.call(), 17)
+		v.add_child(b)
+	_tip_t = 6.0
+	await get_tree().process_frame
+	if not is_instance_valid(_tip):
+		return
+	_tip.size = _tip.get_combined_minimum_size()
+	var S := _safe.size
+	var y := (_dock.position.y - _tip.size.y - 16) if portrait else (S.y - _tip.size.y) * 0.45
+	_tip.position = Vector2((S.x - _tip.size.x) * 0.5, maxf(y, 70))
+
+
+func hide_tip() -> void:
+	if _tip != null:
+		_tip.visible = false
+
 
 func _block(c: Control) -> Control:
 	_blocking.append(c)
@@ -319,6 +418,12 @@ func _build_top_left() -> void:
 	_pop_label = T.label("0/0", 22, T.CREAM, T.bold_font())
 	_pop_label.custom_minimum_size = Vector2(68, 0)
 	row.add_child(_pop_label)
+	_aether_icon = Icons.IconRect.new("aether", 30)
+	_aether_icon.visible = false
+	row.add_child(_aether_icon)
+	_aether_label = T.label("0", 22, Color("a8fff6"), T.bold_font())
+	_aether_label.visible = false
+	row.add_child(_aether_label)
 
 
 func _build_top_center() -> void:
@@ -384,6 +489,10 @@ func update_top(pl: SimWorld.Player, under_attack: bool) -> void:
 		_res_labels[r].text = str(pl.res[r] / Fx.ONE)
 	_pop_label.text = "%d/%d" % [pl.pop, pl.pop_cap]
 	_pop_label.add_theme_color_override("font_color", Color("ff9a80") if pl.pop >= pl.pop_cap else T.CREAM)
+	var show_ae := pl.aether > 0 or pl.age >= Defs.MAX_AGE
+	_aether_icon.visible = show_ae
+	_aether_label.visible = show_ae
+	_aether_label.text = str(pl.aether / Fx.ONE)
 	_age_badge.text = ["", "I", "II", "III"][pl.age]
 	_age_name.text = "%s Age" % Defs.AGE_NAMES[pl.age]
 	_age_bar.visible = pl.aging_left > 0
@@ -551,6 +660,17 @@ func _build_bottom_right() -> void:
 	_hero_btn = round_button("hero", 58, func() -> void: util_pressed.emit("hero"))
 	utils.add_child(_hero_btn)
 	utils.add_child(round_button("home", 58, func() -> void: util_pressed.emit("home")))
+	for g in 3:
+		var gi := g
+		var gb := round_button("", 58, func() -> void:
+			if not _consume_long(_group_btns[gi]):
+				group_pressed.emit(gi), false)
+		gb.text = str(g + 1)
+		gb.add_theme_font_override("font", T.title_font())
+		gb.add_theme_font_size_override("font_size", 24)
+		_add_long_press(gb, func() -> void: group_assign.emit(gi))
+		_group_btns.append(gb)
+		utils.add_child(gb)
 	for c in utils.get_children():
 		_util_btns.append(c as Button)
 	_cmd_grid = GridContainer.new()
@@ -588,7 +708,10 @@ func set_commands(commands: Array) -> void:
 		var action: String = c["action"]
 		var arg: int = c.get("arg", 0)
 		var tile := CommandTile.new(c, _tile_size)
-		tile.pressed.connect(func() -> void: command_pressed.emit(action, arg))
+		tile.pressed.connect(func() -> void:
+			if not _consume_long(tile):
+				command_pressed.emit(action, arg))
+		_add_long_press(tile, func() -> void: command_long.emit(action, arg))
 		_block(tile)
 		_cmd_grid.add_child(tile)
 
@@ -753,6 +876,9 @@ func show_placement(on: bool) -> void:
 func is_over_ui(pos: Vector2) -> bool:
 	if _dialog != null:
 		return true
+	if _tip != null and _tip.visible and not _tip.get_global_rect().has_point(pos):
+		_tip.visible = false
+		return true
 	for c in _blocking:
 		if is_instance_valid(c) and c.is_visible_in_tree() and c.get_global_rect().has_point(pos):
 			return true
@@ -765,7 +891,20 @@ func dialog_open() -> bool:
 
 # --- Dialogs ----------------------------------------------------------------------
 
+## True while a dialog that pauses the match (pause menu, settings) is open.
+func game_paused() -> bool:
+	return _dialog != null and _dialog_pauses
+
+
+func set_group_counts(counts: Array) -> void:
+	for g in _group_btns.size():
+		var n: int = counts[g]
+		_group_btns[g].modulate = Color(1, 1, 1, 1.0 if n > 0 else 0.55)
+		_group_btns[g].tooltip_text = "Group %d: %d" % [g + 1, n]
+
+
 func close_dialog() -> void:
+	_dialog_pauses = false
 	if _dialog != null:
 		_dialog.queue_free()
 		_dialog = null
@@ -865,6 +1004,25 @@ func show_start_menu(faction: int = 0) -> void:
 		d.custom_minimum_size = Vector2(180, 0)
 		tv.add_child(d)
 		fr.add_child(tile)
+	# Map options.
+	var mo := _row(v, 10)
+	mo.add_child(T.label("Map:", 18, T.INK, T.bold_font()))
+	mo.add_child(text_button(SimMap.BIOME_NAMES[GameConfig.biome], Vector2(170, 52), func() -> void:
+		GameConfig.biome = (GameConfig.biome + 1) % SimMap.BIOME_NAMES.size()
+		GameConfig.save_settings()
+		show_start_menu(_menu_faction), 17))
+	var sizes := {112: "Small", 144: "Medium", 176: "Large"}
+	mo.add_child(text_button(sizes.get(GameConfig.map_size, "Medium"), Vector2(140, 52), func() -> void:
+		GameConfig.map_size = {112: 144, 144: 176, 176: 112}.get(GameConfig.map_size, 144)
+		GameConfig.save_settings()
+		show_start_menu(_menu_faction), 17))
+	mo.add_child(text_button("Deck", Vector2(110, 52), func() -> void: show_deck_builder(_menu_faction), 17))
+	mo.add_child(round_button("settings", 52, func() -> void: show_settings(true), false))
+	if SaveGame.exists():
+		var cr := _row(v)
+		cr.add_child(text_button("Continue saved game", Vector2(300, 60), func() -> void:
+			close_dialog()
+			continue_pressed.emit(), 20))
 	v.add_child(T.label("Choose your opponent", 18, T.INK, T.bold_font()))
 	(v.get_child(v.get_child_count() - 1) as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var h2 := _row(v)
@@ -897,14 +1055,135 @@ func show_start_menu(faction: int = 0) -> void:
 
 func show_pause_menu() -> void:
 	var v := _open_dialog("Paused")
+	_dialog_pauses = true
 	var h := _row(v)
-	h.add_child(text_button("Resume", Vector2(160, 64), func() -> void: close_dialog()))
+	h.add_child(text_button("Resume", Vector2(150, 64), func() -> void: close_dialog()))
+	h.add_child(text_button("Settings", Vector2(150, 64), func() -> void: show_settings(false)))
 	h.add_child(text_button("Restart", Vector2(160, 64), func() -> void:
 		close_dialog()
 		restart_pressed.emit()))
 	h.add_child(text_button("Resign", Vector2(160, 64), func() -> void:
 		close_dialog()
 		resign_pressed.emit()))
+
+
+# --- Settings ------------------------------------------------------------------
+
+func show_settings(from_menu: bool) -> void:
+	var v := _open_dialog("Settings")
+	_dialog_pauses = not from_menu
+	var back := func() -> void:
+		if from_menu:
+			show_start_menu(_menu_faction)
+		else:
+			show_pause_menu()
+	var opt := func(label: String, text: String, cb: Callable) -> void:
+		var r := _row(v, 12)
+		var l := T.label(label, 18, T.INK, T.bold_font())
+		l.custom_minimum_size = Vector2(190, 0)
+		r.add_child(l)
+		r.add_child(text_button(text, Vector2(220, 50), func() -> void:
+			cb.call()
+			GameConfig.save_settings()
+			settings_changed.emit()
+			show_settings(from_menu), 17))
+	opt.call("Graphics", ["Low", "Medium", "High"][GameConfig.quality], func() -> void:
+		GameConfig.quality = (GameConfig.quality + 2) % 3)
+	opt.call("Frame cap", "%d FPS" % GameConfig.fps_cap, func() -> void:
+		GameConfig.fps_cap = 30 if GameConfig.fps_cap == 60 else 60)
+	opt.call("Interface size", "%d%%" % roundi(GameConfig.ui_scale * 100), func() -> void:
+		var steps := [0.85, 1.0, 1.15, 1.3]
+		var i := steps.find(GameConfig.ui_scale)
+		GameConfig.ui_scale = steps[(i + 1) % steps.size()])
+	opt.call("Handedness", "Left-handed" if GameConfig.left_handed else "Right-handed", func() -> void:
+		GameConfig.left_handed = not GameConfig.left_handed)
+	opt.call("Music", "%d%%" % roundi(GameConfig.music * 100), func() -> void:
+		GameConfig.music = 0.0 if GameConfig.music >= 0.99 else snappedf(GameConfig.music + 0.25, 0.05))
+	opt.call("Sound effects", "%d%%" % roundi(GameConfig.sfx * 100), func() -> void:
+		GameConfig.sfx = 0.0 if GameConfig.sfx >= 0.99 else snappedf(GameConfig.sfx + 0.25, 0.05))
+	opt.call("Vibration", "On" if GameConfig.haptics else "Off", func() -> void:
+		GameConfig.haptics = not GameConfig.haptics)
+	var h := _row(v)
+	h.add_child(text_button("Done", Vector2(180, 60), back))
+
+
+# --- Deck builder -------------------------------------------------------------
+
+var _deck_edit: Array = []
+
+
+func show_deck_builder(faction: int, keep: bool = false) -> void:
+	if not keep:
+		_deck_edit = GameConfig.deck_for(faction).duplicate()
+	var pool: Array = Defs.FACTIONS[faction]["cards"]
+	var tall := _safe.size.y > _safe.size.x
+	var v := _open_dialog("Deck  %d/%d" % [_deck_edit.size(), Defs.DECK_SIZE],
+		"%s: tap cards to add or remove them. You ship from these %d cards during a match." % [Defs.FACTIONS[faction]["name"], Defs.DECK_SIZE])
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(624 if tall else 960, 640 if tall else 330)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(sc)
+	var grid := GridContainer.new()
+	grid.columns = 4 if tall else 6
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	sc.add_child(grid)
+	for cid in pool:
+		var id := int(cid)
+		var card: Dictionary = Defs.CARDS[id]
+		var on := _deck_edit.has(id)
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(150, 80)
+		b.focus_mode = Control.FOCUS_NONE
+		if on:
+			b.add_theme_stylebox_override("normal", T.box(T.CREAM, T.BRASS, 5, 12, 4, 6))
+			b.add_theme_stylebox_override("hover", T.box(T.CREAM, T.BRASS, 5, 12, 4, 6))
+		else:
+			b.modulate = Color(1, 1, 1, 0.62)
+		b.pressed.connect(func() -> void:
+			if _deck_edit.has(id):
+				_deck_edit.erase(id)
+			elif _deck_edit.size() < Defs.DECK_SIZE:
+				_deck_edit.append(id)
+			var sv := sc.scroll_vertical
+			show_deck_builder(faction, true)
+			_restore_scroll.call_deferred(sv))
+		_block(b)
+		var cv := VBoxContainer.new()
+		cv.set_anchors_preset(Control.PRESET_FULL_RECT)
+		cv.offset_left = 4
+		cv.offset_right = -4
+		cv.offset_top = 4
+		cv.add_theme_constant_override("separation", 1)
+		cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(cv)
+		var name_l := T.label("%s  %s" % [card["name"], ["", "I", "II", "III"][int(card["age"])]], 13, T.INK, T.bold_font())
+		name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cv.add_child(name_l)
+		var d := T.label(card["desc"], 11, T.INK_SOFT)
+		d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cv.add_child(d)
+		grid.add_child(b)
+	var h := _row(v)
+	h.add_child(text_button("Default", Vector2(150, 58), func() -> void:
+		_deck_edit = (Defs.FACTIONS[faction]["deck"] as Array).duplicate()
+		show_deck_builder(faction, true)))
+	var save := text_button("Save", Vector2(150, 58), func() -> void:
+		GameConfig.save_deck(faction, _deck_edit.duplicate())
+		toast("Deck saved")
+		show_start_menu(_menu_faction))
+	save.disabled = _deck_edit.size() != Defs.DECK_SIZE
+	h.add_child(save)
+	h.add_child(text_button("Back", Vector2(150, 58), func() -> void: show_start_menu(_menu_faction)))
+
+
+func _restore_scroll(sv: int) -> void:
+	if _dialog == null:
+		return
+	for sc in _dialog.find_children("*", "ScrollContainer", true, false):
+		(sc as ScrollContainer).scroll_vertical = sv
 
 
 func _card_art(card: Dictionary) -> Control:
@@ -1131,6 +1410,9 @@ class CommandTile:
 					continue
 				row.add_child(Icons.IconRect.new(icons[r], 14))
 				row.add_child(TT.label(str(cost[r]), 12, TT.INK if afford[r] else TT.RED, TT.bold_font()))
+			if int(c.get("aether", 0)) > 0:
+				row.add_child(Icons.IconRect.new("aether", 14))
+				row.add_child(TT.label(str(c["aether"]), 12, TT.INK if c.get("aether_ok", true) else TT.RED, TT.bold_font()))
 		elif c.get("sub", "") != "":
 			row.add_child(TT.label(c["sub"], 12, TT.INK_SOFT))
 		var badge: int = c.get("badge", 0)
@@ -1141,3 +1423,9 @@ class CommandTile:
 			bl.position = Vector2(tile.x - 24, -2)
 			bl.add_theme_stylebox_override("normal", TT.box(TT.BRASS_DARK, TT.WOOD_DARK, 2, 12, 0, 0))
 			add_child(bl)
+		if c.get("cancel", false):
+			var x := Icons.IconRect.new("cancel", 22)
+			x.position = Vector2(tile.x - 24, 2)
+			x.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			add_child(x)
+			modulate = Color(1.0, 0.92, 0.88)

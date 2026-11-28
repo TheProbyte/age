@@ -6,6 +6,8 @@ extends Node3D
 const MAX := 600
 
 var _mm: MultiMesh
+var quality := 2 ## 0 = halve particle counts
+var _skip := false
 var _p: Array = [] ## [pos, vel, age, life, size0, size1, color, gravity, delay]
 
 
@@ -31,6 +33,10 @@ func _ready() -> void:
 
 func emit(pos: Vector3, vel: Vector3, life: float, size0: float, size1: float, color: Color,
 		gravity: float = 0.0, delay: float = 0.0) -> void:
+	if quality == 0:
+		_skip = not _skip
+		if _skip:
+			return
 	if _p.size() >= MAX:
 		_p.pop_front()
 	_p.append([pos, vel, -delay, life, size0, size1, color, gravity, delay])
