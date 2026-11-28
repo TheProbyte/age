@@ -17,7 +17,7 @@ extends Node
 ##   right click           move / gather / attack
 ##   wheel, middle drag    zoom, pan
 ##   screen edges          pan
-##   WASD / arrows, Q / E  pan, rotate
+##   arrows, PgUp / PgDn   pan, rotate (letters are command hotkeys)
 ##   more hotkeys in main.gd (_unhandled_input)
 
 signal tapped(pos: Vector2, from_mouse: bool)
@@ -82,13 +82,14 @@ func _process(delta: float) -> void:
 		_mouse_long = true
 		long_pressed.emit(_mouse_start)
 	var v := Vector2.ZERO
-	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+	# Arrow keys pan (letters are command hotkeys).
+	if Input.is_key_pressed(KEY_LEFT):
 		v.x -= 1
-	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+	if Input.is_key_pressed(KEY_RIGHT):
 		v.x += 1
-	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+	if Input.is_key_pressed(KEY_UP):
 		v.y -= 1
-	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+	if Input.is_key_pressed(KEY_DOWN):
 		v.y += 1
 	# Edge scrolling with the mouse on PC (only while the window has focus).
 	if _edge_scroll and DisplayServer.window_is_focused() and not _mouse_mid:
@@ -123,9 +124,9 @@ func _input(event: InputEvent) -> void:
 		elif event is InputEventMouseMotion:
 			_on_mouse_motion(event)
 	elif event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_Q:
+		if event.keycode == KEY_PAGEUP or event.keycode == KEY_BRACKETLEFT:
 			rig.rotate_step(-1)
-		elif event.keycode == KEY_E:
+		elif event.keycode == KEY_PAGEDOWN or event.keycode == KEY_BRACKETRIGHT:
 			rig.rotate_step(1)
 
 

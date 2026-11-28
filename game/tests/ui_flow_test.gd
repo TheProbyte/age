@@ -147,6 +147,16 @@ func _run() -> void:
 	m.hud.toggle_volume_popup()
 	check(m.hud._vol_pop != null and m.hud._vol_pop.visible, "sound button opens the volume popup")
 	m.hud.close_popups()
+	# Desktop tile hotkeys: Q is the first command tile (House for Settlers).
+	m._select([vills[4]])
+	m._refresh_selection_ui()
+	var kq := InputEventKey.new()
+	kq.pressed = true
+	kq.keycode = KEY_Q
+	m._unhandled_input(kq)
+	check(m.placing == Defs.BUILDINGS.find(Defs.BUILDINGS[Defs.BUILD_MENU[0]]) or m.placing == Defs.BUILD_MENU[0], "Q hotkey presses the first command tile")
+	m._cancel_place()
+	m._select([])
 	# Long-press a unit shows its info card.
 	m._focus_home()
 	await _frames(1)

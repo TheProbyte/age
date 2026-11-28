@@ -382,34 +382,34 @@ func _unhandled_input(event: InputEvent) -> void:
 			_back()
 	if not running or hud.dialog_open():
 		return
+	var ctrl := k.ctrl_pressed or k.meta_pressed
+	# Command tiles: Q W E R T Y / A S D F G H (letters shown on the tiles).
+	var ti := Hud.TILE_KEYS.find(OS.get_keycode_string(k.keycode))
+	if ti >= 0 and not ctrl and OS.get_keycode_string(k.keycode).length() == 1:
+		hud.press_tile(ti)
+		return
 	match k.keycode:
 		KEY_1, KEY_2, KEY_3:
 			var g := int(k.keycode - KEY_1)
-			if k.ctrl_pressed or k.meta_pressed:
+			if ctrl:
 				_on_group_assign(g)
 			else:
 				_on_group(g)
-		KEY_H:
+		KEY_Z, KEY_PERIOD:
+			_next_idle()
+		KEY_X:
+			_on_util("army")
+		KEY_C:
+			_on_util("hero")
+		KEY_V, KEY_HOME:
 			_focus_home()
 			var hall := world._first_hall(LOCAL)
 			if hall >= 0:
 				_select([hall])
-		KEY_PERIOD:
-			_next_idle()
-		KEY_F:
-			_on_util("army")
-		KEY_R:
-			_on_util("hero")
-		KEY_T:
+		KEY_B:
 			_on_util("ship")
 		KEY_SPACE:
 			_on_util("alert_jump")
-		KEY_X:
-			if not _own_units().is_empty():
-				_on_command_button("amove", 0)
-		KEY_Z:
-			if not _own_units().is_empty():
-				_on_command_button("stop", 0)
 		KEY_DELETE:
 			var b := _selected_building()
 			if b >= 0 and not (world.queues.get(b, []) as Array).is_empty():

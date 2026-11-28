@@ -86,6 +86,34 @@ var _lp_t := 0.0
 var _lp_cb: Callable
 var _lp_fired: Dictionary = {} ## button -> true when its long-press fired
 var _dialog_pauses := false
+## Active layout: "portrait" (slide-up tray), "phone" (slim bottom bar) or
+## "desktop" (classic RTS panel with hotkeys).
+var layout := ""
+var _desktop := false
+var _strip: PanelContainer
+var _strip_pframe: PanelContainer
+var _res_style: StyleBox
+var _top_strip: PanelContainer
+var _top_row: HBoxContainer
+var _age_chip: Label
+var _menu_btn: Button
+var _tray: PanelContainer
+var _tray_v: VBoxContainer
+var _dots: HBoxContainer
+var _ubar: PanelContainer
+var _lbar: PanelContainer
+var _lbar_row: HBoxContainer
+var _dpanel: PanelContainer
+var _dpanel_row: HBoxContainer
+var _dright: VBoxContainer
+var _upill: PanelContainer
+var _has_sel := false
+var _cmd_cap := 10
+var _cmd_pages := 1
+var _bottom_top := 0.0
+var _swipe_start := Vector2.INF
+var _swiped_until := 0
+const TILE_KEYS := "QWERTYASDFGH"
 var _strip_x: Button
 var _sel_x: Button
 var _vol_pop: PanelContainer
@@ -103,6 +131,10 @@ func _ready() -> void:
 	_safe.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_safe.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_safe)
+	_desktop = OS.has_feature("pc") and not DisplayServer.is_touchscreen_available()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--layout="):
+			_desktop = a.trim_prefix("--layout=") == "desktop"
 	_build_top_left()
 	_build_top_center()
 	_build_top_right()
@@ -111,6 +143,7 @@ func _ready() -> void:
 	_build_dock()
 	_build_placement()
 	_build_toast()
+	_build_layouts()
 	_stats = T.label("", 11, Color(1, 1, 1, 0.55))
 	_stats.position = Vector2(8, 62)
 	_safe.add_child(_stats)
@@ -140,109 +173,321 @@ func _apply_safe_area() -> void:
 		t = safe.position.y * sy
 		r = (win.x - safe.end.x) * sx
 		b = (win.y - safe.end.y) * sy
-	l = maxf(l, vp.x * 0.035)
-	r = maxf(r, vp.x * 0.035)
-	t = maxf(t, vp.y * 0.025)
-	b = maxf(b, vp.y * 0.025)
+	var inset := 0.006 if _desktop else 1.0
+	l = maxf(l, vp.x * 0.035 * inset)
+	r = maxf(r, vp.x * 0.035 * inset)
+	t = maxf(t, vp.y * 0.025 * inset)
+	b = maxf(b, vp.y * 0.025 * inset)
 	_safe.offset_left = l
 	_safe.offset_top = t
 	_safe.offset_right = -r
 	_safe.offset_bottom = -b
 
 
-## Positions the HUD blocks inside the safe area for landscape or portrait.
+## Builds the containers the three layouts arrange the HUD pieces into.
+func _build_layouts() -> void:
+	_res_style = _res_bar.get_theme_stylebox("panel")
+	# Top strip: portrait and desktop.
+	_top_strip = PanelContainer.new()
+	_top_strip.add_theme_stylebox_override("panel", T.box(Color(T.WOOD_DARK, 0.92), T.WOOD_DARK, 0, 16, 4, 6))
+	_top_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_safe.add_child(_top_strip)
+	_top_row = HBoxContainer.new()
+	_top_row.add_theme_constant_override("separation", 10)
+	_top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top_strip.add_child(_top_row)
+	_age_chip = T.label("I", 17, T.INK, T.title_font())
+	_age_chip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_age_chip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_age_chip.add_theme_stylebox_override("normal", T.box(T.PARCH, T.BRASS_DARK, 2, 14, 0, 4))
+	_age_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	# Portrait: slide-up tray over a bar of round buttons.
+	_tray = PanelContainer.new()
+	_tray.add_theme_stylebox_override("panel", T.box(T.WOOD, T.WOOD_DARK, 4, 20, 8, 10))
+	_tray.mouse_filter = Control.MOUSE_FILTER_STOP
+	_safe.add_child(_tray)
+	_block(_tray)
+	_tray_v = VBoxContainer.new()
+	_tray_v.add_theme_constant_override("separation", 8)
+	_tray.add_child(_tray_v)
+	var hc := CenterContainer.new()
+	var handle := Panel.new()
+	handle.custom_minimum_size = Vector2(64, 7)
+	handle.add_theme_stylebox_override("panel", T.box(T.PARCH_SHADE, T.PARCH_SHADE, 0, 4, 0, 0))
+	hc.add_child(handle)
+	_tray_v.add_child(hc)
+	_dots = HBoxContainer.new()
+	_dots.alignment = BoxContainer.ALIGNMENT_CENTER
+	_dots.add_theme_constant_override("separation", 8)
+	_dots.custom_minimum_size = Vector2(0, 10)
+	_ubar = PanelContainer.new()
+	_ubar.add_theme_stylebox_override("panel", T.box(T.WOOD_DARK, T.WOOD_DARK, 0, 20, 6, 8))
+	_ubar.mouse_filter = Control.MOUSE_FILTER_STOP
+	_safe.add_child(_ubar)
+	_block(_ubar)
+	# Phone landscape: one slim bar along the bottom.
+	_lbar = PanelContainer.new()
+	_lbar.add_theme_stylebox_override("panel", T.box(T.WOOD, T.WOOD_DARK, 3, 16, 6, 7))
+	_lbar.mouse_filter = Control.MOUSE_FILTER_STOP
+	_safe.add_child(_lbar)
+	_block(_lbar)
+	_lbar_row = HBoxContainer.new()
+	_lbar_row.add_theme_constant_override("separation", 10)
+	_lbar.add_child(_lbar_row)
+	_upill = PanelContainer.new()
+	_upill.add_theme_stylebox_override("panel", T.box(Color(T.WOOD_DARK, 0.85), T.WOOD_DARK, 0, 30, 4, 6))
+	_upill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_safe.add_child(_upill)
+	# Desktop: classic full-width panel with a brass top edge.
+	_dpanel = PanelContainer.new()
+	var dsb := T.box(T.WOOD, T.BRASS, 0, 0, 0, 12)
+	dsb.border_width_top = 4
+	_dpanel.add_theme_stylebox_override("panel", dsb)
+	_dpanel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_safe.add_child(_dpanel)
+	_block(_dpanel)
+	_dpanel_row = HBoxContainer.new()
+	_dpanel_row.add_theme_constant_override("separation", 14)
+	_dpanel.add_child(_dpanel_row)
+	_dright = VBoxContainer.new()
+	_dright.add_theme_constant_override("separation", 6)
+	_dright.alignment = BoxContainer.ALIGNMENT_CENTER
+	for c in [_top_strip, _tray, _ubar, _lbar, _upill, _dpanel]:
+		c.visible = false
+	_dock.visible = false
+	_br_box.visible = false
+
+
+func _detach(n: Node) -> void:
+	if n.get_parent() != null:
+		n.get_parent().remove_child(n)
+
+
+func _spacer() -> Control:
+	var c := Control.new()
+	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return c
+
+
+## Positions the HUD blocks inside the safe area for the active layout.
 func _apply_layout() -> void:
 	var S := _safe.size
 	portrait = S.y > S.x
-	var mode := 1 if portrait else 0
-	if mode != _layout_mode:
+	var mode := "portrait" if portrait else ("desktop" if _desktop else "phone")
+	if mode != layout or _layout_mode < 0:
 		_switch_mode(mode, S)
-	for c: Control in [_res_bar, _banner_box, _top_right, _mini_frame, _toast_panel, _place_bar]:
+	for c: Control in [_banner_box, _top_right, _toast_panel, _place_bar, _ship, _mini_frame]:
 		c.size = c.get_combined_minimum_size()
-	_res_bar.position = Vector2.ZERO
-	_top_right.position = Vector2(S.x - _top_right.size.x, 0)
-	if portrait:
-		_dock.size = Vector2(S.x, _dock.get_combined_minimum_size().y)
-		_dock.position = Vector2(0, S.y - _dock.size.y)
-		_cmd_grid.size = _cmd_grid.get_combined_minimum_size()
-		_cmd_grid.position = Vector2(maxf((_grid_holder.size.x - _cmd_grid.size.x) * 0.5, 0), 0)
-		_banner_box.position = Vector2(0, _res_bar.size.y + 8)
-		_mini_frame.position = Vector2(S.x - _mini_frame.size.x, _top_right.size.y + 6)
-		var below := _banner_box.position.y + _banner_box.size.y
-		_toast_panel.position = Vector2((S.x - _toast_panel.size.x) * 0.5, _dock.position.y - _toast_panel.size.y - 12)
-		_place_bar.position = Vector2((S.x - _place_bar.size.x) * 0.5, below + 12)
-		_stats.position = Vector2(4, below + 2)
-	else:
-		_sel_panel.size = _sel_panel.get_combined_minimum_size()
-		_br_box.size = _br_box.get_combined_minimum_size()
-		_banner_box.position = Vector2(maxf((S.x - _banner_box.size.x) * 0.5, _res_bar.size.x + 12), 0)
-		if left_handed:
-			# Commands under the left thumb, minimap and selection on the right.
-			_br_box.position = Vector2(0, S.y - _br_box.size.y)
-			_mini_frame.position = Vector2(S.x - _mini_frame.size.x, S.y - _mini_frame.size.y)
-			_sel_panel.position = Vector2(_mini_frame.position.x - 10 - _sel_panel.size.x, S.y - _sel_panel.size.y)
-		else:
-			_br_box.position = S - _br_box.size
-			_mini_frame.position = Vector2(0, S.y - _mini_frame.size.y)
-			_sel_panel.position = Vector2(_mini_frame.size.x + 10, S.y - _sel_panel.size.y)
-		var below_top := _banner_box.size.y
-		_toast_panel.position = Vector2((S.x - _toast_panel.size.x) * 0.5, below_top + 52)
-		_place_bar.position = Vector2((S.x - _place_bar.size.x) * 0.5, below_top + 70)
-		_stats.position = Vector2(4, _res_bar.size.y + 4)
+	var top_h := 0.0
+	match layout:
+		"portrait":
+			_top_strip.size = Vector2(S.x, _top_strip.get_combined_minimum_size().y)
+			_top_strip.position = Vector2.ZERO
+			top_h = _top_strip.size.y
+			_mini_frame.position = Vector2(S.x - _mini_frame.size.x, top_h + 8)
+			_ship.position = Vector2(S.x - (_mini_frame.size.x + _ship.size.x) * 0.5, _mini_frame.position.y + _mini_frame.size.y + 6)
+			_banner_box.position = Vector2(0, top_h + 8)
+			_ubar.size = Vector2(S.x, _ubar.get_combined_minimum_size().y)
+			_ubar.position = Vector2(0, S.y - _ubar.size.y)
+			_tray.size = Vector2(S.x, _tray.get_combined_minimum_size().y)
+			_tray.position = Vector2(0, _ubar.position.y - _tray.size.y - 6)
+			_tray.visible = _has_sel or not _cmd_last.is_empty()
+			_bottom_top = _tray.position.y
+		"phone":
+			_res_bar.size = _res_bar.get_combined_minimum_size()
+			_res_bar.position = Vector2.ZERO
+			_top_right.position = Vector2(S.x - _top_right.size.x, 0)
+			_banner_box.position = Vector2(maxf((S.x - _banner_box.size.x) * 0.5, _res_bar.size.x + 12), 0)
+			top_h = _res_bar.size.y
+			_lbar.size = Vector2(S.x, _lbar.get_combined_minimum_size().y)
+			_lbar.position = Vector2(0, S.y - _lbar.size.y)
+			_upill.size = _upill.get_combined_minimum_size()
+			_upill.position = Vector2(0.0 if left_handed else S.x - _upill.size.x, _lbar.position.y - _upill.size.y - 8)
+			_bottom_top = _upill.position.y
+		"desktop":
+			_top_strip.size = Vector2(S.x, _top_strip.get_combined_minimum_size().y)
+			_top_strip.position = Vector2.ZERO
+			top_h = _top_strip.size.y
+			_ship.position = Vector2(S.x - _ship.size.x - 6, top_h + 6)
+			_banner_box.position = Vector2((S.x - _banner_box.size.x) * 0.5, top_h + 6)
+			_dpanel.size = Vector2(S.x, _dpanel.get_combined_minimum_size().y)
+			_dpanel.position = Vector2(0, S.y - _dpanel.size.y)
+			_bottom_top = _dpanel.position.y
+	var vis_top := _bottom_top
+	if layout == "portrait" and not _tray.visible:
+		vis_top = _ubar.position.y
+	_toast_panel.position = Vector2((S.x - _toast_panel.size.x) * 0.5, vis_top - _toast_panel.size.y - 12)
+	_place_bar.position = Vector2((S.x - _place_bar.size.x) * 0.5, top_h + 64)
+	_stats.position = Vector2(4, top_h + 2)
 
 
-## Moves the command grid and utility buttons between the landscape corner
-## and the portrait dock, and resizes them for thumbs.
-func _switch_mode(mode: int, S: Vector2) -> void:
-	_layout_mode = mode
-	var tall := mode == 1
-	_cmd_grid.get_parent().remove_child(_cmd_grid)
-	_utils_row.get_parent().remove_child(_utils_row)
-	if tall:
-		_grid_holder.add_child(_cmd_grid)
-		_dock_v.add_child(_utils_row)
-		_cmd_grid.columns = 5
-		var inner := S.x - 2 * 10 - 4 * 8
-		var w := floorf(inner / 5.0)
-		_tile_size = Vector2(w, clampf(w * 0.88, 96, 124))
-		_cmd_grid.add_theme_constant_override("h_separation", 8)
-		_cmd_grid.add_theme_constant_override("v_separation", 8)
-		_grid_holder.custom_minimum_size = Vector2(0, _tile_size.y * 2 + 8)
-		_utils_row.alignment = BoxContainer.ALIGNMENT_CENTER
-		_utils_row.add_theme_constant_override("separation", 10)
-		for b in _util_btns:
-			_resize_round(b, 64)
-		minimap.custom_minimum_size = Vector2(132, 132)
-	else:
-		_br_box.add_child(_utils_row)
-		_br_box.add_child(_cmd_grid)
-		_cmd_grid.columns = 5
-		_tile_size = Vector2(98, 104)
-		_cmd_grid.add_theme_constant_override("h_separation", 6)
-		_cmd_grid.add_theme_constant_override("v_separation", 6)
-		_utils_row.alignment = BoxContainer.ALIGNMENT_BEGIN if left_handed else BoxContainer.ALIGNMENT_END
-		_utils_row.add_theme_constant_override("separation", 8)
-		for b in _util_btns:
-			_resize_round(b, 58)
-		minimap.custom_minimum_size = Vector2(172, 172)
-	_dock.visible = tall
-	_br_box.visible = not tall
-	_sel_panel.visible = not tall and _sel_panel.visible
+## Moves the HUD pieces into the containers of a layout and sizes them.
+func _switch_mode(mode: String, S: Vector2) -> void:
+	layout = mode
+	_layout_mode = 1
+	for n: Node in [_res_bar, _sound_btn, _menu_btn, _ship, _mini_frame, _strip, _sel_panel, _cmd_grid,
+			_utils_row, _age_chip, _dots]:
+		_detach(n)
+	for holder: Node in [_top_row, _lbar_row, _dpanel_row, _dright, _upill, _ubar]:
+		for c in holder.get_children():
+			if c != _dright:
+				c.queue_free()
+		if holder == _dpanel_row:
+			_detach(_dright)
+	_top_strip.visible = mode != "phone"
+	_top_right.visible = mode == "phone"
+	_tray.visible = mode == "portrait"
+	_ubar.visible = mode == "portrait"
+	_lbar.visible = mode == "phone"
+	_upill.visible = mode == "phone"
+	_dpanel.visible = mode == "desktop"
+	_strip_groups.visible = mode == "portrait"
+	_cmd_grid.add_theme_constant_override("h_separation", 6)
+	_cmd_grid.add_theme_constant_override("v_separation", 6)
+	match mode:
+		"portrait":
+			_res_bar.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+			_top_row.add_child(_res_bar)
+			_top_row.add_child(_spacer())
+			_top_row.add_child(_age_chip)
+			_top_row.add_child(_sound_btn)
+			_top_row.add_child(_menu_btn)
+			_resize_round(_sound_btn, 48)
+			_resize_round(_menu_btn, 48)
+			_safe.add_child(_mini_frame)
+			minimap.custom_minimum_size = Vector2(150, 150)
+			_safe.add_child(_ship)
+			_strip.custom_minimum_size = Vector2(0, 70)
+			_strip_pframe.custom_minimum_size = Vector2(54, 54)
+			_strip_x.custom_minimum_size = Vector2(52, 52)
+			_tray_v.add_child(_strip)
+			_tray_v.add_child(_cmd_grid)
+			_tray_v.add_child(_dots)
+			_ubar.add_child(_utils_row)
+			_utils_row.alignment = BoxContainer.ALIGNMENT_CENTER
+			_utils_row.add_theme_constant_override("separation", 14)
+			for b in _util_btns:
+				_resize_round(b, 62)
+			_cmd_cap = 5
+			_cmd_grid.columns = 5
+			_cmd_grid.add_theme_constant_override("h_separation", 8)
+			var w := floorf((S.x - 2 * 10 - 4 * 8 - 8) / 5.0)
+			_tile_size = Vector2(w, 106)
+		"phone":
+			_res_bar.add_theme_stylebox_override("panel", _res_style)
+			_safe.add_child(_res_bar)
+			for n: Control in [_ship, _sound_btn, _menu_btn]:
+				_top_right.add_child(n)
+			_resize_round(_sound_btn, 56)
+			_resize_round(_menu_btn, 56)
+			minimap.custom_minimum_size = Vector2(86, 86)
+			_lbar_row.add_child(_mini_frame)
+			_strip.custom_minimum_size = Vector2(300, 0)
+			_strip_pframe.custom_minimum_size = Vector2(54, 54)
+			_strip_x.custom_minimum_size = Vector2(46, 46)
+			_lbar_row.add_child(_strip)
+			_lbar_row.add_child(_cmd_grid)
+			_upill.add_child(_utils_row)
+			_utils_row.alignment = BoxContainer.ALIGNMENT_CENTER
+			_utils_row.add_theme_constant_override("separation", 6)
+			for b in _util_btns:
+				_resize_round(b, 48)
+			_tile_size = Vector2(82, 92)
+			var avail := S.x - 2 * 7 - 100 - 300 - 3 * 10
+			_cmd_cap = clampi(int((avail + 6) / (_tile_size.x + 6)), 4, 12)
+			_cmd_grid.columns = _cmd_cap
+		"desktop":
+			_res_bar.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+			_top_row.add_child(_res_bar)
+			_top_row.add_child(_spacer())
+			_top_row.add_child(_age_chip)
+			_top_row.add_child(_spacer())
+			_top_row.add_child(_sound_btn)
+			_top_row.add_child(_menu_btn)
+			_resize_round(_sound_btn, 40)
+			_resize_round(_menu_btn, 40)
+			_safe.add_child(_ship)
+			minimap.custom_minimum_size = Vector2(170, 170)
+			_dpanel_row.add_child(_mini_frame)
+			_sel_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			_sel_panel.size_flags_vertical = Control.SIZE_FILL
+			_dpanel_row.add_child(_sel_panel)
+			_dpanel_row.add_child(_dright)
+			_dright.add_child(_cmd_grid)
+			_dright.add_child(_utils_row)
+			_utils_row.alignment = BoxContainer.ALIGNMENT_END
+			_utils_row.add_theme_constant_override("separation", 6)
+			for b in _util_btns:
+				_resize_round(b, 40)
+			_cmd_cap = 12
+			_cmd_grid.columns = 6
+			_tile_size = Vector2(84, 82)
+			# Fixed width so the selection panel doesn't resize with the card.
+			_dright.custom_minimum_size = Vector2(6 * _tile_size.x + 5 * 6, 0)
+	for gb in _group_btns:
+		gb.add_theme_font_size_override("font_size", int(gb.custom_minimum_size.x * 0.4))
+	_update_hotkey_tips()
 	_cmd_sig = ""
 	set_commands(_cmd_last)
 
 
-## Fraction of the screen height covered by the bottom dock (portrait).
+func _update_hotkey_tips() -> void:
+	var keys := ["Box select", "Next idle Settler (Z)", "Army (X)", "Pathfinder (C)", "Town Hall (V)",
+		"Group 1 (Ctrl+1 saves)", "Group 2 (Ctrl+2 saves)", "Group 3 (Ctrl+3 saves)"]
+	for i in mini(_util_btns.size(), keys.size()):
+		_util_btns[i].tooltip_text = keys[i] if layout == "desktop" else ""
+
+
+## Presses the visible command tile at index i (desktop hotkeys).
+func press_tile(i: int) -> void:
+	var tiles := _cmd_grid.get_children()
+	if i < 0 or i >= tiles.size():
+		return
+	var t := tiles[i] as Button
+	if t != null and not t.disabled and not t.is_queued_for_deletion():
+		t.pressed.emit()
+
+
+func _input(e: InputEvent) -> void:
+	# Portrait tray: swipe sideways to flip pages of commands.
+	if layout != "portrait" or not _tray.visible:
+		return
+	var pos := Vector2.ZERO
+	var down := false
+	if e is InputEventScreenTouch:
+		pos = e.position
+		down = e.pressed
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and e.device != InputEvent.DEVICE_ID_EMULATION:
+		pos = e.position
+		down = e.pressed
+	else:
+		return
+	if down:
+		_swipe_start = pos if _tray.get_global_rect().has_point(pos) else Vector2.INF
+	elif _swipe_start != Vector2.INF:
+		var d := pos - _swipe_start
+		_swipe_start = Vector2.INF
+		if absf(d.x) > 60 and absf(d.x) > absf(d.y) * 1.5 and _cmd_pages > 1:
+			_cmd_page = posmod(_cmd_page + (1 if d.x < 0 else -1), _cmd_pages)
+			_swiped_until = Time.get_ticks_msec() + 250
+			_cmd_sig = ""
+			set_commands(_cmd_last)
+
+
 func set_left_handed(on: bool) -> void:
 	left_handed = on
 	_layout_mode = -1
 
 
+## Fraction of the screen height covered by the bottom HUD (keeps the camera
+## framing what you're doing above it). Constant per layout so the view never
+## jumps when the selection changes.
 func bottom_cover() -> float:
-	if not portrait or not _dock.visible:
-		return 0.0
 	var vp := get_viewport().get_visible_rect().size
-	return clampf((vp.y - (_safe.position.y + _dock.position.y)) / vp.y, 0.0, 0.6)
+	if vp.y <= 0:
+		return 0.0
+	return clampf((vp.y - (_safe.position.y + _bottom_top)) / vp.y, 0.0, 0.6)
 
 
 func _resize_round(b: Button, size: float) -> void:
@@ -335,7 +580,7 @@ func show_tip(title: String, lines: Array, action_label: String = "", action: Ca
 		return
 	_tip.size = _tip.get_combined_minimum_size()
 	var S := _safe.size
-	var y := (_dock.position.y - _tip.size.y - 16) if portrait else (S.y - _tip.size.y) * 0.45
+	var y := minf((S.y - _tip.size.y) * 0.45, _bottom_top - _tip.size.y - 16) if not portrait else _bottom_top - _tip.size.y - 16
 	_tip.position = Vector2((S.x - _tip.size.x) * 0.5, maxf(y, 70))
 
 
@@ -627,6 +872,7 @@ func _build_top_right() -> void:
 	var menu := round_button("menu", 56, func() -> void: util_pressed.emit("menu"))
 	menu.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	row.add_child(menu)
+	_menu_btn = menu
 
 
 func update_top(pl: SimWorld.Player, under_attack: bool) -> void:
@@ -646,6 +892,17 @@ func update_top(pl: SimWorld.Player, under_attack: bool) -> void:
 		_age_bar.max_value = total
 		_age_bar.value = total - pl.aging_left
 		_age_name.text = "To the %s Age" % Defs.AGE_NAMES[pl.age + 1]
+	# The big Age banner shows in the phone layout, elsewhere only while aging up.
+	var banner := _banner_box.get_child(0) as Control
+	banner.visible = layout == "phone" or pl.aging_left > 0
+	var roman: String = ["", "I", "II", "III"][pl.age]
+	if pl.aging_left > 0:
+		var pct := 100 - pl.aging_left * 100 / Defs.AGE_TIME[pl.age + 1]
+		_age_chip.text = "  %s > %s  %d%%  " % [roman, ["", "I", "II", "III"][pl.age + 1], pct]
+	elif layout == "desktop":
+		_age_chip.text = "  %s  -  %s Age  " % [roman, Defs.AGE_NAMES[pl.age]]
+	else:
+		_age_chip.text = "  %s  " % roman
 	_alert.visible = under_attack
 	_alert.modulate.a = 1.0 if int(Time.get_ticks_msec() / 400) % 2 == 0 else 0.55
 	_ship.update_state(pl)
@@ -740,8 +997,19 @@ func _build_bottom_left() -> void:
 ## data: {title, portrait, icon, hp, hp_text, info, groups: [[portrait, count]]}
 func show_selection(data: Dictionary) -> void:
 	_update_strip(data)
-	_sel_panel.visible = not data.is_empty() and not portrait
+	_has_sel = not data.is_empty()
+	_sel_panel.visible = layout == "desktop"
+	_sel_x.visible = _has_sel
 	if data.is_empty():
+		_sel_title.text = "Nothing selected"
+		_sel_info.text = "Click a unit or building, or drag to box-select."
+		_sel_portrait.visible = false
+		_sel_icon.visible = true
+		_sel_icon.set_icon("flag")
+		_sel_hp.get_parent().visible = false
+		for c in _sel_groups.get_children():
+			c.queue_free()
+		_groups_sig = ""
 		return
 	_sel_title.text = data.get("title", "")
 	var tex: Texture2D = Portraits.get_tex(data.get("portrait", ""))
@@ -854,14 +1122,27 @@ func set_commands(commands: Array) -> void:
 	if acts != _cmd_actions_sig:
 		_cmd_actions_sig = acts
 		_cmd_page = 0
-	var cap := 10 if portrait else 15
+	var cap := _cmd_cap
+	_cmd_pages = 1
 	if commands.size() > cap:
 		var per := cap - 1
 		var pages := ceili(commands.size() / float(per))
+		_cmd_pages = pages
 		_cmd_page = _cmd_page % pages
 		var view := commands.slice(_cmd_page * per, (_cmd_page + 1) * per)
 		view.append({"label": "More", "icon": "menu", "action": "_more", "sub": "page %d/%d" % [_cmd_page + 1, pages]})
 		commands = view
+	else:
+		_cmd_page = 0
+	if layout == "desktop":
+		var keyed: Array = []
+		for k in commands.size():
+			var c2: Dictionary = (commands[k] as Dictionary).duplicate()
+			if k < TILE_KEYS.length():
+				c2["key"] = TILE_KEYS[k]
+			keyed.append(c2)
+		commands = keyed
+	_update_dots()
 	var sig := str(commands) + str(_tile_size) + str(Portraits.ready)
 	if sig == _cmd_sig:
 		return
@@ -875,7 +1156,7 @@ func set_commands(commands: Array) -> void:
 		var arg: int = c.get("arg", 0)
 		var tile := CommandTile.new(c, _tile_size)
 		tile.pressed.connect(func() -> void:
-			if _consume_long(tile):
+			if _consume_long(tile) or Time.get_ticks_msec() < _swiped_until:
 				return
 			if action == "_more":
 				_cmd_page += 1
@@ -886,6 +1167,25 @@ func set_commands(commands: Array) -> void:
 		_add_long_press(tile, func() -> void: command_long.emit(action, arg))
 		_block(tile)
 		_cmd_grid.add_child(tile)
+
+
+func _update_dots() -> void:
+	if _dots == null:
+		return
+	var sig := "%d/%d" % [_cmd_page, _cmd_pages]
+	if _dots.get_meta("sig", "") == sig:
+		return
+	_dots.set_meta("sig", sig)
+	for c in _dots.get_children():
+		c.queue_free()
+	if _cmd_pages <= 1:
+		return
+	for k in _cmd_pages:
+		var d := Panel.new()
+		d.custom_minimum_size = Vector2(22 if k == _cmd_page else 10, 10)
+		d.add_theme_stylebox_override("panel", T.box(T.PARCH if k == _cmd_page else T.WOOD_LIGHT, T.WOOD_DARK, 0, 5, 0, 0))
+		d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_dots.add_child(d)
 
 
 func set_box_mode(on: bool) -> void:
@@ -913,6 +1213,7 @@ func _build_dock() -> void:
 	_dock.add_child(_dock_v)
 	# Selection strip: fixed height so the dock never jumps.
 	var strip := PanelContainer.new()
+	_strip = strip
 	strip.add_theme_stylebox_override("panel", T.box(T.PARCH, T.WOOD_DARK, 3, 14, 0, 8))
 	strip.custom_minimum_size = Vector2(0, 84)
 	strip.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -929,6 +1230,7 @@ func _build_dock() -> void:
 	pframe.custom_minimum_size = Vector2(66, 66)
 	pframe.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(pframe)
+	_strip_pframe = pframe
 	_strip_tex = TextureRect.new()
 	_strip_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_strip_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -1537,7 +1839,8 @@ class CommandTile:
 
 	func _init(c: Dictionary, tile: Vector2 = Vector2(98, 104)) -> void:
 		custom_minimum_size = tile
-		var big := tile.x > 110
+		var big := tile.x > 110 and tile.y > 100
+		var compact := tile.y < 96
 		focus_mode = Control.FOCUS_NONE
 		disabled = not c.get("enabled", true)
 		if c.get("toggled", false):
@@ -1552,7 +1855,7 @@ class CommandTile:
 		add_child(v)
 		var art := CenterContainer.new()
 		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		art.custom_minimum_size = Vector2(0, 60 if big else 52)
+		art.custom_minimum_size = Vector2(0, 60 if big else (38 if compact else 52))
 		v.add_child(art)
 		var tex: Texture2D = Portraits.get_tex(c.get("portrait", ""))
 		if tex != null:
@@ -1560,14 +1863,14 @@ class CommandTile:
 			tr.texture = tex
 			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			tr.custom_minimum_size = Vector2(66, 60) if big else Vector2(56, 52)
+			tr.custom_minimum_size = Vector2(66, 60) if big else (Vector2(44, 38) if compact else Vector2(56, 52))
 			tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			if disabled:
 				tr.modulate = Color(0.6, 0.6, 0.6, 0.8)
 			art.add_child(tr)
 		else:
-			art.add_child(Icons.IconRect.new(c.get("icon", "flag"), 40))
-		var name_l := TT.label(c.get("label", ""), 15 if big else 13, TT.INK, TT.bold_font())
+			art.add_child(Icons.IconRect.new(c.get("icon", "flag"), 30 if compact else 40))
+		var name_l := TT.label(c.get("label", ""), 15 if big else (12 if compact else 13), TT.INK, TT.bold_font())
 		name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		name_l.clip_text = true
 		name_l.custom_minimum_size = Vector2(tile.x - 8, 0)
@@ -1605,6 +1908,14 @@ class CommandTile:
 			bl.position = Vector2(tile.x - 24, -2)
 			bl.add_theme_stylebox_override("normal", TT.box(TT.BRASS_DARK, TT.WOOD_DARK, 2, 12, 0, 0))
 			add_child(bl)
+		if c.has("key"):
+			var kl := TT.label(c["key"], 11, TT.CREAM, TT.bold_font())
+			kl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			kl.custom_minimum_size = Vector2(18, 18)
+			kl.position = Vector2(3, 3)
+			kl.add_theme_stylebox_override("normal", TT.box(TT.WOOD, TT.WOOD_DARK, 1, 5, 0, 0))
+			kl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			add_child(kl)
 		if c.get("cancel", false):
 			var x := Icons.IconRect.new("cancel", 22)
 			x.position = Vector2(tile.x - 24, 2)

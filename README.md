@@ -6,7 +6,16 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.5.1, ready for playtesting
+## Status: v0.5.2, ready for playtesting
+
+**v0.5.2: new HUD layouts** (chosen from the mockups)
+- **Portrait phone:** a top strip, then a slide-up tray with one row of big buttons. Swipe
+  or tap **More** for the next page. The tray hides when nothing is selected. Round buttons
+  sit along the bottom.
+- **Landscape phone:** one slim bar along the bottom with the minimap, selection and
+  commands. The round buttons float just above it.
+- **PC:** a classic RTS layout, with a top strip and a full-width bottom panel. Command
+  buttons show their hotkey letters (Q–Y, A–H). The camera now pans with the arrow keys.
 
 **v0.5.1**
 - **Deselecting:**
@@ -150,16 +159,15 @@ window switches to the portrait layout.
 | Hold left click | Info card (on the ground with troops: attack-move) |
 | Double-click | Select all of that type |
 | Right click | Move, gather, attack, build on a socket, set a rally point |
-| Wheel / middle drag / screen edges / WASD | Zoom / pan |
-| Q / E | Rotate the camera |
+| Wheel / middle drag / screen edges / arrow keys | Zoom / pan |
+| Page Up / Page Down (or [ ]) | Rotate the camera |
+| Q W E R T Y / A S D F G H | Press the command buttons (each shows its letter) |
 | 1 2 3, Ctrl+1 2 3 | Select / save control groups |
-| H | Town Hall (select and jump to it) |
-| . (period) | Next idle Settler |
-| F | Select the army |
-| R | Select the Pathfinder |
-| T | Ship a card |
-| X | Attack-move (then click) |
-| Z | Stop |
+| Z or . (period) | Next idle Settler |
+| X | Select the army |
+| C | Select the Pathfinder |
+| V or Home | Town Hall (select and jump to it) |
+| B | Ship a card |
 | Space | Jump to the last attack |
 | Delete | Cancel the last unit in the queue |
 | Esc | Step back: close popups and dialogs, cancel placement or targeting, deselect, then open the pause menu |
