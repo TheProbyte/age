@@ -119,6 +119,19 @@ func _run() -> void:
 	m._select([])
 	m._on_group(0)
 	check(m.selected.size() == 2 and m.selected.has(vills[2]), "control group 1 saves and recalls")
+	# PC hotkeys: Ctrl+2 saves a group, 2 recalls it.
+	m._select([vills[4]])
+	var ke := InputEventKey.new()
+	ke.pressed = true
+	ke.keycode = KEY_2
+	ke.ctrl_pressed = true
+	m._unhandled_input(ke)
+	m._select([])
+	var ke2 := InputEventKey.new()
+	ke2.pressed = true
+	ke2.keycode = KEY_2
+	m._unhandled_input(ke2)
+	check(m.selected.size() == 1 and m.selected.has(vills[4]), "Ctrl+2 / 2 hotkeys save and recall a group")
 	# Long-press a unit shows its info card.
 	m._focus_home()
 	await _frames(1)

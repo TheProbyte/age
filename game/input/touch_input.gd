@@ -11,11 +11,14 @@ extends Node
 ##   drag while placing    moves the building ghost
 ##   two-finger pinch/drag zoom + pan
 ##   two-finger twist      snap-rotate the camera 90°
-## Mouse (desktop testing):
+## Mouse and keyboard (PC):
 ##   left click / drag     select / box-select
-##   right click           move
+##   hold left click       info card (or attack-move on the ground)
+##   right click           move / gather / attack
 ##   wheel, middle drag    zoom, pan
+##   screen edges          pan
 ##   WASD / arrows, Q / E  pan, rotate
+##   more hotkeys in main.gd (_unhandled_input)
 
 signal tapped(pos: Vector2, from_mouse: bool)
 signal double_tapped(pos: Vector2)
@@ -52,6 +55,9 @@ var _mouse_dragging := false
 var _mouse_mid := false
 var _mouse_time := 0.0
 var _mouse_long := false
+## Desktop builds only: touchscreens never get edge scrolling.
+var _edge_scroll := OS.has_feature("pc") and not DisplayServer.is_touchscreen_available() \
+	and DisplayServer.get_name() != "headless"
 
 
 func _ready() -> void:
@@ -84,6 +90,21 @@ func _process(delta: float) -> void:
 		v.y -= 1
 	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
 		v.y += 1
+	# Edge scrolling with the mouse on PC (only while the window has focus).
+	if _edge_scroll and DisplayServer.window_is_focused() and not _mouse_mid:
+		var vp := get_viewport()
+		var mp := vp.get_mouse_position()
+		var sz := vp.get_visible_rect().size
+		var m := 6.0
+		if mp.x >= 0 and mp.y >= 0 and mp.x <= sz.x and mp.y <= sz.y:
+			if mp.x < m:
+				v.x -= 1
+			elif mp.x > sz.x - m:
+				v.x += 1
+			if mp.y < m:
+				v.y -= 1
+			elif mp.y > sz.y - m:
+				v.y += 1
 	if v != Vector2.ZERO:
 		rig.pan_world(rig.screen_dir_to_world(v.normalized()) * rig.zoom * delta)
 

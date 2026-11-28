@@ -115,6 +115,38 @@ See the docs for the full plan:
 2. On the phone, allow *Install unknown apps* for your browser or file manager.
 3. Open the APK and install it. You need Android 7+ and a 64-bit ARM device.
 
+## Play on PC (Windows)
+
+1. Get `iron-frontier-windows.zip`. It's in the *Android build* run's artifacts on the
+   **Actions** tab, or you can build it with `scripts/build_windows.sh`.
+2. Unzip it and run `IronFrontier.exe`. Windows SmartScreen may warn because the file is
+   unsigned: choose *More info*, then *Run anyway*.
+3. Saves, settings and decks are kept in `%APPDATA%\Godot\app_userdata\Iron Frontier`.
+
+The PC and Android versions are the same game. Resize the window to any shape: a tall
+window switches to the portrait layout.
+
+| Mouse / key | Action |
+|---|---|
+| Left click / drag | Select / box-select |
+| Hold left click | Info card (on the ground with troops: attack-move) |
+| Double-click | Select all of that type |
+| Right click | Move, gather, attack, build on a socket, set a rally point |
+| Wheel / middle drag / screen edges / WASD | Zoom / pan |
+| Q / E | Rotate the camera |
+| 1 2 3, Ctrl+1 2 3 | Select / save control groups |
+| H | Town Hall (select and jump to it) |
+| . (period) | Next idle Settler |
+| F | Select the army |
+| R | Select the Pathfinder |
+| T | Ship a card |
+| X | Attack-move (then click) |
+| Z | Stop |
+| Space | Jump to the last attack |
+| Delete | Cancel the last unit in the queue |
+| Esc | Cancel placement or targeting, close dialogs, or open the pause menu |
+| F11 | Fullscreen |
+
 ### How to play
 
 | Touch | Action |
@@ -140,8 +172,7 @@ See the docs for the full plan:
 | Minimap | Tap or drag to move the camera |
 | One finger / pinch / twist | Pan / zoom / rotate the camera |
 
-On desktop: left-click selects, right-click commands, the mouse wheel zooms, WASD pans, and
-Q/E rotate.
+On PC, see the mouse and keyboard table above.
 
 **Tips**
 - Keep the Town Hall training Settlers.

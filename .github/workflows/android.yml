@@ -32,7 +32,7 @@ jobs:
           path: |
             ~/godot
             ~/.local/share/godot/export_templates
-          key: godot-${{ env.GODOT_VERSION }}
+          key: godot-${{ env.GODOT_VERSION }}-win
 
       - name: Install Godot and export templates
         if: steps.cache-godot.outputs.cache-hit != 'true'
@@ -49,7 +49,7 @@ jobs:
           unzip -q templates.tpz
           dest=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
           mkdir -p "$dest"
-          mv templates/android_* templates/version.txt "$dest/"
+          mv templates/android_* templates/windows_release_x86_64.exe templates/version.txt "$dest/"
           rm -rf templates templates.tpz
 
       - name: Run simulation tests
@@ -67,6 +67,18 @@ jobs:
         with:
           name: iron-frontier-debug-apk
           path: build/iron-frontier-debug.apk
+          if-no-files-found: error
+
+      - name: Build Windows version
+        env:
+          GODOT: /home/runner/godot/godot
+        run: scripts/build_windows.sh
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: iron-frontier-windows
+          path: build/iron-frontier-windows.zip
           if-no-files-found: error
 
       # Release builds run only for version tags (e.g. v0.1.0), and only when

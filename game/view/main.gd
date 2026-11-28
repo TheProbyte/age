@@ -344,6 +344,61 @@ func _process(delta: float) -> void:
 	_check_screenshot()
 
 
+## Keyboard shortcuts for playing on PC.
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	var k := event as InputEventKey
+	match k.keycode:
+		KEY_F11:
+			var fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if fs else DisplayServer.WINDOW_MODE_FULLSCREEN)
+		KEY_ESCAPE:
+			if hud.dialog_open():
+				hud.close_dialog()
+			elif placing >= 0:
+				_cancel_place()
+			elif amove_mode or volley_mode:
+				amove_mode = false
+				volley_mode = false
+			elif running:
+				hud.show_pause_menu()
+	if not running or hud.dialog_open():
+		return
+	match k.keycode:
+		KEY_1, KEY_2, KEY_3:
+			var g := int(k.keycode - KEY_1)
+			if k.ctrl_pressed or k.meta_pressed:
+				_on_group_assign(g)
+			else:
+				_on_group(g)
+		KEY_H:
+			_focus_home()
+			var hall := world._first_hall(LOCAL)
+			if hall >= 0:
+				_select([hall])
+		KEY_PERIOD:
+			_next_idle()
+		KEY_F:
+			_on_util("army")
+		KEY_R:
+			_on_util("hero")
+		KEY_T:
+			_on_util("ship")
+		KEY_SPACE:
+			_on_util("alert_jump")
+		KEY_X:
+			if not _own_units().is_empty():
+				_on_command_button("amove", 0)
+		KEY_Z:
+			if not _own_units().is_empty():
+				_on_command_button("stop", 0)
+		KEY_DELETE:
+			var b := _selected_building()
+			if b >= 0 and not (world.queues.get(b, []) as Array).is_empty():
+				_on_command_button("cancel", 0)
+
+
 ## Drops shadow quality once if the phone can't hold the frame rate.
 func _adapt_quality(delta: float) -> void:
 	if _auto_lowered or not running or _base_quality == 0 or _frame < 300:
