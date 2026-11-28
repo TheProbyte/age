@@ -38,6 +38,7 @@ func _apply() -> void:
 	var offset := Vector3(0, sin(p), cos(p)) * DISTANCE
 	cam.transform = Transform3D(Basis(), offset).looking_at(Vector3.ZERO, Vector3.UP)
 	cam.size = zoom
+	_update_offset()
 
 
 ## Ground point (y = 0) under a screen position.
@@ -68,19 +69,40 @@ func zoom_by(factor: float, focus: Vector2) -> void:
 	var before := ground_point(focus)
 	zoom = clampf(zoom * factor, ZOOM_MIN, ZOOM_MAX)
 	cam.size = zoom
+	_update_offset()
 	var after := ground_point(focus)
 	position += Vector3(before.x - after.x, 0, before.z - after.z)
 	_clamp()
 
 
+var portrait := false
+## Fraction of the screen covered by UI at the bottom; the view centers above it.
+var bottom_cover := 0.0
+
+
 ## In portrait the zoom value describes the visible width (the short side).
 func set_portrait(on: bool) -> void:
+	if on != portrait:
+		zoom = clampf(zoom * (0.8 if on else 1.25), ZOOM_MIN, ZOOM_MAX)
+	portrait = on
 	cam.keep_aspect = Camera3D.KEEP_WIDTH if on else Camera3D.KEEP_HEIGHT
+	_apply()
+
+
+## Shifts the camera so the focus point sits in the middle of the visible
+## area above the bottom UI.
+func _update_offset() -> void:
+	if cam == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var world_h := zoom * (vp.y / maxf(vp.x, 1.0) if portrait else 1.0)
+	cam.v_offset = -bottom_cover * 0.5 * world_h
 
 
 func set_zoom(z: float) -> void:
 	zoom = clampf(z, ZOOM_MIN, ZOOM_MAX)
 	cam.size = zoom
+	_update_offset()
 
 
 func rotate_step(dir: int) -> void:

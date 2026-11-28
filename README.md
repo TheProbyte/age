@@ -9,8 +9,11 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 ## Status: Phase 3 (polish + second faction), playable
 
 **Phase 3 adds**
-- **Portrait and landscape**: the game follows how you hold the phone. The HUD reflows for
-  each orientation, and the camera frames tall screens correctly.
+- **Portrait and landscape**: the game follows how you hold the phone.
+  - Portrait gets its own control dock: a fixed-height selection strip (tap it to center the
+    camera), a 5-column grid of large build and train buttons, and a row of big round
+    utility buttons.
+  - The camera centers above the dock, and unit taps get a larger target.
 - **Second faction, the Kossar Hosts**
   - **Units**: Herders, Steppe Musketeers (available in Age I), Steppe Archers, Saber Riders,
     Horse Archers, Ironhorn Lancers and War-Ox Guns.

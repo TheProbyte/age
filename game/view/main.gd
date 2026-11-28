@@ -216,6 +216,10 @@ func _process(delta: float) -> void:
 	unit_view.render(alpha, delta, selected)
 	structure_view.sync(delta)
 	rail_view.render(alpha)
+	var cover := hud.bottom_cover()
+	if absf(cover - rig.bottom_cover) > 0.005:
+		rig.bottom_cover = cover
+		rig._update_offset()
 	# Keep shadow detail matched to the zoom level.
 	_sun.directional_shadow_max_distance = clampf(rig.zoom * 2.6, 24.0, 140.0)
 	_update_marker(delta)
@@ -384,7 +388,7 @@ func _fx_shot(a: int, t: int, ranged: bool) -> void:
 func _pick(pos: Vector2) -> Dictionary:
 	var alpha := clampf(_accum / _tick_dt, 0.0, 1.0)
 	var best := -1
-	var best_d := 30.0 * maxf(1.0, 20.0 / rig.zoom)
+	var best_d := 30.0 * maxf(1.0, 20.0 / rig.zoom) * (1.45 if rig.portrait else 1.0)
 	for i in world.entity_count:
 		if world.e_alive[i] == 0 or world.e_kind[i] != Defs.K_UNIT:
 			continue
@@ -769,6 +773,12 @@ func _on_util(action: String) -> void:
 				rig.focus_on(unit_view.world_pos(h, 1.0))
 		"home":
 			_focus_home()
+		"focus_sel":
+			if not selected.is_empty():
+				var c := Vector3.ZERO
+				for id in selected:
+					c += unit_view.world_pos(id, 1.0) if world.e_kind[id] == Defs.K_UNIT else Vector3(world.e_x[id] / 1000.0, 0, world.e_y[id] / 1000.0)
+				rig.focus_on(c / selected.size())
 		"place_ok":
 			_confirm_place()
 		"place_cancel":

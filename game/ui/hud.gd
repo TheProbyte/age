@@ -52,6 +52,24 @@ var _banner_box: Control
 var _top_right: Control
 var _mini_frame: Control
 var _br_box: Control
+var _utils_row: HBoxContainer
+var _util_btns: Array[Button] = []
+# Portrait dock: selection strip + big command grid + utility row.
+var _dock: PanelContainer
+var _dock_v: VBoxContainer
+var _grid_holder: Control
+var _strip_tex: TextureRect
+var _strip_icon: Icons.IconRect
+var _strip_title: Label
+var _strip_hp: ProgressBar
+var _strip_hp_text: Label
+var _strip_status: Label
+var _strip_groups: HBoxContainer
+var _layout_mode := -1
+var _tile_size := Vector2(98, 104)
+var _cmd_sig := ""
+var _cmd_last: Array = []
+var _groups_sig := ""
 
 
 func _ready() -> void:
@@ -69,6 +87,7 @@ func _ready() -> void:
 	_build_top_right()
 	_build_bottom_left()
 	_build_bottom_right()
+	_build_dock()
 	_build_placement()
 	_build_toast()
 	_stats = T.label("", 11, Color(1, 1, 1, 0.55))
@@ -114,25 +133,102 @@ func _apply_safe_area() -> void:
 func _apply_layout() -> void:
 	var S := _safe.size
 	portrait = S.y > S.x
-	_cmd_grid.columns = 4 if portrait else 5
-	for c: Control in [_res_bar, _banner_box, _top_right, _mini_frame, _sel_panel, _br_box, _toast_panel, _place_bar]:
+	var mode := 1 if portrait else 0
+	if mode != _layout_mode:
+		_switch_mode(mode, S)
+	for c: Control in [_res_bar, _banner_box, _top_right, _mini_frame, _toast_panel, _place_bar]:
 		c.size = c.get_combined_minimum_size()
 	_res_bar.position = Vector2.ZERO
 	_top_right.position = Vector2(S.x - _top_right.size.x, 0)
-	var banner_y := 0.0 if not portrait else _res_bar.size.y + 10
-	_banner_box.position = Vector2((S.x - _banner_box.size.x) * 0.5, banner_y)
-	var below_top := maxf(banner_y + _banner_box.size.y, _top_right.size.y if portrait else 0.0)
-	_br_box.position = S - _br_box.size
-	_mini_frame.position = Vector2(0, S.y - _mini_frame.size.y)
 	if portrait:
-		_sel_panel.size.x = minf(S.x, maxf(_sel_panel.size.x, 420))
-		var bottom_h := maxf(_mini_frame.size.y, _br_box.size.y)
-		_sel_panel.position = Vector2(0, S.y - bottom_h - 10 - _sel_panel.size.y)
+		_dock.size = Vector2(S.x, _dock.get_combined_minimum_size().y)
+		_dock.position = Vector2(0, S.y - _dock.size.y)
+		_cmd_grid.size = _cmd_grid.get_combined_minimum_size()
+		_cmd_grid.position = Vector2(maxf((_grid_holder.size.x - _cmd_grid.size.x) * 0.5, 0), 0)
+		_banner_box.position = Vector2(0, _res_bar.size.y + 8)
+		_mini_frame.position = Vector2(S.x - _mini_frame.size.x, _top_right.size.y + 6)
+		var below := _banner_box.position.y + _banner_box.size.y
+		_toast_panel.position = Vector2((S.x - _toast_panel.size.x) * 0.5, _dock.position.y - _toast_panel.size.y - 12)
+		_place_bar.position = Vector2((S.x - _place_bar.size.x) * 0.5, below + 12)
+		_stats.position = Vector2(4, below + 2)
 	else:
+		_sel_panel.size = _sel_panel.get_combined_minimum_size()
+		_br_box.size = _br_box.get_combined_minimum_size()
+		_banner_box.position = Vector2((S.x - _banner_box.size.x) * 0.5, 0)
+		_br_box.position = S - _br_box.size
+		_mini_frame.position = Vector2(0, S.y - _mini_frame.size.y)
 		_sel_panel.position = Vector2(_mini_frame.size.x + 10, S.y - _sel_panel.size.y)
-	_toast_panel.position = Vector2((S.x - _toast_panel.size.x) * 0.5, below_top + 12 + (40 if not portrait else 0))
-	_place_bar.position = Vector2((S.x - _place_bar.size.x) * 0.5, below_top + 70)
-	_stats.position = Vector2(4, _res_bar.size.y + 4 if not portrait else banner_y + _banner_box.size.y + 4)
+		var below_top := _banner_box.size.y
+		_toast_panel.position = Vector2((S.x - _toast_panel.size.x) * 0.5, below_top + 52)
+		_place_bar.position = Vector2((S.x - _place_bar.size.x) * 0.5, below_top + 70)
+		_stats.position = Vector2(4, _res_bar.size.y + 4)
+
+
+## Moves the command grid and utility buttons between the landscape corner
+## and the portrait dock, and resizes them for thumbs.
+func _switch_mode(mode: int, S: Vector2) -> void:
+	_layout_mode = mode
+	var tall := mode == 1
+	_cmd_grid.get_parent().remove_child(_cmd_grid)
+	_utils_row.get_parent().remove_child(_utils_row)
+	if tall:
+		_grid_holder.add_child(_cmd_grid)
+		_dock_v.add_child(_utils_row)
+		_cmd_grid.columns = 5
+		var inner := S.x - 2 * 10 - 4 * 8
+		var w := floorf(inner / 5.0)
+		_tile_size = Vector2(w, clampf(w * 0.88, 96, 124))
+		_cmd_grid.add_theme_constant_override("h_separation", 8)
+		_cmd_grid.add_theme_constant_override("v_separation", 8)
+		_grid_holder.custom_minimum_size = Vector2(0, _tile_size.y * 2 + 8)
+		_utils_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		_utils_row.add_theme_constant_override("separation", 22)
+		for b in _util_btns:
+			_resize_round(b, 70)
+		minimap.custom_minimum_size = Vector2(132, 132)
+	else:
+		_br_box.add_child(_utils_row)
+		_br_box.add_child(_cmd_grid)
+		_cmd_grid.columns = 5
+		_tile_size = Vector2(98, 104)
+		_cmd_grid.add_theme_constant_override("h_separation", 6)
+		_cmd_grid.add_theme_constant_override("v_separation", 6)
+		_utils_row.alignment = BoxContainer.ALIGNMENT_END
+		_utils_row.add_theme_constant_override("separation", 8)
+		for b in _util_btns:
+			_resize_round(b, 58)
+		minimap.custom_minimum_size = Vector2(172, 172)
+	_dock.visible = tall
+	_br_box.visible = not tall
+	_sel_panel.visible = not tall and _sel_panel.visible
+	_cmd_sig = ""
+	set_commands(_cmd_last)
+
+
+## Fraction of the screen height covered by the bottom dock (portrait).
+func bottom_cover() -> float:
+	if not portrait or not _dock.visible:
+		return 0.0
+	var vp := get_viewport().get_visible_rect().size
+	return clampf((vp.y - (_safe.position.y + _dock.position.y)) / vp.y, 0.0, 0.6)
+
+
+func _resize_round(b: Button, size: float) -> void:
+	b.custom_minimum_size = Vector2(size, size)
+	var r := int(size / 2)
+	for st in ["normal", "hover", "pressed", "hover_pressed"]:
+		var sb := b.get_theme_stylebox(st) as StyleBoxFlat
+		if sb != null:
+			sb = sb.duplicate()
+			sb.set_corner_radius_all(r)
+			b.add_theme_stylebox_override(st, sb)
+	for c in b.get_children():
+		if c is Icons.IconRect:
+			c.position = Vector2(size * 0.2, size * 0.2)
+			c.size = Vector2(size * 0.6, size * 0.6)
+			c.custom_minimum_size = c.size
+		elif c is Label:
+			c.position = Vector2(size - 22, -4)
 
 
 func _process(delta: float) -> void:
@@ -334,6 +430,7 @@ func _build_bottom_left() -> void:
 	_sel_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_sel_panel.visible = false
 	_safe.add_child(_sel_panel)
+	_block(_sel_panel)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
 	_sel_panel.add_child(h)
@@ -378,7 +475,8 @@ func _build_bottom_left() -> void:
 
 ## data: {title, portrait, icon, hp, hp_text, info, groups: [[portrait, count]]}
 func show_selection(data: Dictionary) -> void:
-	_sel_panel.visible = not data.is_empty()
+	_update_strip(data)
+	_sel_panel.visible = not data.is_empty() and not portrait
 	if data.is_empty():
 		return
 	_sel_title.text = data.get("title", "")
@@ -397,6 +495,10 @@ func show_selection(data: Dictionary) -> void:
 	_sel_hp.add_theme_stylebox_override("fill", T.box(fill, Color(0, 0, 0, 0), 0, 6, 0, 0))
 	_sel_hp_text.text = data.get("hp_text", "")
 	_sel_info.text = data.get("info", "")
+	var gsig := str(data.get("groups", [])) + str(Portraits.ready)
+	if gsig == _groups_sig:
+		return
+	_groups_sig = gsig
 	for c in _sel_groups.get_children():
 		c.queue_free()
 	for g: Array in data.get("groups", []):
@@ -429,6 +531,7 @@ func _build_bottom_right() -> void:
 	utils.add_theme_constant_override("separation", 8)
 	utils.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(utils)
+	_utils_row = utils
 	_util_box = round_button("box", 58, func() -> void: pass)
 	_util_box.toggle_mode = true
 	_util_box.toggled.connect(func(on: bool) -> void: box_mode_toggled.emit(on))
@@ -440,6 +543,8 @@ func _build_bottom_right() -> void:
 	_hero_btn = round_button("hero", 58, func() -> void: util_pressed.emit("hero"))
 	utils.add_child(_hero_btn)
 	utils.add_child(round_button("home", 58, func() -> void: util_pressed.emit("home")))
+	for c in utils.get_children():
+		_util_btns.append(c as Button)
 	_cmd_grid = GridContainer.new()
 	_cmd_grid.columns = 5
 	_cmd_grid.add_theme_constant_override("h_separation", 6)
@@ -461,13 +566,20 @@ func set_hero_state(knocked_out: bool) -> void:
 ## commands: Array of {label, portrait, icon, cost, action, arg, enabled,
 ## lock, badge, toggled, afford}
 func set_commands(commands: Array) -> void:
+	# Rebuilding tiles mid-tap can swallow the tap, so only rebuild on change.
+	_cmd_last = commands
+	var sig := str(commands) + str(_tile_size) + str(Portraits.ready)
+	if sig == _cmd_sig:
+		return
+	_cmd_sig = sig
 	for c in _cmd_grid.get_children():
 		_blocking.erase(c)
+		_cmd_grid.remove_child(c)
 		c.queue_free()
 	for c: Dictionary in commands:
 		var action: String = c["action"]
 		var arg: int = c.get("arg", 0)
-		var tile := CommandTile.new(c)
+		var tile := CommandTile.new(c, _tile_size)
 		tile.pressed.connect(func() -> void: command_pressed.emit(action, arg))
 		_block(tile)
 		_cmd_grid.add_child(tile)
@@ -482,6 +594,129 @@ func show_box(rect: Rect2, active: bool) -> void:
 	if active:
 		_box.position = rect.position
 		_box.size = rect.size
+
+
+# --- Portrait dock ------------------------------------------------------------------
+
+func _build_dock() -> void:
+	_dock = PanelContainer.new()
+	_dock.add_theme_stylebox_override("panel", T.box(T.WOOD, T.WOOD_DARK, 4, 20, 10, 10))
+	_dock.mouse_filter = Control.MOUSE_FILTER_STOP
+	_dock.visible = false
+	_safe.add_child(_dock)
+	_block(_dock)
+	_dock_v = VBoxContainer.new()
+	_dock_v.add_theme_constant_override("separation", 10)
+	_dock.add_child(_dock_v)
+	# Selection strip: fixed height so the dock never jumps.
+	var strip := PanelContainer.new()
+	strip.add_theme_stylebox_override("panel", T.box(T.PARCH, T.WOOD_DARK, 3, 14, 0, 8))
+	strip.custom_minimum_size = Vector2(0, 84)
+	strip.mouse_filter = Control.MOUSE_FILTER_STOP
+	# Tapping the strip centers the camera on the selection.
+	strip.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			util_pressed.emit("focus_sel"))
+	_dock_v.add_child(strip)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	strip.add_child(h)
+	var pframe := PanelContainer.new()
+	pframe.add_theme_stylebox_override("panel", T.box(Color("d9c08a"), T.WOOD, 2, 10, 0, 1))
+	pframe.custom_minimum_size = Vector2(66, 66)
+	pframe.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(pframe)
+	_strip_tex = TextureRect.new()
+	_strip_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_strip_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_strip_tex.custom_minimum_size = Vector2(62, 62)
+	pframe.add_child(_strip_tex)
+	_strip_icon = Icons.IconRect.new("flag", 62)
+	pframe.add_child(_strip_icon)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_child(v)
+	_strip_title = T.label("", 19, T.INK, T.bold_font())
+	_strip_title.clip_text = true
+	v.add_child(_strip_title)
+	var hp_holder := Control.new()
+	hp_holder.custom_minimum_size = Vector2(0, 16)
+	v.add_child(hp_holder)
+	_strip_hp = ProgressBar.new()
+	_strip_hp.show_percentage = false
+	_strip_hp.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hp_holder.add_child(_strip_hp)
+	_strip_hp_text = T.outlined("", 12, T.CREAM, T.bold_font())
+	_strip_hp_text.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_strip_hp_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_strip_hp_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hp_holder.add_child(_strip_hp_text)
+	_strip_status = T.label("", 14, T.INK_SOFT)
+	_strip_status.clip_text = true
+	v.add_child(_strip_status)
+	_strip_groups = HBoxContainer.new()
+	_strip_groups.add_theme_constant_override("separation", 4)
+	_strip_groups.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(_strip_groups)
+	_grid_holder = Control.new()
+	_grid_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dock_v.add_child(_grid_holder)
+	_update_strip({})
+
+
+func _update_strip(data: Dictionary) -> void:
+	if data.is_empty():
+		_strip_title.text = "Nothing selected"
+		_strip_status.text = "Tap a unit or building - or use the buttons below"
+		_strip_tex.visible = false
+		_strip_icon.visible = true
+		_strip_icon.set_icon("flag")
+		_strip_hp.get_parent().visible = false
+		for c in _strip_groups.get_children():
+			c.queue_free()
+		return
+	_strip_title.text = data.get("title", "")
+	var tex: Texture2D = Portraits.get_tex(data.get("portrait", ""))
+	_strip_tex.texture = tex
+	_strip_tex.visible = tex != null
+	_strip_icon.visible = tex == null
+	_strip_icon.set_icon(data.get("icon", "flag") if tex == null else "")
+	var hp: float = data.get("hp", -1.0)
+	_strip_hp.get_parent().visible = hp >= 0.0
+	_strip_hp.max_value = 1.0
+	_strip_hp.value = hp
+	var fill := T.GREEN if hp > 0.5 else (T.BRASS if hp > 0.25 else T.RED)
+	if data.get("progress", false):
+		fill = T.BRASS
+	_strip_hp.add_theme_stylebox_override("fill", T.box(fill, Color(0, 0, 0, 0), 0, 6, 0, 0))
+	_strip_hp_text.text = data.get("hp_text", "")
+	# One line of status: the first line of the info text.
+	var info: String = data.get("info", "")
+	_strip_status.text = info.split("\n")[0] if info != "" else ""
+	var gsig := "strip" + str(data.get("groups", [])) + str(Portraits.ready)
+	if _strip_groups.get_meta("sig", "") == gsig:
+		return
+	_strip_groups.set_meta("sig", gsig)
+	for c in _strip_groups.get_children():
+		c.queue_free()
+	var groups: Array = data.get("groups", [])
+	for k in mini(groups.size(), 4):
+		var g: Array = groups[k]
+		var slot := PanelContainer.new()
+		slot.add_theme_stylebox_override("panel", T.box(Color("d9c08a"), T.WOOD, 2, 8, 0, 1))
+		_strip_groups.add_child(slot)
+		var tr := TextureRect.new()
+		tr.texture = Portraits.get_tex(g[0])
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.custom_minimum_size = Vector2(44, 44)
+		slot.add_child(tr)
+		var n := T.outlined(str(g[1]), 14, T.CREAM, T.bold_font())
+		n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		n.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		slot.add_child(n)
 
 
 # --- Placement bar ----------------------------------------------------------------
@@ -830,8 +1065,9 @@ class CommandTile:
 	extends Button
 	const TT := preload("res://ui/ui_theme.gd")
 
-	func _init(c: Dictionary) -> void:
-		custom_minimum_size = Vector2(98, 104)
+	func _init(c: Dictionary, tile: Vector2 = Vector2(98, 104)) -> void:
+		custom_minimum_size = tile
+		var big := tile.x > 110
 		focus_mode = Control.FOCUS_NONE
 		disabled = not c.get("enabled", true)
 		if c.get("toggled", false):
@@ -846,7 +1082,7 @@ class CommandTile:
 		add_child(v)
 		var art := CenterContainer.new()
 		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		art.custom_minimum_size = Vector2(0, 52)
+		art.custom_minimum_size = Vector2(0, 60 if big else 52)
 		v.add_child(art)
 		var tex: Texture2D = Portraits.get_tex(c.get("portrait", ""))
 		if tex != null:
@@ -854,17 +1090,17 @@ class CommandTile:
 			tr.texture = tex
 			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			tr.custom_minimum_size = Vector2(56, 52)
+			tr.custom_minimum_size = Vector2(66, 60) if big else Vector2(56, 52)
 			tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			if disabled:
 				tr.modulate = Color(0.6, 0.6, 0.6, 0.8)
 			art.add_child(tr)
 		else:
 			art.add_child(Icons.IconRect.new(c.get("icon", "flag"), 40))
-		var name_l := TT.label(c.get("label", ""), 13, TT.INK, TT.bold_font())
+		var name_l := TT.label(c.get("label", ""), 15 if big else 13, TT.INK, TT.bold_font())
 		name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		name_l.clip_text = true
-		name_l.custom_minimum_size = Vector2(90, 0)
+		name_l.custom_minimum_size = Vector2(tile.x - 8, 0)
 		v.add_child(name_l)
 		var cost: Array = c.get("cost", [])
 		var lock: String = c.get("lock", "")
@@ -893,6 +1129,6 @@ class CommandTile:
 			var bl := TT.label(str(badge), 13, TT.CREAM, TT.bold_font())
 			bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			bl.custom_minimum_size = Vector2(24, 24)
-			bl.position = Vector2(74, -2)
+			bl.position = Vector2(tile.x - 24, -2)
 			bl.add_theme_stylebox_override("normal", TT.box(TT.BRASS_DARK, TT.WOOD_DARK, 2, 12, 0, 0))
 			add_child(bl)
