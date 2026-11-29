@@ -43,6 +43,11 @@ var _cmd_grid: GridContainer
 var _util_box: Button
 var _idle_badge: Label
 var _hero_btn: Button
+var _groups_btn: Button
+var _groups_pop: PanelContainer
+var _groups_row: HBoxContainer
+var _size_check: Control
+var _res_icons: Array[Control] = []
 var _place_bar: PanelContainer
 var _toast_panel: PanelContainer
 var _toast: Label
@@ -135,6 +140,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--layout="):
 			_desktop = a.trim_prefix("--layout=") == "desktop"
+	# Touch screens get larger text throughout (body text ~18-20 units).
+	T.text_boost = 0 if _desktop else 2
 	_build_top_left()
 	_build_top_center()
 	_build_top_right()
@@ -144,7 +151,8 @@ func _ready() -> void:
 	_build_placement()
 	_build_toast()
 	_build_layouts()
-	_stats = T.label("", 11, Color(1, 1, 1, 0.55))
+	_stats = T.label("", 11 - T.text_boost, Color(1, 1, 1, 0.55))
+	_stats.visible = GameConfig.show_fps
 	_stats.position = Vector2(8, 62)
 	_safe.add_child(_stats)
 	_box = Panel.new()
@@ -152,6 +160,9 @@ func _ready() -> void:
 	_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_box.visible = false
 	_root.add_child(_box)
+	_size_check = SizeCheck.new()
+	_size_check.visible = GameConfig.size_check
+	_root.add_child(_size_check)
 	get_viewport().size_changed.connect(_apply_safe_area)
 	_apply_safe_area()
 
@@ -315,6 +326,12 @@ func _apply_layout() -> void:
 			_banner_box.position = Vector2((S.x - _banner_box.size.x) * 0.5, top_h + 6)
 			_bleed_bottom(_dpanel, S)
 			_bottom_top = _dpanel.position.y
+	if _groups_pop.visible:
+		_groups_pop.size = _groups_pop.get_combined_minimum_size()
+		var gr := _groups_btn.get_global_rect()
+		var o := _safe.get_global_rect().position
+		_groups_pop.position = Vector2(clampf(gr.get_center().x - o.x - _groups_pop.size.x * 0.5, 0, S.x - _groups_pop.size.x),
+			gr.position.y - o.y - _groups_pop.size.y - 10)
 	var vis_top := _bottom_top
 	if layout == "portrait" and not _tray.visible:
 		vis_top = _ubar.position.y
@@ -363,6 +380,30 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 	for n: Node in [_res_bar, _sound_btn, _menu_btn, _ship, _mini_frame, _strip, _sel_panel, _cmd_grid,
 			_utils_row, _age_chip, _dots]:
 		_detach(n)
+	for b: Button in _util_btns + [_groups_btn]:
+		_detach(b)
+	_groups_pop.visible = false
+	if mode == "desktop":
+		for b in _util_btns:
+			_utils_row.add_child(b)
+	else:
+		# Idle, Army, Pathfinder, Town Hall, Box, Groups.
+		for k in [1, 2, 3, 4, 0]:
+			_utils_row.add_child(_util_btns[k])
+		_utils_row.add_child(_groups_btn)
+		for g in _group_btns:
+			_groups_row.add_child(g)
+	# Resource readout size per layout.
+	var res_font: int = {"portrait": 27, "phone": 25, "desktop": 22}[mode]
+	var res_icon: float = {"portrait": 36.0, "phone": 34.0, "desktop": 30.0}[mode]
+	for l in _res_labels:
+		l.add_theme_font_size_override("font_size", res_font)
+		l.custom_minimum_size.x = res_font * 2.2
+	_pop_label.add_theme_font_size_override("font_size", res_font)
+	_pop_label.custom_minimum_size.x = res_font * 2.7
+	(_res_labels[0].get_parent() as HBoxContainer).add_theme_constant_override("separation", 6 if mode != "desktop" else 8)
+	for ic in _res_icons:
+		ic.custom_minimum_size = Vector2(res_icon, res_icon)
 	for holder: Node in [_top_row, _lbar_row, _dpanel_row, _dright, _upill, _ubar]:
 		for c in holder.get_children():
 			if c != _dright:
@@ -387,48 +428,49 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 			_top_row.add_child(_age_chip)
 			_top_row.add_child(_sound_btn)
 			_top_row.add_child(_menu_btn)
-			_resize_round(_sound_btn, 48)
-			_resize_round(_menu_btn, 48)
+			_resize_round(_sound_btn, 72)
+			_resize_round(_menu_btn, 72)
+			_age_chip.custom_minimum_size = Vector2(52, 56)
 			_safe.add_child(_mini_frame)
-			minimap.custom_minimum_size = Vector2(150, 150)
+			minimap.custom_minimum_size = Vector2(170, 170)
 			_safe.add_child(_ship)
-			_strip.custom_minimum_size = Vector2(0, 70)
-			_strip_pframe.custom_minimum_size = Vector2(54, 54)
-			_strip_x.custom_minimum_size = Vector2(52, 52)
+			_strip.custom_minimum_size = Vector2(0, 92)
+			_strip_pframe.custom_minimum_size = Vector2(72, 72)
+			_resize_round(_strip_x, 76)
 			_tray_v.add_child(_strip)
 			_tray_v.add_child(_cmd_grid)
 			_tray_v.add_child(_dots)
 			_ubar.add_child(_utils_row)
 			_utils_row.alignment = BoxContainer.ALIGNMENT_CENTER
-			_utils_row.add_theme_constant_override("separation", 14)
-			for b in _util_btns:
-				_resize_round(b, 62)
-			_cmd_cap = 5
-			_cmd_grid.columns = 5
+			_utils_row.add_theme_constant_override("separation", 18)
+			for b: Button in _util_btns + [_groups_btn]:
+				_resize_round(b, 88)
+			_cmd_cap = 4
+			_cmd_grid.columns = 4
 			_cmd_grid.add_theme_constant_override("h_separation", 8)
-			var w := floorf((S.x - 2 * 10 - 4 * 8 - 8) / 5.0)
-			_tile_size = Vector2(w, 106)
+			var w := floorf((S.x - 2 * 10 - 3 * 8 - 8) / 4.0)
+			_tile_size = Vector2(w, 120)
 		"phone":
 			_res_bar.add_theme_stylebox_override("panel", _res_style)
 			_safe.add_child(_res_bar)
 			for n: Control in [_ship, _sound_btn, _menu_btn]:
 				_top_right.add_child(n)
-			_resize_round(_sound_btn, 56)
-			_resize_round(_menu_btn, 56)
-			minimap.custom_minimum_size = Vector2(86, 86)
+			_resize_round(_sound_btn, 68)
+			_resize_round(_menu_btn, 68)
+			minimap.custom_minimum_size = Vector2(104, 104)
 			_lbar_row.add_child(_mini_frame)
-			_strip.custom_minimum_size = Vector2(300, 0)
-			_strip_pframe.custom_minimum_size = Vector2(54, 54)
-			_strip_x.custom_minimum_size = Vector2(46, 46)
+			_strip.custom_minimum_size = Vector2(320, 0)
+			_strip_pframe.custom_minimum_size = Vector2(64, 64)
+			_resize_round(_strip_x, 68)
 			_lbar_row.add_child(_strip)
 			_lbar_row.add_child(_cmd_grid)
 			_upill.add_child(_utils_row)
 			_utils_row.alignment = BoxContainer.ALIGNMENT_CENTER
-			_utils_row.add_theme_constant_override("separation", 6)
-			for b in _util_btns:
-				_resize_round(b, 48)
-			_tile_size = Vector2(82, 92)
-			var avail := S.x - 2 * 7 - 100 - 300 - 3 * 10
+			_utils_row.add_theme_constant_override("separation", 10)
+			for b: Button in _util_btns + [_groups_btn]:
+				_resize_round(b, 72)
+			_tile_size = Vector2(100, 104)
+			var avail := S.x - 2 * 7 - 118 - 320 - 3 * 10
 			_cmd_cap = clampi(int((avail + 6) / (_tile_size.x + 6)), 4, 12)
 			_cmd_grid.columns = _cmd_cap
 		"desktop":
@@ -441,6 +483,7 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 			_top_row.add_child(_menu_btn)
 			_resize_round(_sound_btn, 40)
 			_resize_round(_menu_btn, 40)
+			_age_chip.custom_minimum_size = Vector2(0, 0)
 			_safe.add_child(_ship)
 			minimap.custom_minimum_size = Vector2(170, 170)
 			_dpanel_row.add_child(_mini_frame)
@@ -466,6 +509,8 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 	_sel_panel.clip_contents = true
 	_sel_info.max_lines_visible = 3
 	for gb in _group_btns:
+		if mode != "desktop":
+			_resize_round(gb, 88.0 if mode == "portrait" else 76.0)
 		gb.add_theme_font_size_override("font_size", int(gb.custom_minimum_size.x * 0.4))
 	_update_hotkey_tips()
 	_cmd_sig = ""
@@ -617,10 +662,10 @@ func show_tip(title: String, lines: Array, action_label: String = "", action: Ca
 	for l in lines:
 		var lab := T.label(str(l), 15, T.INK_SOFT)
 		lab.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		lab.custom_minimum_size = Vector2(340, 0)
+		lab.custom_minimum_size = Vector2(340 if _desktop else 520, 0)
 		v.add_child(lab)
 	if action_label != "":
-		var b := text_button(action_label, Vector2(160, 48), func() -> void:
+		var b := text_button(action_label, Vector2(160, 48) if _desktop else Vector2(280, 76), func() -> void:
 			_tip.visible = false
 			action.call(), 17)
 		v.add_child(b)
@@ -852,12 +897,16 @@ func _build_top_left() -> void:
 	bar.add_child(row)
 	var icons := ["food", "wood", "gold"]
 	for r in 3:
-		row.add_child(Icons.IconRect.new(icons[r], 30))
+		var ri := Icons.IconRect.new(icons[r], 30)
+		_res_icons.append(ri)
+		row.add_child(ri)
 		var l := T.label("0", 22, T.CREAM, T.bold_font())
 		l.custom_minimum_size = Vector2(56, 0)
 		row.add_child(l)
 		_res_labels.append(l)
-	row.add_child(Icons.IconRect.new("pop", 30))
+	var pi := Icons.IconRect.new("pop", 30)
+	_res_icons.append(pi)
+	row.add_child(pi)
 	_pop_label = T.label("0/0", 22, T.CREAM, T.bold_font())
 	_pop_label.custom_minimum_size = Vector2(68, 0)
 	row.add_child(_pop_label)
@@ -965,7 +1014,10 @@ func update_top(pl: SimWorld.Player, under_attack: bool) -> void:
 
 
 func set_stats(text: String) -> void:
-	_stats.text = text
+	_stats.visible = GameConfig.show_fps
+	_size_check.visible = GameConfig.size_check
+	if _stats.visible:
+		_stats.text = text
 
 
 # --- Toast ----------------------------------------------------------------------
@@ -1144,6 +1196,25 @@ func _build_bottom_right() -> void:
 		utils.add_child(gb)
 	for c in utils.get_children():
 		_util_btns.append(c as Button)
+	# Touch layouts fold groups 1-3 into one button with a pop-up row.
+	_groups_btn = round_button("", 58, func() -> void:
+		_groups_pop.visible = not _groups_pop.visible
+		_apply_layout())
+	_groups_btn.text = "1·2·3"
+	_groups_btn.add_theme_font_override("font", T.title_font())
+	_groups_btn.add_theme_font_size_override("font_size", 20)
+	_groups_btn.add_theme_color_override("font_color", T.CREAM)
+	_groups_pop = PanelContainer.new()
+	_groups_pop.add_theme_stylebox_override("panel", T.box(T.WOOD, T.BRASS_DARK, 2, 4, 6, 10))
+	_groups_pop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_groups_pop.visible = false
+	_safe.add_child(_groups_pop)
+	_block(_groups_pop)
+	_groups_row = HBoxContainer.new()
+	_groups_row.add_theme_constant_override("separation", 12)
+	_groups_pop.add_child(_groups_row)
+	for gb in _group_btns:
+		gb.pressed.connect(func() -> void: _groups_pop.visible = false)
 	_cmd_grid = GridContainer.new()
 	_cmd_grid.columns = 5
 	_cmd_grid.add_theme_constant_override("h_separation", 6)
@@ -1253,6 +1324,10 @@ func _update_dots() -> void:
 		_dots.add_child(d)
 
 
+func open_groups_popup() -> void:
+	_groups_pop.visible = true
+
+
 func set_box_mode(on: bool) -> void:
 	_util_box.set_pressed_no_signal(on)
 
@@ -1308,7 +1383,7 @@ func _build_dock() -> void:
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_child(v)
-	_strip_title = T.label("", 19, T.INK, T.bold_font())
+	_strip_title = T.label("", 20, T.INK, T.bold_font())
 	_strip_title.clip_text = true
 	v.add_child(_strip_title)
 	var hp_holder := Control.new()
@@ -1323,7 +1398,7 @@ func _build_dock() -> void:
 	_strip_hp_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_strip_hp_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hp_holder.add_child(_strip_hp_text)
-	_strip_status = T.label("", 14, T.INK_SOFT)
+	_strip_status = T.label("", 16, T.INK_SOFT)
 	_strip_status.clip_text = true
 	v.add_child(_strip_status)
 	_strip_groups = HBoxContainer.new()
@@ -1655,7 +1730,7 @@ func show_settings(from_menu: bool) -> void:
 		GameConfig.art_style = ArtStyle.ORDER[(i + 1) % ArtStyle.ORDER.size()])
 	opt.call("Frame cap", "%d FPS" % GameConfig.fps_cap, func() -> void:
 		GameConfig.fps_cap = 30 if GameConfig.fps_cap == 60 else 60)
-	opt.call("Interface size", "%d%%" % roundi(GameConfig.ui_scale * 100), func() -> void:
+	opt.call("Interface size", "Auto" if is_equal_approx(GameConfig.ui_scale, 1.0) else "Auto %+d%%" % roundi((GameConfig.ui_scale - 1.0) * 100), func() -> void:
 		var steps := [0.85, 1.0, 1.15, 1.3]
 		var i := steps.find(GameConfig.ui_scale)
 		GameConfig.ui_scale = steps[(i + 1) % steps.size()])
@@ -1673,6 +1748,10 @@ func show_settings(from_menu: bool) -> void:
 	_volume_rows(vb)
 	opt.call("Vibration", "On" if GameConfig.haptics else "Off", func() -> void:
 		GameConfig.haptics = not GameConfig.haptics)
+	opt.call("Show FPS", "On" if GameConfig.show_fps else "Off", func() -> void:
+		GameConfig.show_fps = not GameConfig.show_fps)
+	opt.call("Touch size check", "On" if GameConfig.size_check else "Off", func() -> void:
+		GameConfig.size_check = not GameConfig.size_check)
 	var h := _row(v)
 	h.add_child(text_button("Done", Vector2(180, 60), back))
 
@@ -1928,6 +2007,7 @@ class CommandTile:
 	func _init(c: Dictionary, tile: Vector2 = Vector2(98, 104)) -> void:
 		custom_minimum_size = tile
 		var big := tile.x > 110 and tile.y > 100
+		var huge := tile.x > 150 and tile.y >= 116
 		var compact := tile.y < 96
 		focus_mode = Control.FOCUS_NONE
 		disabled = not c.get("enabled", true)
@@ -1943,7 +2023,7 @@ class CommandTile:
 		add_child(v)
 		var art := CenterContainer.new()
 		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		art.custom_minimum_size = Vector2(0, 60 if big else (38 if compact else 52))
+		art.custom_minimum_size = Vector2(0, 66 if huge else (60 if big else (38 if compact else 52)))
 		v.add_child(art)
 		var tex: Texture2D = Portraits.get_tex(c.get("portrait", ""))
 		if tex != null:
@@ -1951,14 +2031,17 @@ class CommandTile:
 			tr.texture = tex
 			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			tr.custom_minimum_size = Vector2(66, 60) if big else (Vector2(44, 38) if compact else Vector2(56, 52))
+			tr.custom_minimum_size = Vector2(76, 66) if huge else (Vector2(66, 60) if big else (Vector2(44, 38) if compact else Vector2(56, 52)))
 			tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			if disabled:
 				tr.modulate = Color(0.6, 0.6, 0.6, 0.8)
 			art.add_child(tr)
 		else:
-			art.add_child(Icons.IconRect.new(c.get("icon", "flag"), 30 if compact else 40))
-		var name_l := TT.label(c.get("label", ""), 15 if big else (12 if compact else 13), TT.INK, TT.bold_font())
+			art.add_child(Icons.IconRect.new(c.get("icon", "flag"), 52 if huge else (30 if compact else 40)))
+		var fs := 17 if huge else (15 if big else (12 if compact else 13))
+		var cs := 14 if huge else 12
+		var ci := 19.0 if huge else 14.0
+		var name_l := TT.label(c.get("label", ""), fs, TT.INK, TT.bold_font())
 		name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		name_l.clip_text = true
 		name_l.custom_minimum_size = Vector2(tile.x - 8, 0)
@@ -1971,23 +2054,23 @@ class CommandTile:
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.add_child(row)
 		if lock != "":
-			var li := Icons.IconRect.new("lock", 14)
+			var li := Icons.IconRect.new("lock", ci)
 			li.tint = TT.INK_SOFT
 			row.add_child(li)
-			row.add_child(TT.label(lock, 12, TT.INK_SOFT))
+			row.add_child(TT.label(lock, cs, TT.INK_SOFT))
 		elif not cost.is_empty():
 			var icons := ["food", "wood", "gold"]
 			var afford: Array = c.get("afford", [true, true, true])
 			for r in 3:
 				if int(cost[r]) <= 0:
 					continue
-				row.add_child(Icons.IconRect.new(icons[r], 14))
-				row.add_child(TT.label(str(cost[r]), 12, TT.INK if afford[r] else TT.RED, TT.bold_font()))
+				row.add_child(Icons.IconRect.new(icons[r], ci))
+				row.add_child(TT.label(str(cost[r]), cs, TT.INK if afford[r] else TT.RED, TT.bold_font()))
 			if int(c.get("aether", 0)) > 0:
-				row.add_child(Icons.IconRect.new("aether", 14))
-				row.add_child(TT.label(str(c["aether"]), 12, TT.INK if c.get("aether_ok", true) else TT.RED, TT.bold_font()))
+				row.add_child(Icons.IconRect.new("aether", ci))
+				row.add_child(TT.label(str(c["aether"]), cs, TT.INK if c.get("aether_ok", true) else TT.RED, TT.bold_font()))
 		elif c.get("sub", "") != "":
-			row.add_child(TT.label(c["sub"], 12, TT.INK_SOFT))
+			row.add_child(TT.label(c["sub"], cs, TT.INK_SOFT))
 		var badge: int = c.get("badge", 0)
 		if badge > 0:
 			var bl := TT.label(str(badge), 13, TT.CREAM, TT.bold_font())
@@ -2010,3 +2093,44 @@ class CommandTile:
 			x.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			add_child(x)
 			modulate = Color(1.0, 0.92, 0.88)
+
+
+## Debug overlay (Settings > Touch size check): outlines every visible button
+## with its smaller side in millimetres. Green is 9 mm or more, amber 7-9 mm,
+## red under 7 mm.
+class SizeCheck:
+	extends Control
+	const TT := preload("res://ui/ui_theme.gd")
+
+	func _init() -> void:
+		set_anchors_preset(Control.PRESET_FULL_RECT)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _process(_d: float) -> void:
+		if visible:
+			queue_redraw()
+
+	static func mm_per_unit(vp: Viewport) -> float:
+		var px := float(DisplayServer.window_get_size().x) / maxf(vp.get_visible_rect().size.x, 1.0)
+		return px / maxf(float(DisplayServer.screen_get_dpi()), 1.0) * 25.4
+
+	func _draw() -> void:
+		var k := mm_per_unit(get_viewport())
+		var f := TT.bold_font()
+		_walk(get_parent(), k, f)
+		var msg := "1 UI unit = %.3f mm  (%d dpi)" % [k, DisplayServer.screen_get_dpi()]
+		draw_rect(Rect2(8, size.y * 0.5 - 22, 330, 30), Color(0, 0, 0, 0.6))
+		draw_string(f, Vector2(14, size.y * 0.5), msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color.WHITE)
+
+	func _walk(n: Node, k: float, f: Font) -> void:
+		for c in n.get_children():
+			if c == self or not (c is Control) or not (c as Control).is_visible_in_tree():
+				continue
+			if c is BaseButton:
+				var r: Rect2 = (c as Control).get_global_rect()
+				var mm := minf(r.size.x, r.size.y) * k
+				var col := Color(0.3, 1, 0.4) if mm >= 9.0 else (Color(1, 0.75, 0.2) if mm >= 7.0 else Color(1, 0.3, 0.3))
+				draw_rect(r, col, false, 2.0)
+				draw_rect(Rect2(r.position, Vector2(40, 18)), Color(0, 0, 0, 0.65))
+				draw_string(f, r.position + Vector2(3, 14), "%.1f" % mm, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+			_walk(c, k, f)

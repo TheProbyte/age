@@ -154,6 +154,14 @@ func _run() -> void:
 	ke2.keycode = KEY_2
 	m._unhandled_input(ke2)
 	check(m.selected.size() == 1 and m.selected.has(vills[4]), "Ctrl+2 / 2 hotkeys save and recall a group")
+	# Touch layouts: one Groups button pops up 1/2/3; picking one recalls it.
+	if m.hud.layout != "desktop":
+		m._select([])
+		m.hud._groups_btn.pressed.emit()
+		check(m.hud._groups_pop.visible and m.hud._groups_row.get_child_count() == 3, "Groups button pops up groups 1-3")
+		m.hud._group_btns[1].pressed.emit()
+		check(not m.hud._groups_pop.visible and m.selected.has(vills[4]), "picking a group recalls it and closes the pop-up")
+		check(m.hud._util_btns[1].custom_minimum_size.x >= 72.0, "touch bar buttons are large (%d)" % m.hud._util_btns[1].custom_minimum_size.x)
 	# Deselect: the X button and the Android back button clear the selection.
 	m._select([vills[4]])
 	m._on_util("deselect")

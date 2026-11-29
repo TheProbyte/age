@@ -177,8 +177,29 @@ func _on_window_resized() -> void:
 	var win := DisplayServer.window_get_size()
 	var tall := win.y > win.x
 	get_tree().root.content_scale_size = Vector2i(720, 1280) if tall else Vector2i(1280, 720)
-	get_tree().root.content_scale_factor = GameConfig.ui_scale
+	get_tree().root.content_scale_factor = auto_ui_scale(win, tall) * GameConfig.ui_scale
 	rig.set_portrait(tall)
+
+
+## Physical sizing: the layouts are designed for ~0.1 mm per UI unit (a
+## large phone such as a Pixel Pro XL). Smaller or denser phones scale up,
+## tablets scale down a little. Desktop is left alone.
+const MM_PER_UNIT := 0.1
+
+
+static func auto_ui_scale(win: Vector2i, tall: bool) -> float:
+	if not OS.has_feature("mobile"):
+		return 1.0
+	var dpi := float(DisplayServer.screen_get_dpi())
+	if dpi < 100.0:
+		return 1.0
+	var base := minf(win.x / 720.0, win.y / 1280.0) if tall else minf(win.x / 1280.0, win.y / 720.0)
+	var mm := base / dpi * 25.4
+	var k := MM_PER_UNIT / maxf(mm, 0.01)
+	# Ignore small differences so a calibrated phone stays at exactly 1.0.
+	if absf(k - 1.0) < 0.08:
+		return 1.0
+	return clampf(k, 0.8, 1.4)
 
 
 var _last_attack_pos := Vector3.ZERO
@@ -739,11 +760,13 @@ func _pick(pos: Vector2) -> Dictionary:
 				return {"kind": "building", "id": b, "point": g}
 	var gx := int(g.x * 1000)
 	var gz := int(g.z * 1000)
+	# Fingers are blunter than cursors: wider reach for touch picks.
+	var reach := 1.0 if hud._desktop else 1.8
 	for t in world.treasure_ids:
-		if world.e_alive[t] == 1 and world.dist_to(t, gx, gz) < 600 and fog.is_explored(world.e_x[t], world.e_y[t]):
+		if world.e_alive[t] == 1 and world.dist_to(t, gx, gz) < int(600 * minf(reach, 1.4)) and fog.is_explored(world.e_x[t], world.e_y[t]):
 			return {"kind": "treasure", "id": t, "point": g}
 	for n in world.node_ids:
-		if world.e_alive[n] == 1 and world.dist_to(n, gx, gz) < 350 and fog.is_explored(world.e_x[n], world.e_y[n]):
+		if world.e_alive[n] == 1 and world.dist_to(n, gx, gz) < int(350 * reach) and fog.is_explored(world.e_x[n], world.e_y[n]):
 			return {"kind": "node", "id": n, "point": g}
 	for sk in world.socket_ids:
 		if world.e_target[sk] == SimWorld.NO_ID and world.dist_to(sk, gx, gz) == 0 and fog.is_explored(world.e_x[sk], world.e_y[sk]):
@@ -1980,6 +2003,10 @@ func _apply_scripted_args() -> void:
 				_long_press_hit({"kind": "node", "id": mine, "point": mp})
 			else:
 				_issue({"kind": "node", "id": mine, "point": mp})
+	if _args.has("sizecheck"):
+		GameConfig.size_check = true
+	if _args.has("groupspop"):
+		hud.open_groups_popup()
 	if _args.has("lineup"):
 		var hall := world._first_hall(LOCAL)
 		var hx := world.e_tx[hall] + 5
