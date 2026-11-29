@@ -1475,9 +1475,14 @@ func _open_dialog(title: String, subtitle: String = "", closable: bool = true) -
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", T.box(T.PARCH, T.BRASS_DARK, 3, 18, 0, 22))
 	outer.add_child(panel)
+	# Tall dialogs scroll instead of running off small screens.
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(sc)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
-	panel.add_child(v)
+	sc.add_child(v)
+	_fit_dialog.call_deferred(sc, v)
 	var head := HBoxContainer.new()
 	head.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(head)
@@ -1491,9 +1496,18 @@ func _open_dialog(title: String, subtitle: String = "", closable: bool = true) -
 		var s := T.label(subtitle, 17, T.INK_SOFT)
 		s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		s.custom_minimum_size = Vector2(620, 0)
+		s.custom_minimum_size = Vector2(minf(620, _safe.size.x - 120), 0)
 		v.add_child(s)
 	return v
+
+
+## Sizes a dialog's scroll area to its content, capped to the screen.
+func _fit_dialog(sc: ScrollContainer, v: Control) -> void:
+	if not is_instance_valid(sc) or not is_instance_valid(v):
+		return
+	var need := v.get_combined_minimum_size()
+	var avail := get_viewport().get_visible_rect().size.y - 140.0
+	sc.custom_minimum_size = Vector2(need.x, minf(need.y, avail))
 
 
 func _row(v: Control, sep: int = 14) -> HBoxContainer:
@@ -1645,6 +1659,10 @@ func show_settings(from_menu: bool) -> void:
 		var steps := [0.85, 1.0, 1.15, 1.3]
 		var i := steps.find(GameConfig.ui_scale)
 		GameConfig.ui_scale = steps[(i + 1) % steps.size()])
+	opt.call("Tap on ground", "Moves units" if GameConfig.tap_ground_moves else "Deselects", func() -> void:
+		GameConfig.tap_ground_moves = not GameConfig.tap_ground_moves)
+	opt.call("Settlers after a job", "Deselect" if GameConfig.deselect_after_job else "Stay selected", func() -> void:
+		GameConfig.deselect_after_job = not GameConfig.deselect_after_job)
 	opt.call("Handedness", "Left-handed" if GameConfig.left_handed else "Right-handed", func() -> void:
 		GameConfig.left_handed = not GameConfig.left_handed)
 	var vb := VBoxContainer.new()
@@ -1761,7 +1779,7 @@ func _card_art(card: Dictionary) -> Control:
 func show_cards(pl: SimWorld.Player) -> void:
 	var v := _open_dialog("Capital Shipment", "Choose a card - it arrives at your Town Hall shortly.")
 	var grid := GridContainer.new()
-	grid.columns = 6
+	grid.columns = 4 if _safe.size.y > _safe.size.x else 6
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	v.add_child(grid)

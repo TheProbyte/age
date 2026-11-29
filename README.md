@@ -6,7 +6,29 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.6.0, ready for playtesting
+## Status: v0.6.1, ready for playtesting
+
+**v0.6.1**
+- **Animation overhaul:**
+  - Knees bend, and stride speed matches how fast each unit moves, so feet don't slide.
+  - Runners lean forward.
+  - Riflemen shoulder their muskets and hold aim, kicking back on each shot. Pikes level
+    for the charge.
+  - Swords and sabers wind up, strike and recover.
+  - Horses rock as they gallop, and everyone breathes when idle.
+- **Less accidental moving:**
+  - Tapping open ground while busy Settlers are selected just deselects them; they keep
+    working.
+  - Settlers drop the selection after you give them a job.
+  - Long-press the ground to move units on purpose.
+  - Both behaviors can be changed in Settings.
+- **Shipment menu:** fits phones (4 columns in portrait). Every dialog scrolls when
+  taller than the screen.
+- **Readability:**
+  - A soft team-colored disc under every unit.
+  - Slightly larger body text.
+  - Small props no longer cast shadows (cheaper on phones).
+
 
 **v0.6.0: the Golden Frontier look**
 - **New models for every unit and building:**
@@ -215,7 +237,9 @@ window switches to the portrait layout.
 | Tap your unit | Select it |
 | Double-tap your unit | Select all of that type on screen |
 | **Box** button, then drag | Box-select |
-| Tap ground / berries / elk / trees / mine | Move / gather (with Settlers) |
+| Tap berries / elk / trees / mine | Gather (with Settlers) |
+| Tap ground | Move troops; with busy Settlers selected it just deselects (Settings can change this) |
+| Long-press ground | Move units there (attack-move for troops) |
 | Tap a treasure | Send units to fight its guards and claim it |
 | Tap a free socket (village or rail) | Settlers or the Pathfinder build a Trading Lodge / Rail Station there |
 | Tap an enemy | Attack |

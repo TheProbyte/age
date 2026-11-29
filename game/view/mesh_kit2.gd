@@ -55,8 +55,9 @@ static func _legs(trousers: Color, lower: Color, boots: bool = false) -> Array:
 		var piv := Vector3(0, HIP, 0)
 		var x: float = 0.065 * side
 		out.append([box(Vector3(0.085, 0.26, 0.1)), at(Vector3(x, 0.31, 0)), trousers, pid, piv])
-		out.append([box(Vector3(0.092, 0.22 if not boots else 0.26, 0.106)), at(Vector3(x, 0.12 if not boots else 0.14, 0)), lower, pid, piv])
-		out.append([box(Vector3(0.094, 0.05, 0.17)), at(Vector3(x, 0.025, 0.03)), LEATHER, pid, piv])
+		var shin: int = K.P_SHIN_L if side < 0 else K.P_SHIN_R
+		out.append([box(Vector3(0.092, 0.22 if not boots else 0.26, 0.106)), at(Vector3(x, 0.12 if not boots else 0.14, 0)), lower, shin, piv])
+		out.append([box(Vector3(0.094, 0.05, 0.17)), at(Vector3(x, 0.025, 0.03)), LEATHER, shin, piv])
 	return out
 
 

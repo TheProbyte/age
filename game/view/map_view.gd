@@ -49,6 +49,7 @@ func _build_birds(seed_value: int) -> void:
 	_birds.instance_count = total
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = _birds
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mmi)
 
 
@@ -423,8 +424,11 @@ func _build_props(rng: RandomNumberGenerator, mat: Material) -> void:
 	for k in meshes.size():
 		meshes[k].surface_set_material(0, mat)
 		_add_multimesh(meshes[k], lists[k])
+		var mmi := get_child(get_child_count() - 1) as GeometryInstance3D
+		# Small props don't need shadows (cheaper on phones).
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if k >= 3:
-			_decor.append(get_child(get_child_count() - 1) as Node3D)
+			_decor.append(mmi)
 
 
 func _near_water_count(x: int, y: int) -> int:

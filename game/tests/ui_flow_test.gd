@@ -75,6 +75,22 @@ func _run() -> void:
 		if w.e_task[v] == SimWorld.TK_GATHER:
 			gathering += 1
 	check(gathering == vills.size(), "tapping berries sets settlers gathering (%d)" % gathering)
+	check(m.selected.is_empty(), "Settlers let go of the selection after getting a job")
+	# Tapping open ground with busy Settlers selected deselects; they keep working.
+	m._select(vills)
+	var gpos := Vector2.ZERO
+	for k in 40:
+		var cand: Vector2 = m.rig.cam.unproject_position(Vector3(w.e_x[vills[0]] / 1000.0 + 3.0 + k * 0.3, 0, w.e_y[vills[0]] / 1000.0 - 3.0))
+		if m._pick(cand)["kind"] == "ground":
+			gpos = cand
+			break
+	m._on_tap(gpos, false)
+	await _ticks(2)
+	var still := 0
+	for v in vills:
+		if w.e_task[v] == SimWorld.TK_GATHER:
+			still += 1
+	check(m.selected.is_empty() and still == vills.size(), "tapping ground deselects busy Settlers without moving them")
 	# Select the Town Hall and train a settler with the command card.
 	var hall := w._first_hall(0)
 	m._focus_home()

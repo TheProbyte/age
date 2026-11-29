@@ -20,6 +20,19 @@ const P_HOOF_A := 6 ## front-left + back-right legs
 const P_HOOF_B := 7
 const P_WHEEL := 9
 const P_BARREL := 10
+const P_SHIN_L := 11 ## lower leg: bends at the knee, then swings with the thigh
+const P_SHIN_R := 12
+
+## Animation class per unit type (read by unit.gdshader from UV2.y):
+## 0 ranged foot (aims), 1 melee foot (swings), 2 ranged rider, 3 melee rider,
+## 4 vehicle/gun, 5 animal.
+const ANIM_CLASS := {
+	Defs.U_VILLAGER: 1, Defs.U_K_HERDER: 1, Defs.U_WOLF: 5, Defs.U_BEAR: 5,
+	Defs.U_CUIRASSIER: 3, Defs.U_ELK_LANCER: 3, Defs.U_K_SABER: 3, Defs.U_K_IRONHORN: 3, Defs.U_STORM_RIDER: 3,
+	Defs.U_DRAGOON: 2, Defs.U_K_HORSE_ARCHER: 2,
+	Defs.U_FIELD_GUN: 4, Defs.U_LONG_GUN: 4, Defs.U_K_OX_GUN: 4, Defs.U_AETHER_BATTERY: 4, Defs.U_THUNDER_WAGON: 4,
+}
+static var anim_class := 0
 
 
 ## parts: Array of [PrimitiveMesh, Transform3D, Color] or
@@ -58,7 +71,7 @@ static func combine(parts: Array) -> ArrayMesh:
 				normals.append(n)
 				colors.append(lin)
 				uvs.append(Vector2(pid, pivot.y))
-				uv2s.append(Vector2(pivot.z, 0.0))
+				uv2s.append(Vector2(pivot.z, float(anim_class)))
 	var out := []
 	out.resize(Mesh.ARRAY_MAX)
 	out[Mesh.ARRAY_VERTEX] = verts
@@ -547,6 +560,13 @@ static func storm_rider() -> ArrayMesh:
 
 
 static func unit_mesh(type: int) -> ArrayMesh:
+	anim_class = int(ANIM_CLASS.get(type, 0))
+	var m := _unit_mesh(type)
+	anim_class = 0
+	return m
+
+
+static func _unit_mesh(type: int) -> ArrayMesh:
 	if v2:
 		var m2 := MeshKit2.unit_mesh(type)
 		if m2 != null:

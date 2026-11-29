@@ -836,6 +836,11 @@ func _on_tap(pos: Vector2, from_mouse: bool) -> void:
 		"ground":
 			if from_mouse:
 				_select([])
+			elif has_units and (not GameConfig.tap_ground_moves or _only_busy_settlers()):
+				# Tapping open ground just lets go of the selection; busy
+				# Settlers keep working. Long-press the ground to move them.
+				_clear_selection()
+				_hint_once("tapoff", "Selection cleared - long-press the ground to move units there")
 			elif has_units or _selected_building() >= 0:
 				_issue(hit)
 
@@ -884,12 +889,14 @@ func _issue(hit: Dictionary, attack_move: bool = false) -> void:
 			if kind == "building" and not bld.is_empty() and world.e_owner[e] == LOCAL:
 				_send({"t": "repair", "u": bld, "e": e})
 				_marker_at(Vector3(world.e_x[e] / 1000.0, 0, world.e_y[e] / 1000.0), Color(1.0, 0.85, 0.3))
+				_after_job(bld)
 				return
 		"node":
 			if not vills.is_empty():
 				_send({"t": "gather", "u": vills, "e": hit["id"]})
 				_marker_at(p, Color(1.0, 0.85, 0.3))
 				_move_rest(units, vills, p)
+				_after_job(vills)
 				return
 		"tree":
 			if not vills.is_empty():
@@ -897,6 +904,7 @@ func _issue(hit: Dictionary, attack_move: bool = false) -> void:
 				_send({"t": "gather", "u": vills, "tx": t.x, "ty": t.y})
 				_marker_at(Vector3(t.x + 0.5, 0, t.y + 0.5), Color(1.0, 0.85, 0.3))
 				_move_rest(units, vills, p)
+				_after_job(vills)
 				return
 		"socket":
 			var sk: int = hit["id"]
@@ -1131,9 +1139,14 @@ func _on_long_press(pos: Vector2) -> void:
 		return
 	var hit := _pick(pos)
 	if hit["kind"] == "ground" or hit["kind"] == "tree":
-		if not _own_military().is_empty():
+		if not _own_military().is_empty() and GameConfig.tap_ground_moves:
 			_issue(hit, true)
 			hud.toast("Attack-move")
+		elif not _own_units().is_empty():
+			# Plain move (also how Settlers are sent somewhere on purpose).
+			var g: Dictionary = {"kind": "ground", "point": hit["point"]}
+			_issue(g)
+			hud.toast("Move")
 		return
 	var id: int = hit.get("id", -1)
 	if id < 0:
@@ -1300,6 +1313,41 @@ func _on_util(action: String) -> void:
 			_cancel_place()
 
 
+## True if the selection is only Settlers who are busy gathering or building.
+func _only_busy_settlers() -> bool:
+	var units := _own_units()
+	if units.is_empty():
+		return false
+	for u in units:
+		if not Defs.is_villager(world.e_type[u]):
+			return false
+		var t := world.e_task[u]
+		if t != SimWorld.TK_GATHER and t != SimWorld.TK_BUILD:
+			return false
+	return true
+
+
+var _hints_shown: Dictionary = {}
+
+
+func _hint_once(key: String, text: String) -> void:
+	if _hints_shown.has(key):
+		return
+	_hints_shown[key] = true
+	hud.toast(text, 3.5)
+
+
+## After Settlers get a job they let go of the selection, so a stray tap
+## can't pull them off it (optional, on by default).
+func _after_job(_units: Array) -> void:
+	if not GameConfig.deselect_after_job:
+		return
+	for id in selected:
+		if world.e_kind[id] == Defs.K_UNIT and not Defs.is_villager(world.e_type[id]):
+			return
+	_select([])
+
+
 ## Drops the selection and any pending targeting mode.
 func _clear_selection() -> void:
 	amove_mode = false
@@ -1367,6 +1415,7 @@ func _confirm_place() -> void:
 	var sz: int = Defs.BUILDINGS[placing]["size"]
 	_marker_at(Vector3(place_tile.x + sz * 0.5, 0, place_tile.y + sz * 0.5), Color(1.0, 0.85, 0.3))
 	_cancel_place()
+	_after_job(bld)
 
 
 func _cancel_place() -> void:

@@ -25,6 +25,7 @@ var _bufs: Array[PackedFloat32Array] = []
 var _caps: PackedInt32Array = PackedInt32Array()
 var _counts: PackedInt32Array = PackedInt32Array()
 var _ring_mm: MultiMesh
+var _disc_mm: MultiMesh ## soft team-colored disc under every unit
 var _bar_mm: MultiMesh
 var _prev_x := PackedInt32Array()
 var _prev_y := PackedInt32Array()
@@ -109,6 +110,23 @@ func setup(p_world: SimWorld) -> void:
 	rmi.multimesh = _ring_mm
 	rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(rmi)
+
+	var disc_mat := StandardMaterial3D.new()
+	disc_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	disc_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	disc_mat.vertex_color_use_as_albedo = true
+	disc_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	disc_mat.render_priority = -1
+	var disc := MeshKit.ring(0.0, 1.0, 16)
+	disc.surface_set_material(0, disc_mat)
+	_disc_mm = MultiMesh.new()
+	_disc_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_disc_mm.use_colors = true
+	_disc_mm.mesh = disc
+	var dmi := MultiMeshInstance3D.new()
+	dmi.multimesh = _disc_mm
+	dmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(dmi)
 
 	var bar := QuadMesh.new()
 	bar.size = Vector2(1.0, 0.13)
@@ -222,6 +240,8 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 	_counts.fill(0)
 
 	var ring_buf := PackedFloat32Array()
+	var disc_buf := PackedFloat32Array()
+	var discs := 0
 	var bar_buf := PackedFloat32Array()
 	var rings := 0
 	var bars := 0
@@ -255,9 +275,7 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 					var tz2 := w.e_ty[i] + 0.5 - p.z
 					_yaw[i] = lerp_angle(_yaw[i], atan2(tx2, tz2), turn)
 			var bob := 0.0
-			if moving:
-				bob = absf(sin(_time * 11.0 + i * 0.7)) * 0.06
-			elif w.e_task[i] == SimWorld.TK_GATHER or w.e_task[i] == SimWorld.TK_BUILD:
+			if w.e_task[i] == SimWorld.TK_GATHER or w.e_task[i] == SimWorld.TK_BUILD:
 				bob = absf(sin(_time * 7.0 + i)) * 0.04
 			# Slight size variety so crowds don't look cloned.
 			var sv := 1.15 * (0.95 + fmod(i * 0.381966, 1.0) * 0.1)
@@ -273,9 +291,12 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 			_put(buf, o, b, p + Vector3(0, bob, 0))
 			var anim := 0.0
 			if moving:
-				anim = 1.0
+				# The fraction tells the shader how fast the unit moves (stride).
+				anim = 1.0 + clampf((float(Defs.UNITS[t]["speed"]) - 120.0) / 260.0, 0.02, 0.97)
 			elif _atk.has(i):
 				anim = 3.0 + minf(float(_atk[i]) / 0.9, 0.99)
+			elif w.e_task[i] == SimWorld.TK_ATTACK and w.e_mv[i] == SimWorld.MV_NONE:
+				anim = 3.99 ## in combat between shots: hold the aim / guard
 			elif (w.e_task[i] == SimWorld.TK_GATHER or w.e_task[i] == SimWorld.TK_BUILD) and w.e_mv[i] == SimWorld.MV_NONE:
 				anim = 2.0
 			buf[o + 12] = team_index(w.e_owner[i])
@@ -285,6 +306,12 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 			buf[o + 15] = 1.0 if sel else 0.0
 			_counts[t] += 1
 			var rad := w.e_radius[i] / 1000.0 * 1.25
+			if w.e_owner[i] < 4 and w.e_hp[i] > 0:
+				var tc := team_color(w.e_owner[i]).darkened(0.15)
+				tc.s = minf(tc.s * 1.3, 1.0)
+				tc.a = 0.6
+				_append_ring(disc_buf, p * Vector3(1, 0, 1) + Vector3(0, 0.02, 0), rad * 0.95, tc)
+				discs += 1
 			if sel:
 				_append_ring(ring_buf, p + Vector3(0, 0.03, 0), rad, _team_ring(w.e_owner[i]))
 				rings += 1
@@ -346,6 +373,7 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 		_mm[t].buffer = _bufs[t]
 		_mm[t].visible_instance_count = _counts[t]
 	_set_mm(_ring_mm, ring_buf, rings)
+	_set_mm(_disc_mm, disc_buf, discs)
 	_set_mm(_bar_mm, bar_buf, bars)
 
 

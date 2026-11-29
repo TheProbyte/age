@@ -28,45 +28,103 @@ vec3 rot_x(vec3 v, float a) {
 	return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c);
 }
 
+const float KNEE = 0.21;
+
 void vertex() {
 	vec4 cd = INSTANCE_CUSTOM;
 	v_team = team_colors[clamp(int(cd.r + 0.5), 0, 5)];
 	v_sel = cd.a;
 	v_flash = floor(cd.g) / 7.0;
 	float st = cd.b;
-	float walk = (st > 0.5 && st < 1.5) ? 1.0 : 0.0;
-	float work = (st > 1.5 && st < 2.5) ? 1.0 : 0.0;
-	float atk_t = st >= 2.5 ? clamp(st - 3.0, 0.0, 1.0) : 1.0;
-	float recoil = 1.0 - smoothstep(0.0, 0.5, atk_t);
+	// Animation class baked into the mesh (see MeshKit.ANIM_CLASS).
+	int cls = int(UV2.y + 0.5);
+	bool rider = cls == 2 || cls == 3;
+	bool melee = cls == 1 || cls == 3;
+	float walk = (st > 0.5 && st < 1.995) ? 1.0 : 0.0;
+	float speedf = walk * clamp(st - 1.0, 0.0, 1.0);
+	float work = (st > 1.995 && st < 2.995) ? 1.0 : 0.0;
+	float fight = st >= 2.995 ? 1.0 : 0.0;
+	float atk_t = clamp(st - 3.0, 0.0, 1.0);
+	float shot = fight * (1.0 - smoothstep(0.0, 0.3, atk_t));
+	float idle = st < 0.5 ? 1.0 : 0.0;
 	float seed = fract(cd.g) * 6.2831;
-	float ph = TIME * 10.0 + seed;
+	// Stride tempo and size follow the unit's speed, so feet don't slide.
+	float freq = mix(8.5, 13.5, speedf);
+	float ph = TIME * freq + seed;
+	float amp = mix(0.5, 0.85, speedf);
 	int part = int(UV.x + 0.5);
+	vec3 pivot = vec3(0.0, UV.y, UV2.x);
 	float ang = 0.0;
-	if (part == 1) {
-		ang = sin(ph) * 0.65 * walk;
-	} else if (part == 2) {
-		ang = -sin(ph) * 0.65 * walk;
-	} else if (part == 3) {
-		ang = -sin(ph) * 0.45 * walk;
-	} else if (part == 4) {
-		ang = sin(ph) * 0.3 * walk;
-		ang += (sin(TIME * 8.0 + seed) * 0.75 - 0.55) * work;
-		ang += recoil * 0.6;
+	float knee = 0.0;
+	if (part == 1 || part == 11) {
+		ang = sin(ph) * amp * walk;
+		knee = max(0.0, -cos(ph)) * 1.1 * amp * walk;
+	} else if (part == 2 || part == 12) {
+		ang = -sin(ph) * amp * walk;
+		knee = max(0.0, cos(ph)) * 1.1 * amp * walk;
+	} else if (part == 3 || part == 4) {
+		bool right = part == 4;
+		float swing = right ? sin(ph) * 0.3 : -sin(ph) * 0.45;
+		ang = swing * walk * (rider ? 0.3 : 1.0);
+		ang += sin(TIME * 1.7 + seed + (right ? 0.0 : 1.3)) * 0.05 * idle;
+		if (right) {
+			ang += (sin(TIME * 8.0 + seed) * 0.75 - 0.55) * work;
+		} else {
+			ang += (sin(TIME * 8.0 + seed) * 0.4 - 0.5) * work;
+		}
+		if (fight > 0.5) {
+			if (melee) {
+				// Guard high, wind up, strike down, recover.
+				float wind = smoothstep(0.0, 0.08, atk_t);
+				float strike = smoothstep(0.08, 0.22, atk_t);
+				float recover = smoothstep(0.3, 1.0, atk_t);
+				float a = mix(-1.9, -2.6, wind);
+				a = mix(a, -0.35, strike);
+				a = mix(a, -1.9, recover);
+				ang = right ? a : -0.5 + 0.2 * strike;
+			} else {
+				// Shoulder the weapon and aim; kick back on each shot.
+				ang = (right ? -1.3 : -1.1) + shot * (right ? 0.4 : 0.3);
+			}
+		}
 	} else if (part == 6) {
-		ang = sin(ph * 1.3) * 0.8 * walk;
+		ang = sin(ph * 1.15) * 0.8 * walk;
 	} else if (part == 7) {
-		ang = -sin(ph * 1.3) * 0.8 * walk;
+		ang = -sin(ph * 1.15) * 0.8 * walk;
 	} else if (part == 9) {
 		ang = -TIME * 7.0 * walk;
 	}
+	if (part == 11 || part == 12) {
+		// Bend at the knee first, then swing the whole leg from the hip.
+		vec3 kp = vec3(0.0, KNEE, 0.0);
+		VERTEX = kp + rot_x(VERTEX - kp, knee);
+		NORMAL = rot_x(NORMAL, knee);
+	}
 	if (ang != 0.0) {
-		vec3 pivot = vec3(0.0, UV.y, UV2.x);
 		VERTEX = pivot + rot_x(VERTEX - pivot, ang);
 		NORMAL = rot_x(NORMAL, ang);
 	}
 	if (part == 10) {
-		VERTEX.z -= recoil * 0.18;
+		VERTEX.z -= (1.0 - smoothstep(0.0, 0.5, atk_t)) * fight * 0.18;
 	}
+	// Whole-body motion: a step bob for walkers, a rocking gallop for
+	// mounts and animals, gentle breathing when idle.
+	if (cls == 4) {
+		VERTEX.y += abs(sin(ph * 0.5)) * 0.015 * walk;
+	} else if (rider || cls == 5) {
+		float rock = sin(ph * 1.15) * 0.07 * walk;
+		vec3 c = vec3(0.0, 0.6, 0.0);
+		VERTEX = c + rot_x(VERTEX - c, rock);
+		NORMAL = rot_x(NORMAL, rock);
+		VERTEX.y += abs(sin(ph * 1.15)) * 0.06 * walk;
+	} else {
+		VERTEX.y += abs(sin(ph)) * mix(0.03, 0.06, speedf) * walk;
+		// Lean into the run.
+		float lean = -0.12 * speedf * walk;
+		VERTEX = rot_x(VERTEX, lean);
+		NORMAL = rot_x(NORMAL, lean);
+	}
+	VERTEX.y *= 1.0 + 0.012 * sin(TIME * 2.1 + seed) * idle;
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 

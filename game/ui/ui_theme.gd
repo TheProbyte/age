@@ -108,6 +108,9 @@ static func theme() -> Theme:
 static func label(text: String, size: int, color: Color = INK, font: Font = null) -> Label:
 	var l := Label.new()
 	l.text = text
+	# Spectral runs small and thin; keep body text readable on phones.
+	if font != _title:
+		size = maxi(size + 1, 13)
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
 	if font != null:

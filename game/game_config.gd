@@ -21,6 +21,10 @@ static var music := 0.55
 static var haptics := true
 static var muted := false
 static var art_style := "golden"
+## Tap on open ground with units selected: true = move them, false = deselect.
+static var tap_ground_moves := true
+## Settlers let go of the selection after you give them a job.
+static var deselect_after_job := true
 static var _loaded := false
 
 const SETTINGS_PATH := "user://settings.cfg"
@@ -39,6 +43,8 @@ static func load_all() -> void:
 		left_handed = bool(cfg.get_value("input", "left_handed", left_handed))
 		haptics = bool(cfg.get_value("input", "haptics", haptics))
 		muted = bool(cfg.get_value("audio", "muted", muted))
+		tap_ground_moves = bool(cfg.get_value("input", "tap_ground_moves", tap_ground_moves))
+		deselect_after_job = bool(cfg.get_value("input", "deselect_after_job", deselect_after_job))
 		art_style = str(cfg.get_value("video", "art_style", art_style))
 		# v0.6: Golden Frontier became the default look.
 		if int(cfg.get_value("meta", "version", 1)) < 2:
@@ -66,6 +72,8 @@ static func save_settings() -> void:
 	cfg.set_value("audio", "sfx", sfx)
 	cfg.set_value("audio", "music", music)
 	cfg.set_value("audio", "muted", muted)
+	cfg.set_value("input", "tap_ground_moves", tap_ground_moves)
+	cfg.set_value("input", "deselect_after_job", deselect_after_job)
 	cfg.set_value("video", "art_style", art_style)
 	cfg.set_value("meta", "version", 2)
 	cfg.set_value("game", "faction", faction)
