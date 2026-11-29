@@ -40,6 +40,41 @@ var _atk: Dictionary = {} ## unit id -> seconds since its last shot
 var _flash: Dictionary = {} ## unit id -> seconds of hit flash left
 var _hop: Dictionary = {} ## unit id -> seconds of "order received" hop left
 
+## Fired when a working Settler's tool lands (for chips, sparks and sounds).
+signal work_strike(i: int, job: int, pos: Vector3)
+var _wph: Dictionary = {} ## unit id -> work-cycle phase 0..1
+## Work cycles per second for each job (1 chop, 2 mine, 3 berries,
+## 4 butcher, 5 farm, 6 build).
+const JOB_RATE := {1: 1.2, 2: 0.95, 3: 1.5, 4: 2.3, 5: 0.85, 6: 2.1}
+const STRIKE_AT := 0.4
+
+
+## (tool, job) for a Settler from what it's doing.
+func _job_of(i: int) -> Vector2i:
+	var w := world
+	if not Defs.is_villager(w.e_type[i]):
+		return Vector2i.ZERO
+	var task := w.e_task[i]
+	if task == SimWorld.TK_BUILD:
+		return Vector2i(MeshKit.TOOL_HAMMER, 6)
+	if task != SimWorld.TK_GATHER:
+		return Vector2i.ZERO
+	var tg := w.e_target[i]
+	if tg >= 0 and tg < w.entity_count and w.e_kind[tg] == Defs.K_RESOURCE and w.e_type[tg] == Defs.N_DEER:
+		return Vector2i(MeshKit.TOOL_GUN, 7) if w.e_state[tg] < SimWorld.HUNT_DOWN else Vector2i(MeshKit.TOOL_KNIFE, 4)
+	match w._gather_src(i):
+		Defs.SRC_TREE:
+			return Vector2i(MeshKit.TOOL_AXE, 1)
+		Defs.SRC_MINE:
+			return Vector2i(MeshKit.TOOL_PICK, 2)
+		Defs.SRC_BERRY:
+			return Vector2i(MeshKit.TOOL_BASKET, 3)
+		Defs.SRC_HUNT:
+			return Vector2i(MeshKit.TOOL_KNIFE, 4)
+		Defs.SRC_MILL, Defs.SRC_PLANT:
+			return Vector2i(MeshKit.TOOL_HOE, 5)
+	return Vector2i.ZERO
+
 
 ## Linear team colors for the unit shader's palette (index = owner, 4 = wild).
 static func team_palette() -> PackedVector3Array:
@@ -275,8 +310,6 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 					var tz2 := w.e_ty[i] + 0.5 - p.z
 					_yaw[i] = lerp_angle(_yaw[i], atan2(tx2, tz2), turn)
 			var bob := 0.0
-			if w.e_task[i] == SimWorld.TK_GATHER or w.e_task[i] == SimWorld.TK_BUILD:
-				bob = absf(sin(_time * 7.0 + i)) * 0.04
 			# Slight size variety so crowds don't look cloned.
 			var sv := 1.15 * (0.95 + fmod(i * 0.381966, 1.0) * 0.1)
 			var b := Basis(Vector3.UP, _yaw[i]).scaled(Vector3(sv, sv * _stretch, sv))
@@ -297,13 +330,26 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 				anim = 3.0 + minf(float(_atk[i]) / 0.9, 0.99)
 			elif w.e_task[i] == SimWorld.TK_ATTACK and w.e_mv[i] == SimWorld.MV_NONE:
 				anim = 3.99 ## in combat between shots: hold the aim / guard
-			elif (w.e_task[i] == SimWorld.TK_GATHER or w.e_task[i] == SimWorld.TK_BUILD) and w.e_mv[i] == SimWorld.MV_NONE:
-				anim = 2.0
+			var job := _job_of(i)
+			var phase := fmod(i * 0.618034, 1.0)
+			if anim == 0.0 and job.y == 7:
+				anim = 3.99 # hunting: aim at the animal between shots
+			elif anim == 0.0 and (w.e_task[i] == SimWorld.TK_GATHER or w.e_task[i] == SimWorld.TK_BUILD) and w.e_mv[i] == SimWorld.MV_NONE:
+				if job.y > 0 and job.y < 7:
+					anim = 2.0 + job.y / 10.0
+					var prev: float = _wph.get(i, phase)
+					var cur := fmod(prev + delta * float(JOB_RATE[job.y]), 1.0)
+					if (prev < STRIKE_AT and cur >= STRIKE_AT) or (cur < prev and STRIKE_AT > prev):
+						work_strike.emit(i, job.y, p)
+					_wph[i] = cur
+					phase = minf(cur, 0.999)
+				else:
+					anim = 2.0
 			buf[o + 12] = team_index(w.e_owner[i])
-			buf[o + 13] = fmod(i * 0.618034, 1.0) + (floorf(float(_flash[i]) / 0.14 * 7.0) if _flash.has(i) else 0.0)
+			buf[o + 13] = phase + (floorf(float(_flash[i]) / 0.14 * 7.0) if _flash.has(i) else 0.0)
 			buf[o + 14] = anim
 			var sel := selected.has(i)
-			buf[o + 15] = 1.0 if sel else 0.0
+			buf[o + 15] = (1.0 if sel else 0.0) + 2.0 * job.x
 			_counts[t] += 1
 			var rad := w.e_radius[i] / 1000.0 * 1.25
 			if w.e_owner[i] < 4 and w.e_hp[i] > 0:

@@ -254,6 +254,7 @@ func _connect_signals() -> void:
 		GameConfig.resume = true
 		get_tree().reload_current_scene())
 	touch.long_pressed.connect(_on_long_press)
+	unit_view.work_strike.connect(_on_work_strike)
 	touch.place_drag.connect(func(pos: Vector2) -> void:
 		if placing >= 0:
 			_set_place_tile(rig.ground_point(pos)))
@@ -444,24 +445,6 @@ var _chimney_t := 0.0
 
 ## Chimney smoke, fires on damaged buildings, and work sounds.
 func _ambient_fx(delta: float) -> void:
-	_work_sfx_t -= delta
-	if _work_sfx_t <= 0.0:
-		_work_sfx_t = 0.6
-		var pick := -1
-		var n := 0
-		for i in world.entity_count:
-			if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT and world.e_mv[i] == SimWorld.MV_NONE \
-					and (world.e_task[i] == SimWorld.TK_GATHER or world.e_task[i] == SimWorld.TK_BUILD) \
-					and fog.is_visible(world.e_x[i], world.e_y[i]):
-				n += 1
-				if randi() % n == 0:
-					pick = i
-		if pick >= 0:
-			var wp := unit_view.world_pos(pick, 1.0)
-			if world.e_task[pick] == SimWorld.TK_BUILD:
-				AudioManager.play("hammer", wp, -12.0, 0)
-			elif world._gather_src(pick) == Defs.SRC_TREE:
-				AudioManager.play("chop", wp, -12.0, 0)
 	for b in world.building_ids:
 		if world.e_alive[b] == 1 and world.e_state[b] == SimWorld.BS_FOUNDATION and (b + _frame) % 20 == 0 \
 				and world.e_prog[b] > 0 and fog.is_visible(world.e_x[b], world.e_y[b]):
@@ -522,6 +505,11 @@ func _handle_events() -> void:
 		match ev[0]:
 			"shot":
 				_fx_shot(ev[1], ev[2], ev[3] == 1)
+			"hunt_shot":
+				_fx_hunt(ev[1], ev[2])
+			"animal_down":
+				var dn: int = ev[1]
+				effects.dust(Vector3(world.e_x[dn] / 1000.0, 0.1, world.e_y[dn] / 1000.0), 5, 0.8)
 			"trained":
 				var tu: int = ev[1]
 				if world.e_owner[tu] == LOCAL:
@@ -565,7 +553,8 @@ func _handle_events() -> void:
 						if world.e_owner[id] == LOCAL:
 							hud.toast("%s destroyed!" % Defs.building_name(world.e_type[id], world.players[LOCAL].faction))
 			"tree":
-				map_view.hide_tree(ev[1], ev[2])
+				map_view.fell_tree(ev[1], ev[2])
+				AudioManager.play("thud", Vector3(ev[1] + 0.5, 0, ev[2] + 0.5), -6.0)
 				hud.minimap.tree_cut(ev[1], ev[2])
 				effects.dust(Vector3(ev[1] + 0.5, 0.6, ev[2] + 0.5), 4, 0.8, Color(0.35, 0.6, 0.3, 0.9))
 			"built":
@@ -615,6 +604,54 @@ func _handle_events() -> void:
 				if world.e_owner[b] == LOCAL:
 					effects.sparkle(Vector3(world.e_x[b] / 1000.0, 1.0, world.e_y[b] / 1000.0))
 					AudioManager.play("coins", Vector3(world.e_x[b] / 1000.0, 0, world.e_y[b] / 1000.0), -4.0)
+
+
+## A Settler shoots at game: tracer or arrow, smoke, the animal jumps.
+func _fx_hunt(hunter: int, animal: int) -> void:
+	if not fog.is_visible(world.e_x[hunter], world.e_y[hunter]):
+		return
+	unit_view.on_shot(hunter)
+	var a := unit_view.world_pos(hunter, 1.0) + Vector3(0, 0.75, 0)
+	var b := Vector3(world.e_x[animal] / 1000.0, 0.5, world.e_y[animal] / 1000.0)
+	var bow := world.players[world.e_owner[hunter]].faction == Defs.F_KOSSAR
+	effects.tracer(a, b)
+	if not bow:
+		effects.smoke(a + (b - a).normalized() * 0.4, (b - a).normalized())
+	AudioManager.play("whoosh" if bow else "musket", a, -6.0)
+	structure_view.jolt(animal)
+	structure_view.startle(b)
+
+
+## A tool lands: chips, sparks or dust, a sound, and the target reacts.
+func _on_work_strike(i: int, job: int, pos: Vector3) -> void:
+	if not fog.is_visible(world.e_x[i], world.e_y[i]):
+		return
+	var tg := world.e_target[i]
+	var tp := pos + Vector3(sin(unit_view.yaw_of(i)), 0, cos(unit_view.yaw_of(i))) * 0.45
+	match job:
+		1:
+			if tg < 0:
+				map_view.shake_tree(world.e_tx[i], world.e_ty[i])
+				tp = Vector3(world.e_tx[i] + 0.5, 0, world.e_ty[i] + 0.5)
+			effects.chips(tp + Vector3(0, 0.45, 0), Color(0.86, 0.7, 0.45, 1.0), 4)
+			AudioManager.play("chop", pos, -10.0, 70)
+		2:
+			effects.sparks(tp + Vector3(0, 0.3, 0))
+			effects.chips(tp + Vector3(0, 0.25, 0), Color(0.6, 0.58, 0.52, 1.0), 3)
+			if tg >= 0:
+				structure_view.jolt(tg)
+			AudioManager.play("steel", pos, -16.0, 90)
+		3:
+			if tg >= 0:
+				structure_view.jolt(tg)
+		4:
+			effects.chips(tp + Vector3(0, 0.15, 0), Color(0.5, 0.18, 0.14, 1.0), 2, 0.5)
+		5:
+			effects.dust(tp, 2, 0.4, Color(0.55, 0.42, 0.28, 0.8))
+			AudioManager.play("thud", pos, -18.0, 120)
+		6:
+			effects.dust(tp + Vector3(0, 0.2, 0), 1, 0.4)
+			AudioManager.play("hammer", pos, -12.0, 80)
 
 
 func _fx_shot(a: int, t: int, ranged: bool) -> void:
@@ -1716,6 +1753,58 @@ func _apply_scripted_args() -> void:
 			world.queue_command({"t": "move", "p": p, "u": ids, "x": (mx + (6 if p == 0 else -6)) * 1000, "y": my * 1000, "am": 1}, world.tick)
 		unit_view.snapshot()
 		rig.focus_on(Vector3(mx, 0, my))
+	if _args.has("jobs"):
+		# Staged scene: Settlers at every kind of job (for animation checks).
+		var vs: Array[int] = []
+		for vi in world.entity_count:
+			if world.e_alive[vi] == 1 and world.e_kind[vi] == Defs.K_UNIT and world.e_owner[vi] == LOCAL \
+					and Defs.is_villager(world.e_type[vi]):
+				vs.append(vi)
+		var hall := world._first_hall(LOCAL)
+		var hx := world.e_x[hall]
+		var hy := world.e_y[hall]
+		var near := func(kind_type: int) -> int:
+			var best := -1
+			var bd := 1 << 30
+			for n in world.node_ids:
+				if world.e_alive[n] == 1 and world.e_type[n] == kind_type:
+					var d := world.dist_to(n, hx, hy)
+					if d < bd:
+						bd = d
+						best = n
+			return best
+		var cmds := [
+			{"t": "gather", "e": near.call(Defs.N_BERRY)},
+			{"t": "gather", "e": near.call(Defs.N_DEER)},
+			{"t": "gather", "e": near.call(Defs.N_MINE)},
+			{"t": "build", "b": Defs.B_HOUSE, "tx": world.e_tx[hall] - 4, "ty": world.e_ty[hall] + 5},
+		]
+		for k in mini(vs.size(), cmds.size()):
+			var c: Dictionary = cmds[k]
+			c["p"] = LOCAL
+			c["u"] = [vs[k]]
+			world.queue_command(c, world.tick)
+		# The rest go chop the nearest wood.
+		for k in range(cmds.size(), vs.size()):
+			var tx := world.e_x[vs[k]] / 1000
+			var ty := world.e_y[vs[k]] / 1000
+			for r in range(1, 30):
+				var found := false
+				for dy in range(-r, r + 1):
+					for dx in range(-r, r + 1):
+						if not found and world.map.is_tree(tx + dx, ty + dy):
+							world.queue_command({"t": "gather", "p": LOCAL, "u": [vs[k]], "tx": tx + dx, "ty": ty + dy}, world.tick)
+							found = true
+				if found:
+					break
+		world.players[LOCAL].res[1] = 2000 * Fx.ONE
+		for _t in int(_args.get("jobticks", "150")):
+			world.step()
+		unit_view.snapshot()
+		unit_view.snapshot()
+		if _args.has("focusjob"):
+			var fj := vs[clampi(int(_args["focusjob"]), 0, vs.size() - 1)]
+			rig.focus_on(Vector3(world.e_x[fj] / 1000.0, 0, world.e_y[fj] / 1000.0))
 	if _args.has("lineup"):
 		var hall := world._first_hall(LOCAL)
 		var hx := world.e_tx[hall] + 5

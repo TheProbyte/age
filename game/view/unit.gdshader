@@ -29,26 +29,50 @@ vec3 rot_x(vec3 v, float a) {
 }
 
 const float KNEE = 0.21;
+const float HIP2 = 0.44; // hip height of the Golden Frontier body
+
+// One tool stroke over a work cycle p (0..1): ease up to the wind-up, snap
+// down to the strike at ~0.4, then settle back to rest.
+float stroke(float p, float rest, float up, float down) {
+	float a = mix(rest, up, smoothstep(0.0, 0.35, p));
+	a = mix(a, down, smoothstep(0.35, 0.43, p));
+	return mix(a, rest, smoothstep(0.5, 1.0, p));
+}
+
+float strike_amt(float p) {
+	return smoothstep(0.35, 0.43, p) * (1.0 - smoothstep(0.5, 1.0, p));
+}
 
 void vertex() {
 	vec4 cd = INSTANCE_CUSTOM;
 	v_team = team_colors[clamp(int(cd.r + 0.5), 0, 5)];
-	v_sel = cd.a;
+	// a = selected + 2 x active tool, or -1 for portraits.
+	float active_tool = cd.a < -0.5 ? 1.0 : floor(cd.a * 0.5 + 0.01);
+	v_sel = cd.a < -0.5 ? -1.0 : mod(cd.a, 2.0);
 	v_flash = floor(cd.g) / 7.0;
 	float st = cd.b;
-	// Animation class baked into the mesh (see MeshKit.ANIM_CLASS).
-	int cls = int(UV2.y + 0.5);
+	// UV2.y packs animation class, tool id and model set (see MeshKit.combine).
+	float u2 = UV2.y + 0.5;
+	bool gf = u2 >= 100.0;
+	float rem = mod(u2, 100.0);
+	int tool = int(floor(rem / 10.0));
+	int cls = int(mod(rem, 10.0));
+	float y0 = VERTEX.y;
+	if (tool > 0 && float(tool) != active_tool) {
+		VERTEX = vec3(0.0); // a tool that isn't in use
+	}
 	bool rider = cls == 2 || cls == 3;
-	bool melee = cls == 1 || cls == 3;
+	bool melee = (cls == 1 || cls == 3) && active_tool != 4.0;
 	float walk = (st > 0.5 && st < 1.995) ? 1.0 : 0.0;
 	float speedf = walk * clamp(st - 1.0, 0.0, 1.0);
 	float work = (st > 1.995 && st < 2.995) ? 1.0 : 0.0;
+	int job = int((st - 2.0) * 10.0 + 0.5) * int(work);
+	float wp = fract(cd.g); // work-cycle phase, driven by the CPU
 	float fight = st >= 2.995 ? 1.0 : 0.0;
 	float atk_t = clamp(st - 3.0, 0.0, 1.0);
 	float shot = fight * (1.0 - smoothstep(0.0, 0.3, atk_t));
 	float idle = st < 0.5 ? 1.0 : 0.0;
 	float seed = fract(cd.g) * 6.2831;
-	// Stride tempo and size follow the unit's speed, so feet don't slide.
 	float freq = mix(8.5, 13.5, speedf);
 	float ph = TIME * freq + seed;
 	float amp = mix(0.5, 0.85, speedf);
@@ -56,25 +80,57 @@ void vertex() {
 	vec3 pivot = vec3(0.0, UV.y, UV2.x);
 	float ang = 0.0;
 	float knee = 0.0;
+	float waist = 0.0;
+	float drop = 0.0;
+	// Job poses: (right arm, left arm, waist) per job.
+	float jr = 0.0;
+	float jl = 0.0;
+	if (job == 1) { // chop: two-handed diagonal swing
+		jr = stroke(wp, -1.0, -2.0, -0.45);
+		jl = stroke(wp, -0.9, -1.8, -0.4);
+		waist = 0.1 + 0.25 * strike_amt(wp);
+	} else if (job == 2) { // mine: overhead pickaxe
+		jr = stroke(wp, -1.3, -2.9, -0.3);
+		jl = stroke(wp, -1.2, -2.7, -0.3);
+		waist = 0.05 + 0.45 * strike_amt(wp);
+	} else if (job == 3) { // berries: alternate hands into the bush
+		jr = -1.0 + 0.35 * sin(wp * 6.2831);
+		jl = -0.95 + 0.35 * sin(wp * 6.2831 + 3.1416);
+		waist = 0.3;
+	} else if (job == 4) { // butcher: kneel, short knife strokes
+		jr = -0.95 + 0.25 * sin(wp * 6.2831);
+		jl = -0.6;
+		waist = 0.55;
+		drop = 0.17;
+	} else if (job == 5) { // farm: hoe
+		jr = stroke(wp, -0.8, -1.4, -0.2);
+		jl = stroke(wp, -0.7, -1.2, -0.15);
+		waist = 0.3 + 0.2 * strike_amt(wp);
+	} else if (job == 6) { // build: hammer
+		jr = stroke(wp, -1.2, -2.0, -0.85);
+		jl = -0.9;
+		waist = 0.22;
+	}
 	if (part == 1 || part == 11) {
 		ang = sin(ph) * amp * walk;
 		knee = max(0.0, -cos(ph)) * 1.1 * amp * walk;
+		if (job == 4) { ang = -1.3; knee = 1.5; }
 	} else if (part == 2 || part == 12) {
 		ang = -sin(ph) * amp * walk;
 		knee = max(0.0, cos(ph)) * 1.1 * amp * walk;
+		if (job == 4) { ang = 0.25; knee = 1.9; }
 	} else if (part == 3 || part == 4) {
 		bool right = part == 4;
 		float swing = right ? sin(ph) * 0.3 : -sin(ph) * 0.45;
 		ang = swing * walk * (rider ? 0.3 : 1.0);
 		ang += sin(TIME * 1.7 + seed + (right ? 0.0 : 1.3)) * 0.05 * idle;
-		if (right) {
-			ang += (sin(TIME * 8.0 + seed) * 0.75 - 0.55) * work;
-		} else {
-			ang += (sin(TIME * 8.0 + seed) * 0.4 - 0.5) * work;
+		if (job > 0) {
+			ang = right ? jr : jl;
+		} else if (work > 0.5) {
+			ang += (right ? (sin(TIME * 8.0 + seed) * 0.75 - 0.55) : (sin(TIME * 8.0 + seed) * 0.4 - 0.5)) * work;
 		}
 		if (fight > 0.5) {
 			if (melee) {
-				// Guard high, wind up, strike down, recover.
 				float wind = smoothstep(0.0, 0.08, atk_t);
 				float strike = smoothstep(0.08, 0.22, atk_t);
 				float recover = smoothstep(0.3, 1.0, atk_t);
@@ -83,7 +139,6 @@ void vertex() {
 				a = mix(a, -1.9, recover);
 				ang = right ? a : -0.5 + 0.2 * strike;
 			} else {
-				// Shoulder the weapon and aim; kick back on each shot.
 				ang = (right ? -1.3 : -1.1) + shot * (right ? 0.4 : 0.3);
 			}
 		}
@@ -95,7 +150,6 @@ void vertex() {
 		ang = -TIME * 7.0 * walk;
 	}
 	if (part == 11 || part == 12) {
-		// Bend at the knee first, then swing the whole leg from the hip.
 		vec3 kp = vec3(0.0, KNEE, 0.0);
 		VERTEX = kp + rot_x(VERTEX - kp, knee);
 		NORMAL = rot_x(NORMAL, knee);
@@ -104,11 +158,16 @@ void vertex() {
 		VERTEX = pivot + rot_x(VERTEX - pivot, ang);
 		NORMAL = rot_x(NORMAL, ang);
 	}
+	// Bend forward at the waist (Golden Frontier bodies only).
+	if (gf && waist != 0.0 && part != 1 && part != 2 && part != 11 && part != 12 && y0 > HIP2 - 0.02) {
+		vec3 hp = vec3(0.0, HIP2, 0.0);
+		VERTEX = hp + rot_x(VERTEX - hp, -waist);
+		NORMAL = rot_x(NORMAL, -waist);
+	}
+	VERTEX.y -= drop;
 	if (part == 10) {
 		VERTEX.z -= (1.0 - smoothstep(0.0, 0.5, atk_t)) * fight * 0.18;
 	}
-	// Whole-body motion: a step bob for walkers, a rocking gallop for
-	// mounts and animals, gentle breathing when idle.
 	if (cls == 4) {
 		VERTEX.y += abs(sin(ph * 0.5)) * 0.015 * walk;
 	} else if (rider || cls == 5) {
@@ -119,7 +178,6 @@ void vertex() {
 		VERTEX.y += abs(sin(ph * 1.15)) * 0.06 * walk;
 	} else {
 		VERTEX.y += abs(sin(ph)) * mix(0.03, 0.06, speedf) * walk;
-		// Lean into the run.
 		float lean = -0.12 * speedf * walk;
 		VERTEX = rot_x(VERTEX, lean);
 		NORMAL = rot_x(NORMAL, lean);

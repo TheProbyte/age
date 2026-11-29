@@ -28,6 +28,7 @@ func _init() -> void:
 	_test_frontier()
 	_test_kossar()
 	_test_systems()
+	_test_hunting()
 	_test_save_load()
 	_test_determinism()
 	if not _quick:
@@ -414,6 +415,38 @@ func _test_systems() -> void:
 	var w3 := SimWorld.new(SimMap.generate(MAP_W, MAP_H, 7), 1)
 	w3.setup_skirmish(2, [], [deck, []])
 	check(w3.players[0].deck.size() == 20 and w3.players[0].deck[0] == deck[0], "players bring their own deck")
+
+
+func _test_hunting() -> void:
+	print("Hunting")
+	var w := _world(9)
+	var v := _units_of(w, 0, Defs.U_VILLAGER)[0]
+	var deer := -1
+	var best := 1 << 30
+	for n in w.node_ids:
+		if w.e_type[n] == Defs.N_DEER:
+			var d := w.dist_to(n, w.e_x[v], w.e_y[v])
+			if d < best:
+				best = d
+				deer = n
+	w.queue_command({"t": "gather", "p": 0, "u": [v], "e": deer}, w.tick)
+	var shot_at := -1
+	var shot_dist := 0
+	var down_tick := -1
+	var food0: int = w.players[0].res[0]
+	for _t in 600:
+		w.step()
+		for ev: Array in w.events:
+			if ev[0] == "hunt_shot" and shot_at < 0:
+				shot_at = w.tick
+				shot_dist = w.dist_to(deer, w.e_x[v], w.e_y[v])
+			if ev[0] == "animal_down":
+				down_tick = w.tick
+		if down_tick > 0 and w.players[0].res[0] > food0:
+			break
+	check(shot_at > 0 and shot_dist > 1500, "Settler shoots the elk from range (%.1f tiles)" % (shot_dist / 1000.0))
+	check(down_tick > shot_at and w.e_state[deer] == SimWorld.HUNT_DOWN, "the elk goes down after its shots")
+	check(w.players[0].res[0] > food0, "then the Settler walks in and butchers it for food")
 
 
 func _test_save_load() -> void:

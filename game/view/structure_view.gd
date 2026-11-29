@@ -69,9 +69,27 @@ func _mesh(kind: int, type: int, owner: int, variant: int = 0) -> ArrayMesh:
 	return m
 
 
+var _jolt: Dictionary = {} ## node id -> seconds of shake / hop left
+var _dt := 0.0
+
+
+## Rustles a bush, jolts a mine or makes an animal jump.
+func jolt(id: int) -> void:
+	_jolt[id] = 0.35
+
+
+## Animals near a gunshot jump.
+func startle(pos: Vector3, radius: float = 5.0) -> void:
+	for n in world.node_ids:
+		if world.e_alive[n] == 1 and world.e_type[n] == Defs.N_DEER and world.e_state[n] < SimWorld.HUNT_DOWN:
+			if Vector2(world.e_x[n] / 1000.0 - pos.x, world.e_y[n] / 1000.0 - pos.z).length() < radius:
+				_jolt[n] = 0.2 + fmod(n * 0.37, 0.15)
+
+
 ## Creates, updates and removes nodes to match the sim. Call once per frame.
 func sync(delta: float) -> void:
 	_time += delta
+	_dt = delta
 	var w := world
 	for list: Array[int] in [w.building_ids, w.node_ids, w.treasure_ids, w.socket_ids]:
 		for id in list:
@@ -185,13 +203,25 @@ func _update(id: int, root: Node3D) -> void:
 	elif w.e_kind[id] == Defs.K_RESOURCE:
 		var amount: float = float(Defs.NODES[w.e_type[id]]["amount"]) * 1000.0
 		var frac := clampf(w.e_prog[id] / amount, 0.0, 1.0)
+		var jt: float = _jolt.get(id, 0.0)
 		if w.e_type[id] == Defs.N_BERRY:
-			root.scale = Vector3.ONE * (0.6 + 0.4 * frac)
+			root.scale = Vector3.ONE * (0.6 + 0.4 * frac) * (1.0 + sin(jt * 40.0) * 0.06 * jt / 0.35)
+		elif w.e_type[id] == Defs.N_MINE:
+			root.position.y = sin(jt * 60.0) * 0.015 * jt / 0.35
 		elif w.e_type[id] == Defs.N_DEER:
-			# Hunted elk lie down once villagers start on them.
 			var body: Node3D = root.get_node("Body")
-			body.rotation.z = 0.0 if frac >= 0.999 else PI * 0.5
-			body.position.y = 0.0 if frac >= 0.999 else 0.12
+			if w.e_state[id] >= SimWorld.HUNT_DOWN:
+				# A carcass lies on its side and shrinks as it's butchered.
+				body.rotation = Vector3(0, 0, PI * 0.5)
+				body.position.y = 0.12
+				root.scale = Vector3.ONE * (0.55 + 0.45 * frac)
+			else:
+				# Grazing: lower the head now and then; jump when startled or hit.
+				var g := maxf(sin(_time * 0.6 + id * 1.7), 0.0)
+				body.rotation = Vector3(g * 0.25, 0, 0)
+				body.position.y = absf(sin(jt * 9.0)) * 0.35 * jt / 0.35
+		if jt > 0.0:
+			_jolt[id] = maxf(jt - _dt, 0.0)
 
 
 # --- Placement ghost & rally flag ---------------------------------------------

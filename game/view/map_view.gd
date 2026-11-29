@@ -54,6 +54,8 @@ func _build_birds(seed_value: int) -> void:
 
 
 func _process(delta: float) -> void:
+	if not _shaking.is_empty() or not _falling.is_empty():
+		_animate_trees(delta)
 	if _birds == null:
 		return
 	_bird_t += delta
@@ -74,6 +76,70 @@ func _process(delta: float) -> void:
 
 
 ## Hides the tree on a tile once it has been cut down.
+var _shaking: Array = [] ## [variant, instance, base Transform3D, time]
+var _falling: Array = [] ## [variant, instance, base Transform3D, time, axis]
+
+
+## A quick shiver when an axe bites.
+func shake_tree(x: int, y: int) -> void:
+	var key := map.idx(x, y)
+	if not _tree_slot.has(key):
+		return
+	var slot: Array = _tree_slot[key]
+	for sh: Array in _shaking:
+		if sh[0] == slot[0] and sh[1] == slot[1]:
+			sh[3] = 0.0
+			return
+	_shaking.append([slot[0], slot[1], _tree_mm[slot[0]].get_instance_transform(slot[1]), 0.0])
+
+
+## The tree topples over, then sinks away.
+func fell_tree(x: int, y: int) -> void:
+	var key := map.idx(x, y)
+	if not _tree_slot.has(key):
+		return
+	var slot: Array = _tree_slot[key]
+	var base := _tree_mm[slot[0]].get_instance_transform(slot[1])
+	for k in range(_shaking.size() - 1, -1, -1):
+		var sh: Array = _shaking[k]
+		if sh[0] == slot[0] and sh[1] == slot[1]:
+			base = sh[2]
+			_shaking.remove_at(k)
+	var a := float((x * 73 + y * 31) % 628) / 100.0
+	_falling.append([slot[0], slot[1], base, 0.0, Vector3(cos(a), 0, sin(a))])
+	_tree_slot.erase(key)
+
+
+func _animate_trees(delta: float) -> void:
+	var keep: Array = []
+	for sh: Array in _shaking:
+		sh[3] = float(sh[3]) + delta
+		var t: float = sh[3]
+		var base: Transform3D = sh[2]
+		if t > 0.45:
+			_tree_mm[sh[0]].set_instance_transform(sh[1], base)
+			continue
+		var wob := sin(t * 38.0) * 0.07 * (1.0 - t / 0.45)
+		_tree_mm[sh[0]].set_instance_transform(sh[1], Transform3D(Basis(Vector3.RIGHT, wob) * base.basis, base.origin))
+		keep.append(sh)
+	_shaking = keep
+	var keep2: Array = []
+	for f: Array in _falling:
+		f[3] = float(f[3]) + delta
+		var t2: float = f[3]
+		var base2: Transform3D = f[2]
+		var ang := minf(t2 / 0.9, 1.0)
+		ang = ang * ang * PI * 0.48
+		var sink := maxf(t2 - 1.6, 0.0) * 0.6
+		var xf := Transform3D(Basis(f[4], ang) * base2.basis, base2.origin - Vector3(0, sink, 0))
+		if t2 > 3.0:
+			xf = Transform3D(Basis().scaled(Vector3(0.001, 0.001, 0.001)), base2.origin)
+		_tree_mm[f[0]].set_instance_transform(f[1], xf)
+		if t2 <= 3.0:
+			keep2.append(f)
+	_falling = keep2
+
+
 func hide_tree(x: int, y: int) -> void:
 	var key := map.idx(x, y)
 	if not _tree_slot.has(key):

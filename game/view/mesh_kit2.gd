@@ -132,6 +132,42 @@ static func _musket(y: float = 0.0, bayonet: bool = true, length: float = 1.0) -
 	return out
 
 
+## The full tool kit for Settlers and Herders (shown one at a time).
+static func _tools(bow: bool) -> Array:
+	var piv := Vector3(0, SHOULDER, 0)
+	var arm := K.P_ARM_R
+	var steel_d := Color("6a7078")
+	var out: Array = [
+		# Axe.
+		[box(Vector3(0.03, 0.03, 0.5)), at(Vector3(0.18, 0.4, 0.2), Vector3(-15, 0, 0)), WOOD, arm, piv, K.TOOL_AXE],
+		[box(Vector3(0.025, 0.14, 0.1)), at(Vector3(0.18, 0.35, 0.44), Vector3(-15, 0, 0)), STEEL, arm, piv, K.TOOL_AXE],
+		# Pickaxe.
+		[box(Vector3(0.03, 0.03, 0.5)), at(Vector3(0.18, 0.4, 0.2), Vector3(-15, 0, 0)), WOOD, arm, piv, K.TOOL_PICK],
+		[box(Vector3(0.025, 0.34, 0.035)), at(Vector3(0.18, 0.35, 0.44), Vector3(-15, 0, 0)), steel_d, arm, piv, K.TOOL_PICK],
+		# Basket on the left hip.
+		[cyl(0.09, 0.07, 0.13, 10), at(Vector3(-0.21, 0.44, 0.06)), Color("a8844e"), 0, Vector3.ZERO, K.TOOL_BASKET],
+		[cyl(0.095, 0.095, 0.02, 10), at(Vector3(-0.21, 0.51, 0.06)), Color("7a5a32"), 0, Vector3.ZERO, K.TOOL_BASKET],
+		[ball(0.03, 5, 2), at(Vector3(-0.19, 0.52, 0.07)), Color("8e2f3c"), 0, Vector3.ZERO, K.TOOL_BASKET],
+		# Knife.
+		[box(Vector3(0.015, 0.02, 0.15)), at(Vector3(0.18, 0.41, 0.1)), STEEL, arm, piv, K.TOOL_KNIFE],
+		# Hoe.
+		[box(Vector3(0.025, 0.025, 0.8)), at(Vector3(0.18, 0.47, 0.28), Vector3(-25, 0, 0)), WOOD, arm, piv, K.TOOL_HOE],
+		[box(Vector3(0.12, 0.1, 0.02)), at(Vector3(0.18, 0.3, 0.64), Vector3(-25, 0, 0)), steel_d, arm, piv, K.TOOL_HOE],
+		# Hammer.
+		[box(Vector3(0.025, 0.025, 0.28)), at(Vector3(0.18, 0.41, 0.13)), WOOD, arm, piv, K.TOOL_HAMMER],
+		[box(Vector3(0.05, 0.06, 0.1)), at(Vector3(0.18, 0.41, 0.27)), steel_d, arm, piv, K.TOOL_HAMMER],
+	]
+	if bow:
+		out += [
+			[box(Vector3(0.02, 0.62, 0.02)), at(Vector3(0.22, 0.6, 0.12), Vector3(0, 0, -6)), WOOD, arm, piv, K.TOOL_GUN],
+			[box(Vector3(0.006, 0.6, 0.006)), at(Vector3(0.24, 0.6, 0.08)), LINEN, arm, piv, K.TOOL_GUN],
+		]
+	else:
+		for pp: Array in _musket(0.0, false, 0.9):
+			out.append(pp + [K.TOOL_GUN])
+	return out
+
+
 static func villager() -> ArrayMesh:
 	var parts := _legs(Color("6b5640"), Color("d8ccb4"))
 	parts += _upper({"coat": Color("7a5a3c"), "facing": Color("6a4c32"), "vest": LINEN, "sleeve": LINEN,
@@ -142,10 +178,8 @@ static func villager() -> ArrayMesh:
 		[cyl(0.08, 0.095, 0.09, 10), at(Vector3(0, 1.045, 0)), Color("9a7a4e")],
 		[cyl(0.097, 0.097, 0.02, 10), at(Vector3(0, 1.01, 0)), LEATHER],
 		[cyl(0.07, 0.07, 0.26, 6), at(Vector3(0, 0.74, -0.16), Vector3(0, 0, 90)), Color("8a6a44")],
-		[box(Vector3(0.03, 0.46, 0.03)), at(Vector3(0.2, 0.5, 0.1), Vector3(25, 0, 0)), WOOD, K.P_ARM_R, Vector3(0, SHOULDER, 0)],
-		[box(Vector3(0.025, 0.08, 0.13)), at(Vector3(0.2, 0.7, 0.2), Vector3(25, 0, 0)), STEEL, K.P_ARM_R, Vector3(0, SHOULDER, 0)],
 	]
-	return K.combine(parts)
+	return K.combine(parts + _tools(false))
 
 
 static func fusilier() -> ArrayMesh:
@@ -399,10 +433,8 @@ static func herder() -> ArrayMesh:
 	return K.combine(_legs(Color("5a4636"), LEATHER, true) + _upper({"coat": kaftan, "facing": Color("6a4c32"),
 		"vest": Color("c8a46a"), "tails": false, "sleeve": kaftan}) + [
 		[cyl(0.142, 0.142, 0.06), at(Vector3(0, 0.5, 0)), K.TEAM],
-		[box(Vector3(0.03, 0.46, 0.03)), at(Vector3(0.2, 0.5, 0.1), Vector3(25, 0, 0)), WOOD, K.P_ARM_R, Vector3(0, SHOULDER, 0)],
-		[box(Vector3(0.025, 0.08, 0.13)), at(Vector3(0.2, 0.7, 0.2), Vector3(25, 0, 0)), STEEL, K.P_ARM_R, Vector3(0, SHOULDER, 0)],
 		[cyl(0.07, 0.07, 0.26, 6), at(Vector3(0, 0.74, -0.16), Vector3(0, 0, 90)), Color("a8452c")],
-	] + _cossack_hat(0.0))
+	] + _cossack_hat(0.0) + _tools(true))
 
 
 static func steppe_musketeer() -> ArrayMesh:

@@ -93,6 +93,20 @@ func dust(pos: Vector3, amount: int = 4, scale: float = 1.0, color: Color = Colo
 			randf_range(0.6, 1.2), 0.15 * scale, 0.5 * scale, color)
 
 
+## Bits flying off a tool strike (wood chips, stone, dirt).
+func chips(pos: Vector3, color: Color, n: int = 5, power: float = 1.0) -> void:
+	for k in n:
+		var v := Vector3(randf_range(-1.2, 1.2), randf_range(1.0, 2.2), randf_range(-1.2, 1.2)) * power
+		emit(pos, v, randf_range(0.35, 0.6), 0.06, 0.04, color, 6.0)
+
+
+## Bright sparks from a pickaxe on rock.
+func sparks(pos: Vector3) -> void:
+	for k in 6:
+		var v := Vector3(randf_range(-1.8, 1.8), randf_range(1.2, 2.8), randf_range(-1.8, 1.8))
+		emit(pos, v, randf_range(0.15, 0.3), 0.05, 0.01, Color(1.0, 0.85, 0.4, 1.0), 7.0)
+
+
 func sparkle(pos: Vector3) -> void:
 	for k in 10:
 		var v := Vector3(randf_range(-0.5, 0.5), randf_range(1.0, 2.2), randf_range(-0.5, 0.5))

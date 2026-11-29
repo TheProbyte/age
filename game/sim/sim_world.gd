@@ -28,6 +28,12 @@ const US_NORMAL := 0
 const US_KO := 1
 const US_GARRISONED := 2
 
+# Hunting: animals take a few shots from range before they can be butchered.
+# e_state of a hunt node counts hits; HUNT_DOWN means it's a carcass.
+const HUNT_DOWN := 2
+const HUNT_RANGE := 4000
+const HUNT_CD := 12
+
 # Movement modes
 const MV_NONE := 0
 const MV_ORDER := 1 ## following a group move order (flow field)
@@ -1792,6 +1798,22 @@ func _think_gather(i: int) -> void:
 		if not _find_new_gather(i, src):
 			_set_idle(i)
 		return
+	var tgt := e_target[i]
+	if tgt != NO_ID and e_kind[tgt] == Defs.K_RESOURCE and e_type[tgt] == Defs.N_DEER and e_state[tgt] < HUNT_DOWN:
+		# Shoot the animal from range first; butcher it once it's down.
+		if dist_to(tgt, e_x[i], e_y[i]) > HUNT_RANGE:
+			if e_mv[i] == MV_NONE or e_repath[i] <= tick:
+				e_repath[i] = tick + 30
+				nav_to_entity(i, tgt, HUNT_RANGE - 600)
+			return
+		e_mv[i] = MV_NONE
+		if e_cd[i] == 0:
+			e_cd[i] = HUNT_CD
+			e_state[tgt] += 1
+			events.append(["hunt_shot", i, tgt])
+			if e_state[tgt] >= HUNT_DOWN:
+				events.append(["animal_down", tgt])
+		return
 	var reach := e_radius[i] + 250
 	var dist: int
 	if e_target[i] == NO_ID:
@@ -2348,6 +2370,7 @@ func state_hash() -> int:
 		hsh = Fx.hash_mix(hsh, e_task[i])
 		hsh = Fx.hash_mix(hsh, e_target[i])
 		hsh = Fx.hash_mix(hsh, e_prog[i])
+		hsh = Fx.hash_mix(hsh, e_state[i])
 	for pl in players:
 		for r in 3:
 			hsh = Fx.hash_mix(hsh, pl.res[r])

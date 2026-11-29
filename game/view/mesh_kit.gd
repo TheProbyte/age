@@ -23,6 +23,15 @@ const P_BARREL := 10
 const P_SHIN_L := 11 ## lower leg: bends at the knee, then swings with the thigh
 const P_SHIN_R := 12
 
+## Tools a Settler carries; only the one for the current job is drawn.
+const TOOL_AXE := 1
+const TOOL_PICK := 2
+const TOOL_BASKET := 3
+const TOOL_GUN := 4 ## musket (Aurelian) or bow (Kossar) for hunting
+const TOOL_KNIFE := 5
+const TOOL_HOE := 6
+const TOOL_HAMMER := 7
+
 ## Animation class per unit type (read by unit.gdshader from UV2.y):
 ## 0 ranged foot (aims), 1 melee foot (swings), 2 ranged rider, 3 melee rider,
 ## 4 vehicle/gun, 5 animal.
@@ -51,6 +60,9 @@ static func combine(parts: Array) -> ArrayMesh:
 		var col: Color = part[2]
 		var pid: float = float(part[3]) if part.size() > 3 else 0.0
 		var pivot: Vector3 = part[4] if part.size() > 4 else Vector3.ZERO
+		# UV2.y packs: animation class + 10 x tool id + 100 if Golden Frontier model.
+		var tool: int = int(part[5]) if part.size() > 5 else 0
+		var packed := float(anim_class + 10 * tool + (100 if v2 else 0))
 		if grading and col.a > 0.99:
 			col = ArtStyle.grade_palette(col)
 		var lin := Color(col.r, col.g, col.b).srgb_to_linear()
@@ -71,7 +83,7 @@ static func combine(parts: Array) -> ArrayMesh:
 				normals.append(n)
 				colors.append(lin)
 				uvs.append(Vector2(pid, pivot.y))
-				uv2s.append(Vector2(pivot.z, float(anim_class)))
+				uv2s.append(Vector2(pivot.z, packed))
 	var out := []
 	out.resize(Mesh.ARRAY_MAX)
 	out[Mesh.ARRAY_VERTEX] = verts
