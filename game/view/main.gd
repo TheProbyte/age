@@ -40,6 +40,13 @@ var _sim_ms := 0.0
 var _marker: MeshInstance3D
 var _marker_mat: StandardMaterial3D
 var _marker_t := 0.0
+var _marker_r := 0.5
+var _badge: IntentBadge
+var _badge_at := Vector3.ZERO
+
+const C_WORK := Color("e2b85c")
+const C_ATTACK := Color("e0665a")
+const C_MOVE := Color("8fd0c0")
 var _args: Dictionary = {}
 var _frame := 0
 var _ui_t := 0.0
@@ -147,6 +154,8 @@ func _ready() -> void:
 	_marker.mesh = rm
 	_marker.visible = false
 	add_child(_marker)
+	_badge = IntentBadge.new()
+	hud.add_child(_badge)
 
 	unit_view.snapshot()
 	structure_view.sync(0.0)
@@ -346,6 +355,8 @@ func _process(delta: float) -> void:
 	# Keep shadow detail matched to the zoom level.
 	_sun.directional_shadow_max_distance = clampf(rig.zoom * 2.6, 24.0, 140.0)
 	_update_marker(delta)
+	if _badge.visible:
+		_badge.place(rig.cam.unproject_position(_badge_at))
 	_alert_t = maxf(_alert_t - delta, 0.0)
 	hud.update_top(world.players[LOCAL], _alert_t > 0.0)
 	_ui_t -= delta
@@ -799,22 +810,127 @@ func _send(cmd: Dictionary) -> void:
 	world.queue_command(cmd, world.tick + INPUT_DELAY_TICKS)
 
 
-func _marker_at(p: Vector3, col: Color) -> void:
+func _marker_at(p: Vector3, col: Color, radius: float = 0.5) -> void:
 	_marker.position = Vector3(p.x, 0.05, p.z)
 	_marker.visible = true
 	_marker_t = 0.0
+	_marker_r = radius
 	_marker_mat.albedo_color = col
 
 
+## The ring around the target: a quick snap-in, two gentle pulses, then fade.
 func _update_marker(delta: float) -> void:
 	if not _marker.visible:
 		return
 	_marker_t += delta
-	var k := _marker_t / 0.7
-	_marker.scale = Vector3.ONE * (1.0 + k * 0.6)
-	_marker_mat.albedo_color.a = 0.9 * (1.0 - k)
+	var k := _marker_t / 1.1
+	var snap := 1.0 + 0.5 * maxf(0.0, 1.0 - _marker_t / 0.15)
+	var pulse := 1.0 + 0.08 * sin(_marker_t * 14.0)
+	_marker.scale = Vector3.ONE * (_marker_r / 0.5) * snap * pulse
+	_marker_mat.albedo_color.a = 0.95 * clampf((1.0 - k) / 0.35, 0.0, 1.0)
 	if k >= 1.0:
 		_marker.visible = false
+
+
+## Shows the ring and the floating action label for a command just given.
+func _show_intent(it: Dictionary) -> void:
+	if it.is_empty():
+		return
+	var at: Vector3 = it["at"]
+	_marker_at(at, it["col"], it["r"])
+	_badge_at = at + Vector3(0, float(it.get("h", 1.0)), 0)
+	_badge.show_intent(it["verb"], it["icon"], it["col"])
+
+
+## Size of the highlight ring for an entity (world units).
+func _ring_r(e: int) -> float:
+	match world.e_kind[e]:
+		Defs.K_BUILDING:
+			return float(Defs.BUILDINGS[world.e_type[e]]["size"]) * 0.62
+		Defs.K_RESOURCE:
+			return float(Defs.NODES[world.e_type[e]]["size"]) * 0.62
+	return world.e_radius[e] / 1000.0 + 0.3
+
+
+## What gathering at a source looks like, as a verb.
+func _gather_verb(src: int, node: int = -1, present := true) -> String:
+	match src:
+		Defs.SRC_BERRY:
+			return "Picking berries" if present else "Pick berries"
+		Defs.SRC_HUNT:
+			var down := node >= 0 and world.e_state[node] >= SimWorld.HUNT_DOWN
+			if down:
+				return "Butchering elk" if present else "Butcher elk"
+			return "Hunting elk" if present else "Hunt elk"
+		Defs.SRC_MILL:
+			return "Farming" if present else "Farm"
+		Defs.SRC_TREE:
+			return "Chopping wood" if present else "Chop wood"
+		Defs.SRC_MINE:
+			return "Mining gold" if present else "Mine gold"
+		Defs.SRC_PLANT:
+			return "Tending the plantation" if present else "Tend plantation"
+	return "Gathering" if present else "Gather"
+
+
+const SRC_ICON := ["food", "food", "food", "wood", "gold", "gold"]
+
+
+## Predicts what the current selection will do for a tap at a pick result,
+## following the same rules as _issue(). Empty when nothing would happen.
+## Returns {verb, icon, col, at, r, h, short}.
+func _intent(hit: Dictionary, attack_move: bool = false) -> Dictionary:
+	var units := _own_units()
+	var kind: String = hit["kind"]
+	var p: Vector3 = hit["point"]
+	var e: int = hit.get("id", -1)
+	var at := p if e < 0 else Vector3(world.e_x[e] / 1000.0, 0, world.e_y[e] / 1000.0)
+	if kind == "tree":
+		var t: Vector2i = hit["tile"]
+		at = Vector3(t.x + 0.5, 0, t.y + 0.5)
+	var r := _ring_r(e) if e >= 0 else 0.5
+	var h := 1.0 + r * 0.6
+	if units.is_empty():
+		var b := _selected_building()
+		if b >= 0 and world.e_owner[b] == LOCAL:
+			return {"verb": "Rally here", "icon": "flag", "col": C_WORK, "at": at, "r": r, "h": h}
+		return {}
+	var vills := _own_villagers()
+	var bld := _builders()
+	match kind:
+		"unit", "building":
+			if world.is_enemy(LOCAL, world.e_owner[e]):
+				return {"verb": "Attack", "icon": "attack", "col": C_ATTACK, "at": at, "r": r, "h": h}
+			if kind == "building" and not bld.is_empty() and world.e_owner[e] == LOCAL:
+				var bt := world.e_type[e]
+				var bname := Defs.building_name(bt, world.players[LOCAL].faction)
+				if world.e_state[e] == SimWorld.BS_FOUNDATION:
+					return {"verb": "Build " + bname, "icon": "upgrade", "col": C_WORK, "at": at, "r": r, "h": h}
+				if world.e_hp[e] < world.e_maxhp[e]:
+					return {"verb": "Repair " + bname, "icon": "upgrade", "col": C_WORK, "at": at, "r": r, "h": h}
+				if Defs.BUILDINGS[bt].has("src") and not vills.is_empty():
+					var src: int = Defs.BUILDINGS[bt]["src"]
+					return {"verb": _gather_verb(src, -1, false), "icon": SRC_ICON[src], "col": C_WORK, "at": at, "r": r, "h": h}
+				return {}
+		"node":
+			if not vills.is_empty():
+				var src: int = Defs.NODES[world.e_type[e]]["src"]
+				return {"verb": _gather_verb(src, e, false), "icon": SRC_ICON[src], "col": C_WORK, "at": at, "r": r, "h": h}
+		"tree":
+			if not vills.is_empty():
+				return {"verb": "Chop wood", "icon": "wood", "col": C_WORK, "at": at, "r": 0.6, "h": 1.9}
+		"socket":
+			if not bld.is_empty():
+				var ks := world.socket_kind(e)
+				var sbt := Defs.B_STATION if ks == "rail" else (Defs.B_WELL_TOWER if ks == "well" else Defs.B_LODGE)
+				if not world.players[LOCAL].can_afford(Defs.BUILDINGS[sbt]["cost"]):
+					return {}
+				return {"verb": "Build " + str(Defs.BUILDINGS[sbt]["name"]), "icon": "upgrade", "col": C_WORK, "at": at, "r": r, "h": h}
+		"treasure":
+			return {"verb": "Claim treasure", "icon": "treasure", "col": C_WORK, "at": at, "r": 0.7, "h": 1.0}
+	if attack_move:
+		return {"verb": "Attack-move", "icon": "attack", "col": C_ATTACK, "at": p, "r": 0.5, "h": 0.6}
+	return {"verb": "Move", "icon": "flag", "col": C_MOVE, "at": p, "r": 0.45, "h": 0.6}
 
 
 # --- Input --------------------------------------------------------------------
@@ -898,6 +1014,7 @@ func _on_hover(pos: Vector2) -> void:
 
 ## Issues the context command for the current selection at a pick result.
 func _issue(hit: Dictionary, attack_move: bool = false) -> void:
+	_show_intent(_intent(hit, attack_move))
 	var units := _own_units()
 	var p: Vector3 = hit["point"]
 	var kind: String = hit["kind"]
@@ -912,7 +1029,6 @@ func _issue(hit: Dictionary, attack_move: bool = false) -> void:
 				var t: Vector2i = hit["tile"]
 				rp = Vector3(t.x + 0.5, 0, t.y + 0.5)
 			_send({"t": "rally", "e": b, "x": int(rp.x * 1000), "y": int(rp.z * 1000)})
-			_marker_at(rp, Color(1.0, 0.85, 0.3))
 		return
 	var vills := _own_villagers()
 	match kind:
@@ -920,18 +1036,15 @@ func _issue(hit: Dictionary, attack_move: bool = false) -> void:
 			var e: int = hit["id"]
 			if world.is_enemy(LOCAL, world.e_owner[e]):
 				_send({"t": "attack", "u": units, "e": e})
-				_marker_at(Vector3(world.e_x[e] / 1000.0, 0, world.e_y[e] / 1000.0), Color(1.0, 0.35, 0.3))
 				return
 			var bld := _builders()
 			if kind == "building" and not bld.is_empty() and world.e_owner[e] == LOCAL:
 				_send({"t": "repair", "u": bld, "e": e})
-				_marker_at(Vector3(world.e_x[e] / 1000.0, 0, world.e_y[e] / 1000.0), Color(1.0, 0.85, 0.3))
 				_after_job(bld)
 				return
 		"node":
 			if not vills.is_empty():
 				_send({"t": "gather", "u": vills, "e": hit["id"]})
-				_marker_at(p, Color(1.0, 0.85, 0.3))
 				_move_rest(units, vills, p)
 				_after_job(vills)
 				return
@@ -939,7 +1052,6 @@ func _issue(hit: Dictionary, attack_move: bool = false) -> void:
 			if not vills.is_empty():
 				var t: Vector2i = hit["tile"]
 				_send({"t": "gather", "u": vills, "tx": t.x, "ty": t.y})
-				_marker_at(Vector3(t.x + 0.5, 0, t.y + 0.5), Color(1.0, 0.85, 0.3))
 				_move_rest(units, vills, p)
 				_after_job(vills)
 				return
@@ -952,7 +1064,6 @@ func _issue(hit: Dictionary, attack_move: bool = false) -> void:
 				var d: Dictionary = Defs.BUILDINGS[bt]
 				if world.players[LOCAL].can_afford(d["cost"]):
 					_send({"t": "build", "u": bld, "b": bt, "tx": world.e_tx[sk], "ty": world.e_ty[sk]})
-					_marker_at(Vector3(world.e_x[sk] / 1000.0, 0, world.e_y[sk] / 1000.0), Color(1.0, 0.85, 0.3))
 					hud.toast("Building a %s" % d["name"])
 				else:
 					hud.toast("A %s needs %s" % [d["name"], Defs.cost_text(d["cost"])])
@@ -963,7 +1074,6 @@ func _issue(hit: Dictionary, attack_move: bool = false) -> void:
 			attack_move = true
 	_send({"t": "move", "u": units, "x": clampi(int(p.x * 1000), 0, MAP_W * 1000 - 1),
 		"y": clampi(int(p.z * 1000), 0, MAP_H * 1000 - 1), "am": 1 if attack_move else 0})
-	_marker_at(p, Color(1.0, 0.4, 0.3) if attack_move else Color(0.55, 1.0, 0.9))
 
 
 ## Moves the non-villagers of a mixed selection.
@@ -1174,7 +1284,10 @@ func _fire_volley(p: Vector3) -> void:
 func _on_long_press(pos: Vector2) -> void:
 	if not running or placing >= 0:
 		return
-	var hit := _pick(pos)
+	_long_press_hit(_pick(pos))
+
+
+func _long_press_hit(hit: Dictionary) -> void:
 	if hit["kind"] == "ground" or hit["kind"] == "tree":
 		if not _own_military().is_empty() and GameConfig.tap_ground_moves:
 			_issue(hit, true)
@@ -1188,17 +1301,30 @@ func _on_long_press(pos: Vector2) -> void:
 	var id: int = hit.get("id", -1)
 	if id < 0:
 		return
+	# Preview: what the selection would do here, with a button to do it.
+	var act: Array = ["", Callable()]
+	var it := _intent(hit) if not _own_units().is_empty() else {}
+	var who := ""
+	if not it.is_empty() and it["verb"] != "Move":
+		var n := _own_units().size()
+		who = "Tapping it sends your %d selected to: %s" % [n, it["verb"]]
+		act = [it["verb"], func() -> void: _issue(hit)]
 	match hit["kind"]:
 		"unit":
-			_unit_tip(world.e_type[id], world.e_owner[id])
+			_unit_tip(world.e_type[id], world.e_owner[id], act)
 		"building":
-			_building_tip(world.e_type[id], world.e_owner[id])
+			_building_tip(world.e_type[id], world.e_owner[id], act)
 		"node":
 			var nd: Dictionary = Defs.NODES[world.e_type[id]]
-			hud.show_tip(nd["name"], ["%d %s left" % [world.e_prog[id] / Fx.ONE, Defs.RES_NAMES[Defs.SRC_RES[nd["src"]]]]])
+			var nl: Array = ["%d %s left" % [world.e_prog[id] / Fx.ONE, Defs.RES_NAMES[Defs.SRC_RES[nd["src"]]]]]
+			if int(nd["src"]) == Defs.SRC_HUNT:
+				nl.append("Settlers shoot it from range, then butcher it.")
+			if who != "":
+				nl.append(who)
+			hud.show_tip(nd["name"], nl, act[0], act[1])
 		"treasure":
 			hud.show_tip(Defs.TREASURES[world.e_type[id]]["name"], ["Reward: %s" % Defs.TREASURES[world.e_type[id]]["desc"],
-				"Defeat its guardians, then walk any unit onto it."])
+				"Defeat its guardians, then walk any unit onto it."], act[0], act[1])
 		"socket":
 			var k := world.socket_kind(id)
 			var lines := {"rail": "Aether Rail socket - a Station here earns gold and Renown from every caravan.",
@@ -1207,7 +1333,7 @@ func _on_long_press(pos: Vector2) -> void:
 			hud.show_tip("Socket", [lines[k]])
 
 
-func _unit_tip(ut: int, owner: int = LOCAL) -> void:
+func _unit_tip(ut: int, owner: int = LOCAL, act: Array = ["", Callable()]) -> void:
 	var d: Dictionary = Defs.UNITS[ut]
 	var lines: Array = [d["desc"]]
 	var atk := "Attack %d" % d["atk"]
@@ -1224,10 +1350,10 @@ func _unit_tip(ut: int, owner: int = LOCAL) -> void:
 	lines.append(cost)
 	if owner != LOCAL:
 		lines.push_front("Enemy" if owner < world.players.size() else "Wild")
-	hud.show_tip(d["name"], lines)
+	hud.show_tip(d["name"], lines, act[0], act[1])
 
 
-func _building_tip(bt: int, owner: int = LOCAL) -> void:
+func _building_tip(bt: int, owner: int = LOCAL, act: Array = ["", Callable()]) -> void:
 	var d: Dictionary = Defs.BUILDINGS[bt]
 	var fac := world.players[owner].faction if owner < world.players.size() else 0
 	var lines: Array = [d["desc"], "HP %d   Cost: %s" % [d["hp"], Defs.cost_text(d["cost"])]]
@@ -1235,7 +1361,7 @@ func _building_tip(bt: int, owner: int = LOCAL) -> void:
 		lines.append("+%d population" % d["pop"])
 	if int(d["age"]) > 1:
 		lines.append("Requires the %s Age" % Defs.AGE_NAMES[d["age"]])
-	hud.show_tip(Defs.building_name(bt, fac), lines)
+	hud.show_tip(Defs.building_name(bt, fac), lines, act[0], act[1])
 
 
 func _on_command_long(action: String, arg: int) -> void:
@@ -1491,11 +1617,46 @@ func _task_text(i: int) -> String:
 		SimWorld.TK_ATTACK:
 			return "Attacking"
 		SimWorld.TK_BUILD:
+			var t := world.e_target[i]
+			if t >= 0 and world.e_alive[t] == 1:
+				var nm := Defs.building_name(world.e_type[t], world.players[world.e_owner[t]].faction)
+				return ("Building a %s" if world.e_state[t] == SimWorld.BS_FOUNDATION else "Repairing the %s") % nm
 			return "Building"
 		SimWorld.TK_GATHER:
 			var src := world._gather_src(i)
-			return "Gathering %s" % Defs.RES_NAMES[Defs.SRC_RES[src]] if src >= 0 else "Gathering"
+			return _gather_verb(src, world.e_target[i]) if src >= 0 else "Gathering"
+		SimWorld.TK_GARRISON:
+			return "Sheltering"
 	return ""
+
+
+## "6 Settlers → Mining gold" lines for a group selection, biggest first.
+func _jobs_summary(ids: Array) -> String:
+	var tally := {}
+	for i in ids:
+		var key := "%d|%s" % [world.e_type[i], _task_text(i)]
+		tally[key] = int(tally.get(key, 0)) + 1
+	var keys := tally.keys()
+	keys.sort_custom(func(a: String, b: String) -> bool: return int(tally[a]) > int(tally[b]))
+	var lines: PackedStringArray = []
+	for k in keys.slice(0, 4):
+		var parts: PackedStringArray = (k as String).split("|", true, 1)
+		var n := int(tally[k])
+		var nm: String = Defs.UNITS[int(parts[0])]["name"]
+		lines.append("%d %s → %s" % [n, _plural(nm, n), parts[1]])
+	if keys.size() > 4:
+		lines.append("…and more")
+	return "\n".join(lines)
+
+
+func _plural(nm: String, n: int) -> String:
+	if n == 1:
+		return nm
+	if nm.ends_with("man"):
+		return nm.substr(0, nm.length() - 3) + "men"
+	if nm.ends_with("s") or nm.ends_with("x"):
+		return nm + "es"
+	return nm + "s"
 
 
 func _afford(cost: Array) -> Array:
@@ -1558,8 +1719,12 @@ func _refresh_selection_ui() -> void:
 				groups.append(["u%d" % t, counts[t]])
 				if counts[t] > counts[main_type]:
 					main_type = t
-			hud.show_selection({"title": "%d units" % ids.size(), "portrait": "u%d" % main_type,
-				"hp": float(hp) / maxf(mhp, 1), "hp_text": "%d / %d" % [hp, mhp], "groups": groups.slice(0, 6)})
+			var gtitle := "%d units" % ids.size()
+			if counts.size() == 1:
+				gtitle = "%d %s" % [ids.size(), _plural(Defs.UNITS[main_type]["name"], ids.size())]
+			hud.show_selection({"title": gtitle, "portrait": "u%d" % main_type,
+				"hp": float(hp) / maxf(mhp, 1), "hp_text": "%d / %d" % [hp, mhp], "groups": groups.slice(0, 6),
+				"info": _jobs_summary(ids)})
 		if own:
 			if not _own_villagers().is_empty():
 				for bt in Defs.BUILD_MENU:
@@ -1805,6 +1970,16 @@ func _apply_scripted_args() -> void:
 		if _args.has("focusjob"):
 			var fj := vs[clampi(int(_args["focusjob"]), 0, vs.size() - 1)]
 			rig.focus_on(Vector3(world.e_x[fj] / 1000.0, 0, world.e_y[fj] / 1000.0))
+		if _args.has("intentdemo"):
+			# Select every Settler and tap the gold mine: shows the badge.
+			_select(vs)
+			var mine: int = near.call(Defs.N_MINE)
+			var mp := Vector3(world.e_x[mine] / 1000.0, 0, world.e_y[mine] / 1000.0)
+			rig.focus_on(mp)
+			if _args["intentdemo"] == "preview":
+				_long_press_hit({"kind": "node", "id": mine, "point": mp})
+			else:
+				_issue({"kind": "node", "id": mine, "point": mp})
 	if _args.has("lineup"):
 		var hall := world._first_hall(LOCAL)
 		var hx := world.e_tx[hall] + 5

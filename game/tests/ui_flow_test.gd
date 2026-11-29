@@ -68,8 +68,13 @@ func _run() -> void:
 	await _frames(1)
 	var hit: Dictionary = m._pick(_screen_of(berry))
 	check(hit["kind"] == "node" and hit["id"] == berry, "picking finds the berry bush (%s)" % hit["kind"])
+	var it: Dictionary = m._intent(hit)
+	check(it.get("verb", "") == "Pick berries", "intent predicts 'Pick berries' (%s)" % it.get("verb", ""))
 	m._on_tap(_screen_of(berry), false)
+	check(m._badge.visible and m._badge.verb == "Pick berries", "tapping berries shows the action badge")
 	await _ticks(3)
+	check(m._task_text(vills[0]) == "Picking berries", "selection text names the job (%s)" % m._task_text(vills[0]))
+	check(m._jobs_summary(vills).begins_with("%d Settlers → Picking berries" % vills.size()), "group summary: %s" % m._jobs_summary(vills).split("\n")[0])
 	var gathering := 0
 	for v in vills:
 		if w.e_task[v] == SimWorld.TK_GATHER:
