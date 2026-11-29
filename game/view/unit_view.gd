@@ -32,6 +32,8 @@ var _prev_y := PackedInt32Array()
 var _cur_x := PackedInt32Array()
 var _cur_y := PackedInt32Array()
 var _yaw := PackedFloat32Array()
+var _idle_goal := PackedFloat32Array() ## idle units glance around
+var _idle_slot := PackedInt32Array()
 var _known := 0
 var _time := 0.0
 var _team_lin: Array[Color] = []
@@ -186,6 +188,8 @@ func snapshot() -> void:
 		_prev_x.resize(n)
 		_prev_y.resize(n)
 		_yaw.resize(n)
+		_idle_goal.resize(n)
+		_idle_slot.resize(n)
 		_cur_x.resize(n)
 		_cur_y.resize(n)
 		for i in range(_known, n):
@@ -195,6 +199,7 @@ func snapshot() -> void:
 			_cur_y[i] = world.e_y[i]
 			var cx := world.map.width * Fx.HALF
 			_yaw[i] = PI * 0.5 if world.e_x[i] < cx else -PI * 0.5
+			_idle_slot[i] = -1
 		_known = n
 	_prev_x = _cur_x
 	_prev_y = _cur_y
@@ -295,6 +300,8 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 			var dz := float(_cur_y[i] - _prev_y[i])
 			var moving := dx * dx + dz * dz > 300.0
 			var p := world_pos(i, alpha)
+			if moving or w.e_task[i] != SimWorld.TK_IDLE:
+				_idle_slot[i] = -1
 			if moving:
 				_yaw[i] = lerp_angle(_yaw[i], atan2(dx, dz), turn)
 			else:
@@ -309,6 +316,17 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 					var tx2 := w.e_tx[i] + 0.5 - p.x
 					var tz2 := w.e_ty[i] + 0.5 - p.z
 					_yaw[i] = lerp_angle(_yaw[i], atan2(tx2, tz2), turn)
+				elif w.e_task[i] == SimWorld.TK_IDLE and w.e_hp[i] > 0:
+					# Standing around: glance one way, then another, every few seconds.
+					var slot := int((_time + float(i % 17) * 0.7) / 6.5)
+					if _idle_slot[i] != slot:
+						if _idle_slot[i] < 0:
+							_idle_goal[i] = _yaw[i]
+						else:
+							var hsh := float((slot * 2654435761 + i * 40503) % 1000) / 1000.0
+							_idle_goal[i] = _idle_goal[i] + (hsh - 0.5) * 1.2
+						_idle_slot[i] = slot
+					_yaw[i] = lerp_angle(_yaw[i], _idle_goal[i], turn * 0.2)
 			var bob := 0.0
 			# Slight size variety so crowds don't look cloned.
 			var sv := 1.15 * (0.95 + fmod(i * 0.381966, 1.0) * 0.1)

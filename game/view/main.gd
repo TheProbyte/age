@@ -285,6 +285,11 @@ func _connect_signals() -> void:
 		get_tree().reload_current_scene())
 	touch.long_pressed.connect(_on_long_press)
 	unit_view.work_strike.connect(_on_work_strike)
+	structure_view.collapsed.connect(func(pos: Vector3, size: int) -> void:
+		effects.dust(pos, 8 + size * 3, 1.0 + size * 0.5)
+		if fog.is_visible(int(pos.x * 1000), int(pos.z * 1000)):
+			AudioManager.play("thud", pos, 2.0)
+			AudioManager.play("cannon", pos, -8.0))
 	touch.place_drag.connect(func(pos: Vector2) -> void:
 		if placing >= 0:
 			_set_place_tile(rig.ground_point(pos)))
@@ -644,14 +649,15 @@ func _fx_hunt(hunter: int, animal: int) -> void:
 		return
 	unit_view.on_shot(hunter)
 	var a := unit_view.world_pos(hunter, 1.0) + Vector3(0, 0.75, 0)
-	var b := Vector3(world.e_x[animal] / 1000.0, 0.5, world.e_y[animal] / 1000.0)
+	var b := structure_view.visual_pos(animal) + Vector3(0, 0.5, 0)
 	var bow := world.players[world.e_owner[hunter]].faction == Defs.F_KOSSAR
 	effects.tracer(a, b)
 	if not bow:
 		effects.smoke(a + (b - a).normalized() * 0.4, (b - a).normalized())
 	AudioManager.play("whoosh" if bow else "musket", a, -6.0)
-	structure_view.jolt(animal)
 	structure_view.startle(b)
+	structure_view.calm(animal)
+	structure_view.jolt(animal)
 
 
 ## A tool lands: chips, sparks or dust, a sound, and the target reacts.

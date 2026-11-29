@@ -16,7 +16,12 @@ var _ghost_type := -1
 var _flag: Node3D
 var _blades: Array[Node3D] = []
 var _rubble: Array = [] ## [Node3D, age]
+var _falling: Array = [] ## [Node3D, age, size]: buildings collapsing
 var _time := 0.0
+var _wild: Dictionary = {} ## elk id -> {off, goal, wait, speed}
+
+## A building fell (for dust and sound in main).
+signal collapsed(pos: Vector3, size: int)
 
 
 func setup(p_world: SimWorld) -> void:
@@ -82,8 +87,14 @@ func jolt(id: int) -> void:
 func startle(pos: Vector3, radius: float = 5.0) -> void:
 	for n in world.node_ids:
 		if world.e_alive[n] == 1 and world.e_type[n] == Defs.N_DEER and world.e_state[n] < SimWorld.HUNT_DOWN:
-			if Vector2(world.e_x[n] / 1000.0 - pos.x, world.e_y[n] / 1000.0 - pos.z).length() < radius:
+			var away := Vector2(world.e_x[n] / 1000.0 - pos.x, world.e_y[n] / 1000.0 - pos.z)
+			if away.length() < radius:
 				_jolt[n] = 0.2 + fmod(n * 0.37, 0.15)
+				var st := _wild_state(n)
+				var d := away.normalized() if away.length() > 0.01 else Vector2.RIGHT
+				st["goal"] = Vector3(d.x, 0, d.y) * 1.6
+				st["speed"] = 2.6
+				st["wait"] = 2.5
 
 
 ## Creates, updates and removes nodes to match the sim. Call once per frame.
@@ -99,9 +110,15 @@ func sync(delta: float) -> void:
 			if not alive:
 				if _nodes.has(id):
 					var old := _nodes[id] as Node3D
-					if w.e_alive[id] == 0 and w.e_kind[id] == Defs.K_BUILDING and old.visible:
-						_add_rubble(old.position, int(Defs.BUILDINGS[w.e_type[id]]["size"]))
-					old.queue_free()
+					if w.e_alive[id] == 0 and w.e_kind[id] == Defs.K_BUILDING and old.visible \
+							and w.e_state[id] != SimWorld.BS_FOUNDATION:
+						# Collapse: lean, sink and shake for a second, then rubble.
+						var sz := int(Defs.BUILDINGS[w.e_type[id]]["size"])
+						_falling.append([old, 0.0, sz])
+						collapsed.emit(old.position, sz)
+					else:
+						old.queue_free()
+					_wild.erase(id)
 					_nodes.erase(id)
 				continue
 			# Only show what the local player has scouted.
@@ -116,6 +133,21 @@ func sync(delta: float) -> void:
 	for b in _blades:
 		if is_instance_valid(b) and b.is_visible_in_tree():
 			b.rotation.z = _time * 0.8
+	var still: Array = []
+	for f in _falling:
+		var node: Node3D = f[0]
+		f[1] = float(f[1]) + delta
+		var t: float = f[1]
+		if t > 1.3:
+			_add_rubble(node.position, int(f[2]))
+			node.queue_free()
+			continue
+		var body := node.get_node("Body") as Node3D
+		var k := t / 1.3
+		body.position = Vector3(sin(t * 47.0) * 0.04 * (1.0 - k), -k * k * 1.6, 0)
+		body.rotation = Vector3(k * k * 0.35, 0, k * k * 0.22)
+		still.append(f)
+	_falling = still
 	var keep: Array = []
 	for r in _rubble:
 		r[1] = float(r[1]) + delta
@@ -189,14 +221,29 @@ func _update(id: int, root: Node3D) -> void:
 		var body: MeshInstance3D = root.get_node("Body")
 		var site: MeshInstance3D = root.get_node("Site")
 		if w.e_state[id] == SimWorld.BS_FOUNDATION:
+			# Stages: footing and scaffold first, then the walls rise in place
+			# with a fresh-timber line on top, and the roof closes last.
 			var frac := float(w.e_prog[id]) / float(Defs.BUILDINGS[w.e_type[id]]["time"])
+			if not body.has_meta("top"):
+				body.set_meta("top", body.mesh.get_aabb().end.y)
+			var top: float = body.get_meta("top")
+			var k := clampf((frac - 0.08) / 0.92, 0.0, 1.0)
 			site.visible = true
-			body.visible = frac > 0.02
-			body.scale = Vector3(1, maxf(frac, 0.02), 1)
-		else:
+			body.visible = k > 0.0
+			body.scale = Vector3.ONE
+			if not body.has_meta("building"):
+				body.set_meta("building", true)
+				for c in body.get_children():
+					(c as Node3D).visible = false
+			body.set_instance_shader_parameter("cut_y", 0.04 + (top + 0.05) * k)
+		elif body.has_meta("building") or site.visible:
 			site.visible = false
 			body.visible = true
 			body.scale = Vector3.ONE
+			body.remove_meta("building")
+			body.set_instance_shader_parameter("cut_y", 100.0)
+			for c in body.get_children():
+				(c as Node3D).visible = true
 	elif w.e_kind[id] == Defs.K_TREASURE:
 		var body: Node3D = root.get_node("Body")
 		body.position.y = 0.06 + sin(_time * 2.0 + id) * 0.04
@@ -216,12 +263,56 @@ func _update(id: int, root: Node3D) -> void:
 				body.position.y = 0.12
 				root.scale = Vector3.ONE * (0.55 + 0.45 * frac)
 			else:
-				# Grazing: lower the head now and then; jump when startled or hit.
-				var g := maxf(sin(_time * 0.6 + id * 1.7), 0.0)
+				# Grazing herd: amble between spots near the sim position, lower
+				# the head while standing, bolt away from gunshots. Visual only -
+				# the sim (and picking) use the node's real position.
+				var st := _wild_state(id)
+				var off: Vector3 = st["off"]
+				var goal: Vector3 = st["goal"]
+				var to := goal - off
+				var moving := to.length() > 0.05
+				if moving:
+					var step := minf(float(st["speed"]) * _dt, to.length())
+					off += to.normalized() * step
+					st["off"] = off
+					var yaw := atan2(to.x, to.z)
+					root.rotation.y = lerp_angle(root.rotation.y, yaw, minf(_dt * 6.0, 1.0))
+				else:
+					st["wait"] = float(st["wait"]) - _dt
+					if float(st["wait"]) <= 0.0:
+						var rng := RandomNumberGenerator.new()
+						rng.seed = hash(id * 7919 + int(_time * 10.0))
+						var a := rng.randf() * TAU
+						st["goal"] = Vector3(cos(a), 0, sin(a)) * rng.randf_range(0.0, 0.8)
+						st["speed"] = 0.35
+						st["wait"] = rng.randf_range(4.0, 11.0)
+				root.position = Vector3(w.e_x[id] / 1000.0, 0, w.e_y[id] / 1000.0) + off
+				var g := 0.0 if moving else maxf(sin(_time * 0.6 + id * 1.7), 0.0)
+				var gait := absf(sin(_time * 9.0 * float(st["speed"]))) * 0.05 if moving else 0.0
 				body.rotation = Vector3(g * 0.25, 0, 0)
-				body.position.y = absf(sin(jt * 9.0)) * 0.35 * jt / 0.35
+				body.position.y = absf(sin(jt * 9.0)) * 0.35 * jt / 0.35 + gait
 		if jt > 0.0:
 			_jolt[id] = maxf(jt - _dt, 0.0)
+
+
+## Where an entity is drawn (elk wander a little off their sim position).
+func visual_pos(id: int) -> Vector3:
+	if _nodes.has(id):
+		return (_nodes[id] as Node3D).position
+	return Vector3(world.e_x[id] / 1000.0, 0, world.e_y[id] / 1000.0)
+
+
+## The animal being shot stops where it is instead of bolting.
+func calm(id: int) -> void:
+	var st := _wild_state(id)
+	st["goal"] = st["off"]
+	st["wait"] = 3.0
+
+
+func _wild_state(id: int) -> Dictionary:
+	if not _wild.has(id):
+		_wild[id] = {"off": Vector3.ZERO, "goal": Vector3.ZERO, "wait": 2.0 + fmod(id * 1.37, 6.0), "speed": 0.35}
+	return _wild[id]
 
 
 # --- Placement ghost & rally flag ---------------------------------------------
