@@ -6,9 +6,40 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.6.1, ready for playtesting
+## Status: v0.7.0, ready for playtesting
 
-**v0.6.1**
+**v0.7.0**
+- **Clear orders:**
+  - Every command shows a label over its target ("Mine gold", "Hunt elk", "Chop wood",
+    "Build House", "Attack", "Move") with a ring sized to it.
+  - Long-press a target to preview what your selection would do, with a button to do it.
+  - The selection panel names each unit's job ("Picking berries", "Building a House").
+    Groups list it per job: "6 Settlers → Mining gold".
+- **Every job looks different:**
+  - Settlers carry the right tool for each job: axe, pick, basket, knife, hoe, hammer.
+  - Chopping makes trees shake and fall. Mining throws sparks and chips. Bushes rustle.
+    Farmers hoe, builders hammer. Each job has its own sounds.
+  - Hunting: Settlers shoot an elk from range, walk up once it's down, and kneel to
+    butcher it. Nearby elk bolt at the shot.
+- **Bigger touch targets (portrait first):**
+  - Taller top bar with bigger resource numbers.
+  - Six large bottom buttons: Idle, Army, Pathfinder, Town Hall, Box and Groups. Groups
+    pops up 1, 2 and 3; long-press a number to save.
+  - A tray with four large tiles per page, a bigger Done ✕, larger text and minimap.
+  - Phone landscape is scaled up the same way.
+  - Taps on resources reach further.
+- **Sizing settings:**
+  - The UI sizes itself from the screen density. Interface size is now an adjustment
+    from Auto.
+  - The FPS readout moved to Settings › Show FPS.
+  - Settings › Touch size check outlines every button with its size in millimetres.
+- **World:**
+  - Buildings rise in place under construction: scaffold, then walls going up, then roof.
+  - Destroyed buildings shake, lean and collapse into rubble.
+  - Elk wander around their grazing spot.
+  - Idle units look around.
+
+**v0.6.1****v0.6.1**
 - **Animation overhaul:**
   - Knees bend, and stride speed matches how fast each unit moves, so feet don't slide.
   - Runners lean forward.
