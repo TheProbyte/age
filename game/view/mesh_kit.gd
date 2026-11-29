@@ -921,6 +921,8 @@ static func outpost(team: Color) -> ArrayMesh:
 
 
 static func lodge(team: Color, tribe: int) -> ArrayMesh:
+	if v2:
+		return MeshKit2.lodge(team, tribe)
 	if tribe == 1:
 		return combine([
 			[box(Vector3(1.8, 0.15, 1.8)), at(Vector3(0, 0.07, 0)), Color("8d877a")],
@@ -957,6 +959,8 @@ static func station(team: Color) -> ArrayMesh:
 
 
 static func village(tribe: int) -> ArrayMesh:
+	if v2:
+		return MeshKit2.village(tribe)
 	var parts: Array = [[cyl(1.6, 1.6, 0.06, 12), at(Vector3(0, 0.03, 0)), Color("b89b6a")]]
 	if tribe == 1:
 		for pp in [Vector3(-0.7, 0, -0.6), Vector3(0.8, 0, -0.3), Vector3(-0.2, 0, 0.8)]:
@@ -1119,8 +1123,12 @@ static func kossar_building(type: int, team: Color) -> ArrayMesh:
 
 
 static func building_mesh_for(type: int, team: Color, faction: int) -> ArrayMesh:
-	if v2 and faction != Defs.F_KOSSAR:
-		var m2 := MeshKit2.building_mesh(type, team)
+	if v2:
+		var m2: ArrayMesh = null
+		if faction == Defs.F_KOSSAR:
+			m2 = MeshKit2.kossar_building(type, team)
+		if m2 == null:
+			m2 = MeshKit2.building_mesh(type, team)
 		if m2 != null:
 			return m2
 	if faction == Defs.F_KOSSAR and type in [Defs.B_TOWN_HALL, Defs.B_HOUSE, Defs.B_BARRACKS, Defs.B_STABLE, Defs.B_FOUNDRY]:

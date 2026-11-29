@@ -6,7 +6,31 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.5.3, ready for playtesting
+## Status: v0.6.0, ready for playtesting
+
+**v0.6.0: the Golden Frontier look**
+- **New models for every unit and building:**
+  - Soldiers have realistic proportions, uniform coats with facings and crossbelts, and
+    tricorns, shakos and steel helmets.
+  - Horses, ox teams and spoked-wheel gun carriages are rebuilt.
+  - Buildings are half-timbered, with stone footings and shingle or slate roofs. Team
+    color now shows on banners, shutters and ridges rather than whole roofs.
+  - The Kossar camp is felt yurts with lattice bands and horsetail standards, and the
+    native villages and lodges are rebuilt too.
+- **Golden Frontier lighting** is now the default: a warm, low sun with long shadows and a
+  muted palette. The older looks remain under Settings, then **Art style**.
+- **Iron & Oxblood UI:**
+  - Dark iron frames, oxblood leather cards and gold hairlines.
+  - Cinzel titles and Spectral text.
+  - Monochrome gold icons and square corners.
+  - Gold hotkey tabs on the PC command grid.
+
+![Golden Frontier, PC layout](docs/screenshots/v06-desktop.png)
+
+| | |
+|---|---|
+| ![Portrait](docs/screenshots/v06-portrait.png) | ![Phone landscape](docs/screenshots/v06-phone.png) |
+
 
 **v0.5.3**
 - **HUD polish:**
@@ -251,8 +275,8 @@ Never commit keystores.
 
 These fonts are under the SIL Open Font License 1.1. The licenses are in `game/ui/fonts/`.
 
-- **Fredoka** © The Fredoka Project Authors
-- **Cinzel Decorative** © Natanael Gama
+- **Spectral** © The Spectral Project Authors
+- **Cinzel** © The Cinzel Project Authors
 
 ## Layout
 

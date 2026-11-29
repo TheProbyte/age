@@ -4,6 +4,16 @@ extends RefCounted
 ## drawn into a rect on any CanvasItem.
 
 const INK := Color("3b2a14")
+## Icons drawn in their own colors; everything else is monochrome gold.
+const KEEP_COLOR: Array[String] = ["cancel", "mute", "aether", ""]
+static var _mono: ShaderMaterial = null
+
+
+static func mono_material() -> ShaderMaterial:
+	if _mono == null:
+		_mono = ShaderMaterial.new()
+		_mono.shader = load("res://ui/mono_icon.gdshader")
+	return _mono
 
 
 static func draw(ci: CanvasItem, name: String, r: Rect2, tint: Color = Color.WHITE) -> void:
@@ -209,10 +219,15 @@ class IconRect:
 		icon = p_icon
 		custom_minimum_size = Vector2(size, size)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_update_material()
 
 	func set_icon(n: String) -> void:
 		icon = n
+		_update_material()
 		queue_redraw()
+
+	func _update_material() -> void:
+		material = null if icon in Icons.KEEP_COLOR else Icons.mono_material()
 
 	func _draw() -> void:
 		if icon != "":

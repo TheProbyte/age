@@ -49,11 +49,17 @@ func _setup() -> void:
 	var wmat := MapView.world_material()
 	var team := UnitView.team_color(0)
 	var rows := [false, true]
-	var spacing := 1.35 if what == "units" else 5.2
+	var spacing: float = 1.35 if what == "units" else 5.2
 	var types: Array = [Defs.U_VILLAGER, Defs.U_FUSILIER, Defs.U_PIKEGUARD, Defs.U_CHASSEUR, Defs.U_PATHFINDER,
 		Defs.U_CUIRASSIER, Defs.U_FIELD_GUN, Defs.U_K_BOWMAN, Defs.U_K_SABER]
 	if what == "buildings":
 		types = [Defs.B_HOUSE, Defs.B_TOWN_HALL, Defs.B_BARRACKS]
+	var faction := int(_args.get("faction", "0"))
+	if _args.has("types"):
+		types = []
+		for t in str(_args["types"]).split(","):
+			types.append(int(t))
+	spacing = float(_args.get("spacing", str(spacing)))
 	if _args.has("row"):
 		rows = [str(_args["row"]) == "v2"]
 	for r in rows.size():
@@ -66,7 +72,12 @@ func _setup() -> void:
 				m.surface_set_material(0, umat)
 				mi.scale = Vector3.ONE * 1.15
 			else:
-				m = MeshKit.building_mesh_for(types[k], team, 0)
+				if types[k] == Defs.B_LODGE:
+					m = MeshKit.lodge(team, faction)
+				elif types[k] == Defs.B_VILLAGE:
+					m = MeshKit.village(faction)
+				else:
+					m = MeshKit.building_mesh_for(types[k], team, faction)
 				m.surface_set_material(0, wmat)
 			mi.mesh = m
 			var x := (k - (types.size() - 1) * 0.5) * spacing
@@ -76,7 +87,7 @@ func _setup() -> void:
 			rootn.add_child(mi)
 	var cam := Camera3D.new()
 	cam.fov = 24
-	var dist := 15.5 if what == "units" else 26.0
+	var dist: float = float(_args.get("dist", "15.5" if what == "units" else "26.0"))
 	var pitch := deg_to_rad(22.0)
 	cam.position = Vector3(0, sin(pitch) * dist + 0.6, cos(pitch) * dist)
 	rootn.add_child(cam)

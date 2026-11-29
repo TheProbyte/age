@@ -14,7 +14,7 @@ const PRESETS := {
 		"head": 0.17, "stretch": 1.0, "ink": 0.0, "tint": "ffffff", "pal_sat": 1.0, "clouds": 1.0,
 	},
 	"golden": {
-		"name": "Golden Frontier", "desc": "Warm late-afternoon light, muted earth tones, taller figures.",
+		"models": "v2", "name": "Golden Frontier", "desc": "Warm late-afternoon light, muted earth tones, taller figures.",
 		"sky": "c7b48c", "sun_rot": Vector3(-30, -52, 0), "sun": "ffcf8f", "sun_energy": 1.4,
 		"ambient": "93a6c4", "ambient_energy": 0.5, "shadow": 0.72,
 		"sat": 0.84, "contrast": 1.12, "bright": 0.98,
@@ -22,7 +22,7 @@ const PRESETS := {
 		"head": 0.145, "stretch": 1.1, "ink": 0.3, "tint": "f4e2b6", "pal_sat": 0.72, "clouds": 1.0,
 	},
 	"oldworld": {
-		"name": "Old World", "desc": "Overcast and grounded: soft light, desaturated greens, slate tones.",
+		"models": "v2", "name": "Old World", "desc": "Overcast and grounded: soft light, desaturated greens, slate tones.",
 		"sky": "a8b0b2", "sun_rot": Vector3(-62, -20, 0), "sun": "e6eaee", "sun_energy": 0.8,
 		"ambient": "b9c1c5", "ambient_energy": 0.85, "shadow": 0.38,
 		"sat": 0.7, "contrast": 1.08, "bright": 0.97,
@@ -30,7 +30,7 @@ const PRESETS := {
 		"head": 0.14, "stretch": 1.14, "ink": 0.2, "tint": "cdd5c4", "pal_sat": 0.6, "clouds": 0.6,
 	},
 	"storybook": {
-		"name": "Storybook Ink", "desc": "Parchment-toned grading with inked edges, like an illustrated map.",
+		"models": "v2", "name": "Storybook Ink", "desc": "Parchment-toned grading with inked edges, like an illustrated map.",
 		"sky": "efe2c4", "sun_rot": Vector3(-50, -35, 0), "sun": "fff4e0", "sun_energy": 1.1,
 		"ambient": "e2d6be", "ambient_energy": 0.65, "shadow": 0.5,
 		"sat": 0.88, "contrast": 1.04, "bright": 1.0,
@@ -39,7 +39,7 @@ const PRESETS := {
 		"grade": ["2a1e14", "fff4dc"],
 	},
 	"dusk": {
-		"name": "Aether Dusk", "desc": "Twilight blues and a low orange sun; Aether and lamps glow.",
+		"models": "v2", "name": "Aether Dusk", "desc": "Twilight blues and a low orange sun; Aether and lamps glow.",
 		"sky": "3c3a5c", "sun_rot": Vector3(-20, -62, 0), "sun": "ff9f62", "sun_energy": 1.45,
 		"ambient": "6c6cb8", "ambient_energy": 0.7, "shadow": 0.65,
 		"sat": 1.0, "contrast": 1.12, "bright": 0.95, "glow": true,
@@ -49,7 +49,7 @@ const PRESETS := {
 }
 const ORDER: Array[String] = ["toybox", "golden", "oldworld", "storybook", "dusk"]
 
-static var current := "toybox"
+static var current := "golden"
 
 
 static func get_style() -> Dictionary:

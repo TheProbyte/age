@@ -537,7 +537,7 @@ func _resize_round(b: Button, size: float) -> void:
 		var sb := b.get_theme_stylebox(st) as StyleBoxFlat
 		if sb != null:
 			sb = sb.duplicate()
-			sb.set_corner_radius_all(r)
+			sb.set_corner_radius_all(mini(r, T.MAX_RADIUS))
 			b.add_theme_stylebox_override(st, sb)
 	b.size = b.custom_minimum_size
 	for c in b.get_children():
@@ -790,13 +790,13 @@ func round_button(icon: String, size: float, cb: Callable, wood: bool = true) ->
 	b.focus_mode = Control.FOCUS_NONE
 	var r := int(size / 2)
 	if wood:
-		b.add_theme_stylebox_override("normal", T.box(T.WOOD, T.WOOD_DARK, 3, r, 5, 0))
-		b.add_theme_stylebox_override("hover", T.box(T.WOOD_LIGHT, T.WOOD_DARK, 3, r, 5, 0))
-		b.add_theme_stylebox_override("pressed", T.box(T.BRASS_DARK, T.BRASS, 3, r, 1, 0))
-		b.add_theme_stylebox_override("hover_pressed", T.box(T.BRASS_DARK, T.BRASS, 3, r, 1, 0))
+		b.add_theme_stylebox_override("normal", T.box(T.WOOD, T.LINE, 1, r, 3, 0))
+		b.add_theme_stylebox_override("hover", T.box(T.WOOD_LIGHT, T.BRASS, 1, r, 3, 0))
+		b.add_theme_stylebox_override("pressed", T.box(T.BRASS_DARK, T.BRASS, 1, r, 1, 0))
+		b.add_theme_stylebox_override("hover_pressed", T.box(T.BRASS_DARK, T.BRASS, 1, r, 1, 0))
 	else:
-		b.add_theme_stylebox_override("normal", T.box(T.PARCH, T.WOOD, 3, r, 5, 0))
-		b.add_theme_stylebox_override("hover", T.box(T.CREAM, T.WOOD, 3, r, 5, 0))
+		b.add_theme_stylebox_override("normal", T.box(T.PARCH, T.BRASS_DARK, 1, r, 3, 0))
+		b.add_theme_stylebox_override("hover", T.box(T.HOVER, T.BRASS, 1, r, 3, 0))
 		b.add_theme_stylebox_override("pressed", T.box(T.PARCH_DARK, T.BRASS_DARK, 3, r, 1, 0))
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -1010,7 +1010,7 @@ func _build_bottom_left() -> void:
 	h.add_theme_constant_override("separation", 10)
 	_sel_panel.add_child(h)
 	var pframe := PanelContainer.new()
-	pframe.add_theme_stylebox_override("panel", T.box(Color("d9c08a"), T.WOOD, 3, 12, 0, 2))
+	pframe.add_theme_stylebox_override("panel", T.box(T.FRAME, T.WOOD, 3, 12, 0, 2))
 	pframe.custom_minimum_size = Vector2(92, 92)
 	pframe.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	h.add_child(pframe)
@@ -1091,7 +1091,7 @@ func show_selection(data: Dictionary) -> void:
 		c.queue_free()
 	for g: Array in data.get("groups", []):
 		var slot := PanelContainer.new()
-		slot.add_theme_stylebox_override("panel", T.box(Color("d9c08a"), T.WOOD, 2, 8, 0, 1))
+		slot.add_theme_stylebox_override("panel", T.box(T.FRAME, T.WOOD, 2, 8, 0, 1))
 		_sel_groups.add_child(slot)
 		var tr := TextureRect.new()
 		tr.texture = Portraits.get_tex(g[0])
@@ -1291,7 +1291,7 @@ func _build_dock() -> void:
 	h.add_theme_constant_override("separation", 10)
 	strip.add_child(h)
 	var pframe := PanelContainer.new()
-	pframe.add_theme_stylebox_override("panel", T.box(Color("d9c08a"), T.WOOD, 2, 10, 0, 1))
+	pframe.add_theme_stylebox_override("panel", T.box(T.FRAME, T.WOOD, 2, 10, 0, 1))
 	pframe.custom_minimum_size = Vector2(66, 66)
 	pframe.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(pframe)
@@ -1379,7 +1379,7 @@ func _update_strip(data: Dictionary) -> void:
 	for k in mini(groups.size(), 4):
 		var g: Array = groups[k]
 		var slot := PanelContainer.new()
-		slot.add_theme_stylebox_override("panel", T.box(Color("d9c08a"), T.WOOD, 2, 8, 0, 1))
+		slot.add_theme_stylebox_override("panel", T.box(T.FRAME, T.WOOD, 2, 8, 0, 1))
 		_strip_groups.add_child(slot)
 		var tr := TextureRect.new()
 		tr.texture = Portraits.get_tex(g[0])
@@ -1523,8 +1523,8 @@ func show_start_menu(faction: int = 0) -> void:
 		tile.custom_minimum_size = Vector2(330, 128)
 		tile.focus_mode = Control.FOCUS_NONE
 		if f == faction:
-			tile.add_theme_stylebox_override("normal", T.box(T.CREAM, T.BRASS, 5, 14, 6, 8))
-			tile.add_theme_stylebox_override("hover", T.box(T.CREAM, T.BRASS, 5, 14, 6, 8))
+			tile.add_theme_stylebox_override("normal", T.box(T.HOVER, T.BRASS, 2, 4, 4, 8))
+			tile.add_theme_stylebox_override("hover", T.box(T.HOVER, T.BRASS, 2, 4, 4, 8))
 		tile.pressed.connect(func() -> void: show_start_menu(ff))
 		_block(tile)
 		var h := HBoxContainer.new()
@@ -1688,8 +1688,8 @@ func show_deck_builder(faction: int, keep: bool = false) -> void:
 		b.custom_minimum_size = Vector2(150, 80)
 		b.focus_mode = Control.FOCUS_NONE
 		if on:
-			b.add_theme_stylebox_override("normal", T.box(T.CREAM, T.BRASS, 5, 12, 4, 6))
-			b.add_theme_stylebox_override("hover", T.box(T.CREAM, T.BRASS, 5, 12, 4, 6))
+			b.add_theme_stylebox_override("normal", T.box(T.HOVER, T.BRASS, 2, 4, 4, 6))
+			b.add_theme_stylebox_override("hover", T.box(T.HOVER, T.BRASS, 2, 4, 4, 6))
 		else:
 			b.modulate = Color(1, 1, 1, 0.62)
 		b.pressed.connect(func() -> void:
@@ -1880,19 +1880,21 @@ class ShipButton:
 		queue_redraw()
 
 	func _draw() -> void:
-		var c := Vector2(42, 42)
+		var r := Rect2(6, 4, 72, 72)
 		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 160.0) if is_ready else 0.0
 		if is_ready:
-			draw_circle(c, 42 + pulse * 3.0, Color(1.0, 0.85, 0.4, 0.35))
-		draw_circle(c, 38, UITheme.WOOD_DARK)
-		draw_circle(c, 35, UITheme.PARCH if not en_route else UITheme.PARCH_SHADE)
-		draw_arc(c, 31, -PI * 0.5, -PI * 0.5 + TAU * frac, 48, UITheme.SKY if not is_ready else UITheme.BRASS, 6.0, true)
-		Icons.draw(self, "crate", Rect2(c - Vector2(20, 20), Vector2(40, 40)))
-		var font := UITheme.bold_font()
+			draw_rect(r.grow(3.0 + pulse * 2.0), Color(0.85, 0.65, 0.3, 0.35))
+		draw_rect(r, UITheme.WOOD if not en_route else UITheme.WOOD_DARK)
+		draw_rect(r, UITheme.BRASS if is_ready else UITheme.LINE, false, 1.5)
+		var bar := Rect2(r.position.x + 6, r.end.y - 10, (r.size.x - 12) * frac, 4)
+		draw_rect(Rect2(r.position.x + 6, r.end.y - 10, r.size.x - 12, 4), UITheme.WOOD_DARK)
+		draw_rect(bar, UITheme.BRASS if is_ready else UITheme.SKY)
+		Icons.draw(self, "crate", Rect2(r.get_center() - Vector2(20, 24), Vector2(40, 40)), Color(1, 0.92, 0.75))
+		var font := UITheme.title_font()
 		var text := "En route" if en_route else ("SHIP!" if is_ready else "Ship")
-		var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-		draw_string_outline(font, Vector2(c.x - tw * 0.5, 94), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, UITheme.WOOD_DARK)
-		draw_string(font, Vector2(c.x - tw * 0.5, 94), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UITheme.CREAM)
+		var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		draw_string_outline(font, Vector2(42 - tw * 0.5, 94), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, UITheme.WOOD_DARK)
+		draw_string(font, Vector2(42 - tw * 0.5, 94), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UITheme.CREAM)
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -1977,11 +1979,11 @@ class CommandTile:
 			bl.add_theme_stylebox_override("normal", TT.box(TT.BRASS_DARK, TT.WOOD_DARK, 2, 12, 0, 0))
 			add_child(bl)
 		if c.has("key"):
-			var kl := TT.label(c["key"], 11, TT.CREAM, TT.bold_font())
+			var kl := TT.label(c["key"], 11, TT.WOOD_DARK, TT.bold_font())
 			kl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			kl.custom_minimum_size = Vector2(18, 18)
 			kl.position = Vector2(3, 3)
-			kl.add_theme_stylebox_override("normal", TT.box(TT.WOOD, TT.WOOD_DARK, 1, 5, 0, 0))
+			kl.add_theme_stylebox_override("normal", TT.box(TT.BRASS, TT.BRASS_DARK, 1, 2, 0, 0))
 			kl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			add_child(kl)
 		if c.get("cancel", false):

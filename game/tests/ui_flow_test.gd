@@ -9,6 +9,7 @@ var _main: Node
 
 func _init() -> void:
 	GameConfig.skip_menu = true
+	GameConfig.map_seed = 4242 # deterministic layout for screen-space picks
 	var scene: PackedScene = load("res://main.tscn")
 	_main = scene.instantiate()
 	root.add_child(_main)
