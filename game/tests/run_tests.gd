@@ -34,6 +34,7 @@ func _init() -> void:
 	_test_formations()
 	_test_map_types()
 	_test_ground()
+	_test_wildlife()
 	_test_save_load()
 	_test_determinism()
 	if not _quick:
@@ -1138,3 +1139,93 @@ func _test_ground() -> void:
 	var st2: Vector2i = flat.starts[0]
 	check(absf(Ground.at(st2.x + 0.5, st2.y + 0.5)) < 0.001, "flat maps keep the ground at zero")
 	Ground.w = 0
+
+
+func _test_wildlife() -> void:
+	print("Wildlife")
+	var want := {MapGen.EXPANSE: [Defs.N_DEER, Defs.N_TURKEY], MapGen.PRAIRIE: [Defs.N_BISON, Defs.N_TURKEY],
+		MapGen.FROZEN: [Defs.N_CARIBOU, Defs.N_MOOSE]}
+	for t: int in want:
+		var m := MapGen.build(t, 112, 112, 5)
+		var kinds := {}
+		for sp: Array in m.node_spawns:
+			kinds[int(sp[0])] = true
+		var ok := true
+		for k: int in want[t]:
+			ok = ok and kinds.has(k)
+		check(ok, "%s has its own game animals" % MapGen.NAMES[t])
+	check(int(Defs.NODES[Defs.N_BISON]["amount"]) == 800 and int(Defs.NODES[Defs.N_TURKEY]["amount"]) == 200,
+		"a bison carries 800 food, a turkey 200")
+	# A Settler hunts a bison like an elk: shoots it, then butchers it.
+	var m2 := MapGen.build(MapGen.PRAIRIE, 112, 112, 5)
+	var w := SimWorld.new(m2, 7)
+	w.setup_skirmish(2, [0, 1], [Defs.FACTIONS[0]["deck"], Defs.FACTIONS[1]["deck"]])
+	var hall := w._first_hall(0)
+	var bison := -1
+	var bd := 1 << 60
+	for n in w.node_ids:
+		if w.e_type[n] == Defs.N_BISON and w.dist_to(n, w.e_x[hall], w.e_y[hall]) < bd:
+			bd = w.dist_to(n, w.e_x[hall], w.e_y[hall])
+			bison = n
+	var v := -1
+	for i in w.entity_count:
+		if w.e_alive[i] == 1 and w.e_owner[i] == 0 and w.e_kind[i] == Defs.K_UNIT and Defs.is_villager(w.e_type[i]):
+			v = i
+			break
+	w.queue_command({"t": "gather", "p": 0, "u": [v], "e": bison}, w.tick)
+	var food0: int = w.players[0].res[0]
+	for _k in 900:
+		w.step()
+	check(w.e_state[bison] == SimWorld.HUNT_DOWN and w.players[0].res[0] > food0, "a Settler hunts a bison and brings back food")
+	# Wolf packs patrol their loop; bears keep to their grove.
+	var wolves: Array = w.prowl.keys()
+	check(wolves.size() >= 6, "wolf packs roam the map (%d wolves)" % wolves.size())
+	var bears := 0
+	for i in w.entity_count:
+		if w.e_alive[i] == 1 and w.e_owner[i] == Defs.WILD and w.e_type[i] == Defs.U_BEAR and not w.prowl.has(i):
+			bears += 1
+	check(bears >= 2, "a bear guards a berry grove on each side")
+	var wf: int = wolves[0]
+	var x0 := w.e_x[wf]
+	var y0 := w.e_y[wf]
+	var far := 0
+	for _k in 1500:
+		w.step()
+		far = maxi(far, Fx.length(w.e_x[wf] - x0, w.e_y[wf] - y0))
+	check(far > 6000, "a wolf pack moves along its loop (%.1f tiles)" % (far / 1000.0))
+	for i in w.entity_count:
+		if w.e_alive[i] == 1 and w.e_owner[i] == Defs.WILD and w.prowl.has(i):
+			var dmin := 1 << 60
+			for st: Vector2i in w.map.starts:
+				dmin = mini(dmin, Fx.length(w.e_x[i] - st.x * Fx.ONE, w.e_y[i] - st.y * Fx.ONE))
+			if dmin < 18000:
+				far = -1
+	check(far >= 0, "wolves keep well away from the bases")
+	# A wolf attacks a Settler that wanders into its range.
+	var lone := w.e_x[wf] / Fx.ONE
+	var spot := w.map.nearest_passable(lone + 2, w.e_y[wf] / Fx.ONE)
+	w.queue_command({"t": "spawn", "p": 0, "n": 1, "x": spot.x, "y": spot.y, "ut": Defs.U_VILLAGER}, w.tick)
+	var bitten := false
+	for _k in 120:
+		w.step()
+		for ev: Array in w.events:
+			if ev[0] == "shot" and w.e_owner[int(ev[1])] == Defs.WILD and w.e_kind[int(ev[2])] == Defs.K_UNIT and w.e_owner[int(ev[2])] == 0:
+				bitten = true
+	check(bitten, "a wolf attacks a Settler that comes too close")
+	# Aether-touched guardians keep the richest treasures.
+	var found := false
+	for t in [MapGen.EXPANSE, MapGen.HIGHLANDS, MapGen.FROZEN]:
+		var m3 := MapGen.build(t, 144, 144, 3)
+		var w3 := SimWorld.new(m3, 3)
+		w3.setup_skirmish(2, [0, 1], [Defs.FACTIONS[0]["deck"], Defs.FACTIONS[1]["deck"]])
+		for i in w3.entity_count:
+			if w3.e_alive[i] == 1 and (w3.e_type[i] == Defs.U_GLOWSTAG or w3.e_type[i] == Defs.U_CRYSTALBACK) and w3.e_kind[i] == Defs.K_UNIT:
+				found = true
+	check(found, "Glowstags and Crystalbacks guard the richest treasures")
+	# Saves keep the packs on their loops.
+	var data := SaveGame.capture(w, [])
+	var w2: SimWorld = SaveGame.restore(bytes_to_var(var_to_bytes(data)))["world"]
+	for _k in 600:
+		w.step()
+		w2.step()
+	check(w2.state_hash() == w.state_hash(), "a restored game keeps the wolves on the same loops")

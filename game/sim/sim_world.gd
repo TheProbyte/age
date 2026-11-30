@@ -35,6 +35,7 @@ const HUNT_DOWN := 2
 const HIGH_GROUND_SIGHT := 2 ## extra tiles of sight on high ground
 const HUNT_RANGE := 4000
 const HUNT_CD := 12
+const PROWL_WAIT := 420 ## ticks a wolf pack rests at each point of its loop
 
 # Movement modes
 const MV_NONE := 0
@@ -199,6 +200,9 @@ var building_ids: Array[int] = []
 var treasure_ids: Array[int] = []
 var socket_ids: Array[int] = []
 var treasure_guards: Dictionary = {} ## treasure id -> Array[int] guardian ids
+## Prowling predators: unit id -> [route (PackedInt32Array of x, y milli
+## pairs), current leg, tick of the next leg].
+var prowl: Dictionary = {}
 var lodge_tribe: Dictionary = {} ## lodge building id -> tribe index
 var village_tribe: Dictionary = {} ## native village building id -> tribe index
 var garrison: Dictionary = {} ## Town Hall id -> Array[int] sheltered villagers
@@ -288,6 +292,7 @@ func setup_skirmish(num_players: int = 2, factions: Array = [], decks: Array = [
 	_setup_rail()
 	for t in map.treasure_spawns:
 		_add_treasure(t[0], t[1], t[2])
+	_add_predators()
 	for p in num_players:
 		var s := map.starts[p]
 		var hall := add_building(p, Defs.B_TOWN_HALL, s.x - 2, s.y - 2, true)
@@ -1831,6 +1836,54 @@ func _think_idle(i: int) -> void:
 		if e_owner[i] != Defs.WILD: # guardians keep their lair as home
 			e_ax[i] = e_x[i]
 			e_ay[i] = e_y[i]
+	elif prowl.has(i) and tick >= int(prowl[i][2]):
+		_next_prowl_leg(i)
+
+
+## Wolf packs and lone bears from the map. Pack members share a loop, each a
+## little apart, and set off along it together.
+func _add_predators() -> void:
+	var n := 0
+	for pd: Array in map.predators:
+		var dv: Vector2i = RING64[(n * 23) % 64]
+		var ox := dv.x * 7 / 10
+		var oy := dv.y * 7 / 10
+		var t := map.nearest_passable(int(pd[1]), int(pd[2]))
+		var at := _spread(t, ox, oy)
+		var g := add_unit(Defs.WILD, int(pd[0]), at.x, at.y)
+		e_ax[g] = e_x[g]
+		e_ay[g] = e_y[g]
+		var route: Array = pd[3]
+		if route.size() >= 2:
+			var pk := PackedInt32Array()
+			for p: Vector2i in route:
+				var q := _spread(p, ox, oy)
+				pk.append(q.x)
+				pk.append(q.y)
+			prowl[g] = [pk, 0, tick + PROWL_WAIT / 2]
+		n += 1
+
+
+## A tile's center nudged by (ox, oy) milli-tiles, unless that would land on
+## blocked ground (a cliff, rock or water next to it).
+func _spread(tile: Vector2i, ox: int, oy: int) -> Vector2i:
+	var x := tile.x * Fx.ONE + Fx.HALF
+	var y := tile.y * Fx.ONE + Fx.HALF
+	if map.passable_milli(x + ox, y + oy):
+		return Vector2i(x + ox, y + oy)
+	return Vector2i(x, y)
+
+
+func _next_prowl_leg(i: int) -> void:
+	var pr: Array = prowl[i]
+	var route: PackedInt32Array = pr[0]
+	var leg := (int(pr[1]) + 1) % (route.size() / 2)
+	pr[1] = leg
+	pr[2] = tick + PROWL_WAIT
+	e_ax[i] = route[leg * 2]
+	e_ay[i] = route[leg * 2 + 1]
+	e_task[i] = TK_MOVE
+	nav_to(i, e_ax[i], e_ay[i], 600)
 
 
 func _think_amove(i: int) -> void:
@@ -1980,7 +2033,7 @@ func _think_gather(i: int) -> void:
 			_set_idle(i)
 		return
 	var tgt := e_target[i]
-	if tgt != NO_ID and e_kind[tgt] == Defs.K_RESOURCE and e_type[tgt] == Defs.N_DEER and e_state[tgt] < HUNT_DOWN:
+	if tgt != NO_ID and e_kind[tgt] == Defs.K_RESOURCE and Defs.is_hunt(e_type[tgt]) and e_state[tgt] < HUNT_DOWN:
 		# Shoot the animal from range first; butcher it once it's down.
 		if dist_to(tgt, e_x[i], e_y[i]) > HUNT_RANGE:
 			if e_mv[i] == MV_NONE or e_repath[i] <= tick:
@@ -2193,7 +2246,7 @@ func _spot_count(t: int) -> int:
 	if e_kind[t] == Defs.K_BUILDING:
 		return 4 * int(Defs.BUILDINGS[e_type[t]]["size"]) + 4
 	var sz := int(Defs.NODES[e_type[t]]["size"])
-	if e_type[t] == Defs.N_DEER:
+	if Defs.is_hunt(e_type[t]):
 		return 5
 	return 6 if sz <= 1 else 12
 
@@ -2959,6 +3012,7 @@ func _kill(i: int) -> void:
 			_release_order(i)
 			paths.erase(i)
 			path_i.erase(i)
+			prowl.erase(i)
 			if e_owner[i] < players.size():
 				players[e_owner[i]].losses += 1
 		Defs.K_BUILDING:

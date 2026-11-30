@@ -674,21 +674,35 @@ static func _place_things(c: Ctx) -> void:
 	for k in 5:
 		berries.append(Vector2i(s0.x + 6 + (k % 3) * 2, s0.y - 8 - (k / 3) * 2))
 	add_group.call(Defs.N_BERRY, berries, 0, true)
+	# Game animals per biome: elk and turkeys (Verdant), bison (Prairie),
+	# caribou and moose (Frost).
+	var home_kind := Defs.N_DEER
+	var home_n := 8
+	var herd_kinds: Array = [Defs.N_DEER, Defs.N_TURKEY, Defs.N_DEER]
+	var herd_n: Array = [6, 7, 6]
+	if c.type == PRAIRIE:
+		home_kind = Defs.N_BISON
+		home_n = 4
+		herd_kinds = [Defs.N_BISON, Defs.N_BISON, Defs.N_TURKEY, Defs.N_BISON, Defs.N_BISON]
+		herd_n = [5, 5, 7, 5, 5]
+	elif c.type == FROZEN:
+		home_kind = Defs.N_CARIBOU
+		herd_kinds = [Defs.N_MOOSE, Defs.N_CARIBOU, Defs.N_MOOSE]
+		herd_n = [4, 6, 4]
 	var deer: Array = []
-	for k in 8:
+	for k in home_n:
 		deer.append(Vector2i(s0.x + 8 + (k % 4) * 2, s0.y + 8 + (k / 4) * 2))
-	add_group.call(Defs.N_DEER, deer, 0, true)
+	add_group.call(home_kind, deer, 0, true)
 	var mines: Array = [Vector2i(s0.x - 7, s0.y - 4), Vector2i(s0.x + 16, s0.y + 22), Vector2i(s0.x + 18, s0.y - 24), Vector2i(half - c.sc(6), h / 2 - c.sc(10))]
 	if c.type == HIGHLANDS:
 		mines.append_array([Vector2i(half - c.sc(14), h / 2 + c.sc(8)), Vector2i(half - c.sc(10), h / 2 - c.sc(24))])
 	add_group.call(Defs.N_MINE, mines, 2)
-	var herds := 3 + (2 if c.type == PRAIRIE else 0)
-	for k in herds:
+	for k in herd_kinds.size():
 		var aim := Vector2i(c.rng.range_int(s0.x + 14, half - 6), c.rng.range_int(c.sc(14), h - c.sc(14)))
 		var cells: Array = []
-		for j in 6:
+		for j in int(herd_n[k]):
 			cells.append(aim + Vector2i((j % 3) * 2, (j / 3) * 2))
-		add_group.call(Defs.N_DEER, cells, 0)
+		add_group.call(int(herd_kinds[k]), cells, 0)
 	if c.type == LAKES:
 		for k in 2:
 			var aim := Vector2i(c.sc(44) + c.sc(10), h / 2 + (c.sc(-14) if k == 0 else c.sc(14)))
@@ -715,6 +729,72 @@ static func _place_things(c: Ctx) -> void:
 			if at.x >= 0:
 				_clear_disc(c, at.x, at.y, 2, true)
 				m.treasure_spawns.append([t, at.x, at.y])
+	_place_predators(c, add_group)
+
+
+## Wolf packs that patrol a loop out in the wilds (two per side on Frozen
+## Pass), and a bear guarding a wild berry grove on each side. Everything is
+## mirrored for fairness and kept well away from both bases.
+static func _place_predators(c: Ctx, add_group: Callable) -> void:
+	var m := c.m
+	var h := c.h
+	var half := c.w / 2
+	m.predators = []
+	var dens: Array = [Vector2i(half - c.sc(12), h / 2 - c.sc(34))]
+	if c.type == FROZEN:
+		dens.append(Vector2i(half - c.sc(16), h / 2 + c.sc(36)))
+	for den: Vector2i in dens:
+		var loop: Array[Vector2i] = []
+		for off: Vector2i in [Vector2i(0, 0), Vector2i(c.sc(10), c.sc(6)), Vector2i(c.sc(4), c.sc(16)), Vector2i(-c.sc(8), c.sc(8))]:
+			var p := _reachable_near(c, den + off)
+			if p.x >= 0 and _far_from_bases(c, p, 30):
+				loop.append(p)
+		if loop.size() < 2:
+			continue
+		for side in 2:
+			var route: Array[Vector2i] = []
+			for p: Vector2i in loop:
+				route.append(p if side == 0 else c.mirror(p))
+			for k in 3:
+				m.predators.append([Defs.U_WOLF, route[0].x, route[0].y, route])
+	# A wild berry grove with its bear (Great Lakes already has shore groves).
+	var grove := Vector2i(c.sc(44) + c.sc(10), h / 2 - c.sc(14)) if c.type == LAKES \
+			else Vector2i(half - c.sc(20), h / 2 + c.sc(18))
+	if c.type != LAKES:
+		var before := m.node_spawns.size()
+		var cells: Array = []
+		for j in 4:
+			cells.append(grove + Vector2i((j % 2) * 2, (j / 2) * 2))
+		add_group.call(Defs.N_BERRY, cells, 0)
+		if m.node_spawns.size() > before:
+			var first: Array = m.node_spawns[before]
+			grove = Vector2i(int(first[1]), int(first[2]))
+	var lair := _reachable_near(c, grove + Vector2i(1, 1))
+	if lair.x >= 0 and _far_from_bases(c, lair, 26):
+		for side in 2:
+			var at := lair if side == 0 else c.mirror(lair)
+			var none: Array[Vector2i] = []
+			m.predators.append([Defs.U_BEAR, at.x, at.y, none])
+
+
+## The nearest walkable tile joined to the bases, within 6 tiles, or (-1, -1).
+static func _reachable_near(c: Ctx, p: Vector2i) -> Vector2i:
+	for r in 7:
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if maxi(absi(dx), absi(dy)) != r:
+					continue
+				var q := p + Vector2i(dx, dy)
+				if c.inb(q.x, q.y) and c.reach[c.i(q.x, q.y)] == 1 and c.m.terrain[c.i(q.x, q.y)] == SimMap.T_GRASS:
+					return q
+	return Vector2i(-1, -1)
+
+
+static func _far_from_bases(c: Ctx, p: Vector2i, d: int) -> bool:
+	for st: Vector2i in [c.s0, c.s1]:
+		if (p.x - st.x) * (p.x - st.x) + (p.y - st.y) * (p.y - st.y) < d * d:
+			return false
+	return true
 
 
 ## Every walkable area joins the bases: small pockets become forest, bigger

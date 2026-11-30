@@ -177,6 +177,8 @@ const U_AETHER_BATTERY := 21
 const U_THUNDER_WAGON := 22
 const U_IRON_LEGION := 23
 const U_STORM_RIDER := 24
+const U_GLOWSTAG := 25 ## Aether-touched treasure guardian
+const U_CRYSTALBACK := 26 ## Aether-touched treasure guardian
 
 ## atk: damage per hit. rng: attack range (0 = melee contact).
 ## cd: ticks between attacks. mdmg: melee damage ranged units use up close.
@@ -372,6 +374,20 @@ const UNITS: Array[Dictionary] = [
 		"mult": {T_SKIRM: 200, T_ARTILLERY: 250, T_VILLAGER: 150, T_LCAV: 150, T_BUILDING: 100},
 		"rr": 30, "mr": 10, "los": 10000, "age": 99, "glow": true,
 		"desc": "Lightning-crowned rider born of the Surge.",
+	},
+	{
+		"name": "Glowstag", "short": "Glowstag", "tags": T_BEAST, "hp": 620,
+		"speed": 240, "radius": 340, "cost": [160, 0, 0], "pop": 0, "time": 0,
+		"atk": 30, "rng": 0, "cd": 14, "mdmg": 30, "mult": {T_VILLAGER: 150},
+		"rr": 25, "mr": 15, "los": 5500, "age": 99, "glow": true,
+		"desc": "An Aether-touched stag guarding an ancient shrine.",
+	},
+	{
+		"name": "Crystalback", "short": "Crystalback", "tags": T_BEAST, "hp": 1100,
+		"speed": 175, "radius": 430, "cost": [260, 0, 0], "pop": 0, "time": 0,
+		"atk": 42, "rng": 0, "cd": 16, "mdmg": 42, "mult": {},
+		"rr": 35, "mr": 25, "los": 5500, "age": 99, "glow": true,
+		"desc": "A great bear with Aether crystals in its back. It guards the richest relics.",
 	},
 ]
 
@@ -598,9 +614,9 @@ const TREASURES: Array[Dictionary] = [
 	{"name": "Abandoned Wagon", "guards": [[U_WOLF, 2]], "res": [0, 120, 0], "desc": "120 Wood"},
 	{"name": "Trapper's Cache", "guards": [[U_WOLF, 2]], "res": [120, 0, 0], "desc": "120 Food"},
 	{"name": "Bandit Hoard", "guards": [[U_BANDIT, 3]], "res": [0, 0, 150], "desc": "150 Gold"},
-	{"name": "Ancient Shrine", "guards": [[U_BEAR, 1], [U_WOLF, 2]], "renown": 150, "desc": "150 Renown"},
+	{"name": "Ancient Shrine", "guards": [[U_GLOWSTAG, 1], [U_WOLF, 2]], "renown": 200, "desc": "200 Renown"},
 	{"name": "Lost Settlers", "guards": [[U_BANDIT, 2], [U_WOLF, 1]], "units": [[U_VILLAGER, 2]], "desc": "2 Settlers"},
-	{"name": "Relic of the Ancients", "guards": [[U_BEAR, 2], [U_BANDIT, 2]],
+	{"name": "Relic of the Ancients", "guards": [[U_CRYSTALBACK, 1], [U_BEAR, 1], [U_BANDIT, 1]],
 		"gather": {SRC_BERRY: 8, SRC_HUNT: 8, SRC_MILL: 8, SRC_TREE: 8, SRC_MINE: 8, SRC_PLANT: 8}, "desc": "+8% all gathering"},
 ]
 
@@ -614,14 +630,29 @@ const RAIL_UPGRADE_COST: Array = [[0, 0, 0], [0, 0, 0], [0, 400, 200], [0, 700, 
 
 # --- Resource nodes -----------------------------------------------------------
 const N_BERRY := 0
-const N_DEER := 1
+const N_DEER := 1 ## elk
 const N_MINE := 2
+const N_TURKEY := 3
+const N_BISON := 4
+const N_MOOSE := 5
+const N_CARIBOU := 6
 
+## Game animals (src SRC_HUNT) each carry their own food, as in AoE3:
+## turkey 200, elk and caribou 300, moose 400, bison 800.
 const NODES: Array[Dictionary] = [
 	{"name": "Berry Bush", "src": SRC_BERRY, "amount": 350, "size": 1, "blocks": true},
 	{"name": "Elk", "src": SRC_HUNT, "amount": 300, "size": 1, "blocks": false},
 	{"name": "Gold Mine", "src": SRC_MINE, "amount": 3000, "size": 2, "blocks": true},
+	{"name": "Turkey", "src": SRC_HUNT, "amount": 200, "size": 1, "blocks": false},
+	{"name": "Bison", "src": SRC_HUNT, "amount": 800, "size": 1, "blocks": false},
+	{"name": "Moose", "src": SRC_HUNT, "amount": 400, "size": 1, "blocks": false},
+	{"name": "Caribou", "src": SRC_HUNT, "amount": 300, "size": 1, "blocks": false},
 ]
+
+
+## True for animals that are hunted (shot first, then butchered).
+static func is_hunt(node_type: int) -> bool:
+	return int(NODES[node_type]["src"]) == SRC_HUNT
 
 # --- Capital cards ------------------------------------------------------------
 ## Effects: res [f,w,g] | units [[type, n], ...] | gather {src: pct}

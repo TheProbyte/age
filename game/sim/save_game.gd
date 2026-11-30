@@ -4,7 +4,7 @@ extends RefCounted
 ## memory. Restoring is instant (no replay), and a restored game continues
 ## exactly as the original would have (tests check this with state hashes).
 
-const VERSION := 3
+const VERSION := 4
 const PATH := "user://autosave.save"
 
 const WORLD_FIELDS: Array[String] = [
@@ -13,7 +13,7 @@ const WORLD_FIELDS: Array[String] = [
 	"e_state", "e_flags", "e_target", "e_tx", "e_ty", "e_cd", "e_order", "e_gx", "e_gy", "e_reach",
 	"e_ax", "e_ay", "e_prog", "e_repath", "e_radius", "e_stance",
 	"paths", "path_i", "queues", "rally", "repeat", "wall_tiles", "gate_tiles", "wall_seg", "next_wall_line", "breaching", "work_spot", "field_tiles", "face_dir", "hold_at", "nav_fail", "town_halls", "node_ids", "building_ids", "treasure_ids",
-	"socket_ids", "treasure_guards", "lodge_tribe", "village_tribe", "garrison", "garrison_prev",
+	"socket_ids", "treasure_guards", "prowl", "lodge_tribe", "village_tribe", "garrison", "garrison_prev",
 	"rail_level", "next_order_id", "pending", "_seq", "_deferred", "_snap_mask", "_snap_ver", "_snap_tick",
 	"vis", "explored", "seen_buildings",
 ]

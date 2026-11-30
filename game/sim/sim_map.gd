@@ -33,6 +33,9 @@ var starts: Array[Vector2i] = []
 var node_spawns: Array = []
 ## Treasure spawns: [treasure type, tile x, tile y].
 var treasure_spawns: Array = []
+## Wild predators: [unit type, tile x, tile y, patrol route (Array[Vector2i],
+## empty for a lair-keeper)].
+var predators: Array = []
 ## Native villages: [tribe, village tx, ty, socket tx, ty].
 var villages: Array = []
 ## Aether Rail polyline (tile coordinates) and station sockets (top-left).
