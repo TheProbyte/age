@@ -6,7 +6,17 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.15.1, ready for playtesting
+## Status: v0.15.2, ready for playtesting
+
+**v0.15.2: animals rebuilt** (an in-game update)
+- Elk, caribou, moose, bison, turkeys, wolves, bears, the Glowstag, the Crystalback
+  and every cavalry horse share one rig: four legs that bend at the knee and hock, a
+  neck and head, and a tail (`view/beast_kit.gd`, `view/beast_rig.gdshaderinc`).
+- They walk with a four-beat step, trot on diagonal pairs and gallop when they bolt
+  or charge. Grazing animals lower their heads, turkeys peck, tails swish, and wolves
+  and bears lunge to bite. A shot animal stumbles and falls onto its side.
+- `game/tools/beast_sheet.gd` renders every animal in each gait (and a stride
+  filmstrip with `--strip`).
 
 **v0.15.1**
 - In-game updates now come straight from this repository (`updates/`), so no GitHub

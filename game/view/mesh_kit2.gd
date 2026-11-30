@@ -274,30 +274,7 @@ static func steppe_archer() -> ArrayMesh:
 # --- Horses and riders ----------------------------------------------------------
 
 static func _horse(coat: Color) -> Array:
-	var dark := coat.darkened(0.45)
-	var parts: Array = []
-	for lx in [-0.12, 0.12]:
-		for lz in [-0.3, 0.3]:
-			var grp: int = K.P_HOOF_A if (lx < 0.0) == (lz > 0.0) else K.P_HOOF_B
-			var hip := Vector3(0, 0.56, lz)
-			parts.append([box(Vector3(0.075, 0.3, 0.09)), at(Vector3(lx, 0.42, lz)), coat, grp, hip])
-			parts.append([box(Vector3(0.055, 0.26, 0.06)), at(Vector3(lx, 0.15, lz + 0.01)), coat.darkened(0.12), grp, hip])
-			parts.append([box(Vector3(0.07, 0.05, 0.08)), at(Vector3(lx, 0.025, lz + 0.02)), Color("2a221c"), grp, hip])
-	parts += [
-		[box(Vector3(0.3, 0.3, 0.72)), at(Vector3(0, 0.68, 0)), coat],
-		[ball(0.19, 8, 4), at(Vector3(0, 0.7, 0.33), Vector3.ZERO, Vector3(0.85, 0.9, 0.8)), coat],
-		[ball(0.19, 8, 4), at(Vector3(0, 0.7, -0.33), Vector3.ZERO, Vector3(0.85, 0.9, 0.85)), coat],
-		[box(Vector3(0.13, 0.42, 0.18)), at(Vector3(0, 0.95, 0.47), Vector3(-38, 0, 0)), coat],
-		[box(Vector3(0.11, 0.12, 0.3)), at(Vector3(0, 1.14, 0.66), Vector3(32, 0, 0)), coat],
-		[box(Vector3(0.09, 0.08, 0.1)), at(Vector3(0, 1.06, 0.79), Vector3(32, 0, 0)), coat.darkened(0.2)],
-		[cyl(0.0, 0.025, 0.08, 4), at(Vector3(-0.04, 1.25, 0.58)), coat],
-		[cyl(0.0, 0.025, 0.08, 4), at(Vector3(0.04, 1.25, 0.58)), coat],
-		[box(Vector3(0.04, 0.4, 0.12)), at(Vector3(0, 1.02, 0.43), Vector3(-38, 0, 0)), dark],
-		[cyl(0.02, 0.06, 0.42, 6), at(Vector3(0, 0.62, -0.5), Vector3(-25, 0, 0)), dark],
-		[box(Vector3(0.34, 0.03, 0.38)), at(Vector3(0, 0.84, -0.02)), K.TEAM],
-		[box(Vector3(0.24, 0.06, 0.26)), at(Vector3(0, 0.87, -0.02)), LEATHER],
-	]
-	return parts
+	return BeastKit.horse(coat, K.TEAM, LEATHER)
 
 
 ## A seated rider: thighs forward, boots down; torso etc. from _upper.
@@ -412,7 +389,7 @@ static func ironhorn() -> ArrayMesh:
 	var piv := Vector3(0, SHOULDER + y, 0)
 	return K.combine(_horse(Color("3a2e26")) + [
 		[box(Vector3(0.34, 0.24, 0.5)), at(Vector3(0, 0.74, 0.18)), STEEL],
-		[box(Vector3(0.14, 0.14, 0.24)), at(Vector3(0, 1.16, 0.64), Vector3(32, 0, 0)), STEEL],
+		[box(Vector3(0.14, 0.14, 0.24)), at(Vector3(0, 1.16, 0.64), Vector3(32, 0, 0)), STEEL, BeastKit.HEAD, BeastKit.HORSE_NECK],
 	] + _rider({"coat": K.TEAM, "facing": BRASS, "trousers": Color("5a4636")}) + [
 		[cyl(0.14, 0.155, 0.28), at(Vector3(0, 0.65 + y, 0)), STEEL],
 		[ball(0.112, 8, 4), at(Vector3(0, 0.99 + y, 0), Vector3.ZERO, Vector3(1, 0.9, 1.05)), STEEL],
@@ -491,8 +468,8 @@ static func elk_lancer() -> ArrayMesh:
 	var hide := Color("c8a878")
 	var parts := _horse(Color("7a5a3c"))
 	for side in [-1.0, 1.0]:
-		parts.append([cyl(0.015, 0.025, 0.4, 5), at(Vector3(0.1 * side, 1.38, 0.55), Vector3(-10, 0, -35 * side)), Color("e8dcc2")])
-		parts.append([cyl(0.012, 0.018, 0.2, 5), at(Vector3(0.2 * side, 1.46, 0.6), Vector3(20, 0, -70 * side)), Color("e8dcc2")])
+		parts.append([cyl(0.015, 0.025, 0.4, 5), at(Vector3(0.1 * side, 1.38, 0.55), Vector3(-10, 0, -35 * side)), Color("e8dcc2"), BeastKit.HEAD, BeastKit.HORSE_NECK])
+		parts.append([cyl(0.012, 0.018, 0.2, 5), at(Vector3(0.2 * side, 1.46, 0.6), Vector3(20, 0, -70 * side)), Color("e8dcc2"), BeastKit.HEAD, BeastKit.HORSE_NECK])
 	parts += _rider({"coat": hide, "facing": K.TEAM, "vest": hide.darkened(0.1), "trousers": hide.darkened(0.2),
 		"hair": Color("1e1a16")})
 	parts += [

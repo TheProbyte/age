@@ -11,8 +11,8 @@ Each stage ships as its own update, with screenshots and tests.
 
 ## Stage 1: Terrain and maps
 
-Progress: **Stage 1 shipped in v0.13.0-v0.14.0; Stage 2 in v0.15.0.** Next: Stage 3
-(models).
+Progress: **Stage 1 shipped in v0.13.0-v0.14.0; Stage 2 in v0.15.0.** Stage 3 is under
+way: rebuilt animals shipped in v0.15.2; settlers, architecture and damage states next.
 
 ### 1a. Simulation (deterministic, tested) - done
 - A height grid (integer levels 0–3) alongside the tile grid.
@@ -60,7 +60,7 @@ Top-down previews of every map type are rendered for approval before 1c is built
 
 ## Stage 3: Models
 - Four-legged animals rebuilt with proper bodies and gaits (walk, trot, graze, flee,
-  fall).
+  fall). - done (v0.15.2)
 - Settler variety: men and women, hats and clothing colours.
 - Faction architecture: Aurelian timber, stone and slate; Kossar logs, felt and carved
   gables.

@@ -9,6 +9,7 @@ var fog: FogOfWar
 var local_player := 0
 var _nodes: Dictionary = {} ## entity id -> Node3D
 var _mat: ShaderMaterial
+var _beast_mat: ShaderMaterial ## game animals: the world look plus the animal rig
 var _mesh_cache: Dictionary = {} ## "type:team" -> ArrayMesh
 var _ghost: MeshInstance3D
 var _ghost_mat: StandardMaterial3D
@@ -29,6 +30,8 @@ signal collapsed(pos: Vector3, size: int)
 func setup(p_world: SimWorld) -> void:
 	world = p_world
 	_mat = MapView.world_material()
+	_beast_mat = ShaderMaterial.new()
+	_beast_mat.shader = load("res://view/beast.gdshader")
 	_field_mat = ShaderMaterial.new()
 	_field_mat.shader = _mat.shader
 	_field_mat.set_shader_parameter("sway", 0.09)
@@ -70,6 +73,10 @@ func _mesh(kind: int, type: int, owner: int, variant: int = 0) -> ArrayMesh:
 			m = MeshKit.building_mesh_for(type, team, fac)
 	elif kind == Defs.K_RESOURCE:
 		m = MeshKit.node_mesh(type)
+		if Defs.is_hunt(type):
+			m.surface_set_material(0, _beast_mat)
+			_mesh_cache[key] = m
+			return m
 	elif kind == Defs.K_TREASURE:
 		m = MeshKit.treasure(type)
 	elif kind == Defs.K_SOCKET:
@@ -297,9 +304,18 @@ func _update(id: int, root: Node3D) -> void:
 		elif Defs.is_hunt(w.e_type[id]):
 			var body: Node3D = root.get_node("Body")
 			if w.e_state[id] >= SimWorld.HUNT_DOWN:
-				# A carcass lies on its side and shrinks as it's butchered.
-				body.rotation = Vector3(0, 0, PI * 0.5)
-				body.position.y = 0.12
+				# Shot: it stumbles and falls onto its side, then the carcass
+				# shrinks as it's butchered.
+				var st := _wild_state(id)
+				var ft: float = st.get("fall", 0.0)
+				ft = minf(ft + _dt, 1.0)
+				st["fall"] = ft
+				var k := ft / 0.55
+				var tip := 1.0 if k >= 1.0 else k * k * (3.0 - 2.0 * k)
+				var settle := sin(clampf((ft - 0.55) / 0.3, 0.0, 1.0) * PI) * 0.06
+				body.rotation = Vector3(0, 0, PI * 0.5 * tip - settle)
+				body.position.y = 0.12 * tip
+				body.set_instance_shader_parameter("beast", Vector4(0.0, 0.0, 0.0, fmod(id * 0.618, 1.0)))
 				root.scale = Vector3.ONE * (0.55 + 0.45 * frac)
 			else:
 				# Grazing herd: amble between spots near the sim position, lower
@@ -332,11 +348,14 @@ func _update(id: int, root: Node3D) -> void:
 				st["free"] = free
 				var drift := _herd_drift(id) * free
 				root.position = Ground.pos(w.e_x[id] / 1000.0 + off.x + drift.x, w.e_y[id] / 1000.0 + off.z + drift.z)
-				var peck := 2.6 if w.e_type[id] == Defs.N_TURKEY else 0.6
-				var g := 0.0 if moving else maxf(sin(_time * peck + id * 1.7), 0.0)
-				var gait := absf(sin(_time * 9.0 * float(st["speed"]))) * 0.05 if moving else 0.0
-				body.rotation = Vector3(g * 0.25, 0, 0)
-				body.position.y = absf(sin(jt * 9.0)) * 0.35 * jt / 0.35 + gait
+				# The rig walks it while it ambles and gallops when it bolts; it
+				# grazes head-down while it stands (turkeys peck quickly).
+				var peck := 2.6 if w.e_type[id] == Defs.N_TURKEY else 0.5
+				var graze := 0.0 if moving else smoothstep(0.1, 0.6, sin(_time * peck + id * 1.7))
+				var gait := clampf(float(st["speed"]) * 1.15, 0.25, 2.9) if moving else 0.0
+				body.set_instance_shader_parameter("beast", Vector4(gait, graze, 0.0, fmod(id * 0.618, 1.0)))
+				body.rotation = Vector3.ZERO
+				body.position.y = absf(sin(jt * 9.0)) * 0.35 * jt / 0.35
 		if jt > 0.0:
 			_jolt[id] = maxf(jt - _dt, 0.0)
 

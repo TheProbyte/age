@@ -34,9 +34,10 @@ const TOOL_HAMMER := 7
 
 ## Animation class per unit type (read by unit.gdshader from UV2.y):
 ## 0 ranged foot (aims), 1 melee foot (swings), 2 ranged rider, 3 melee rider,
-## 4 vehicle/gun, 5 animal.
+## 4 vehicle/gun, 5 animal (old two-group legs), 6 rigged animal (BeastKit),
+## 7/8 ranged/melee rider on a rigged horse (Golden Frontier cavalry).
 const ANIM_CLASS := {
-	Defs.U_VILLAGER: 1, Defs.U_K_HERDER: 1, Defs.U_WOLF: 5, Defs.U_BEAR: 5, Defs.U_GLOWSTAG: 5, Defs.U_CRYSTALBACK: 5,
+	Defs.U_VILLAGER: 1, Defs.U_K_HERDER: 1, Defs.U_WOLF: 6, Defs.U_BEAR: 6, Defs.U_GLOWSTAG: 6, Defs.U_CRYSTALBACK: 6,
 	Defs.U_CUIRASSIER: 3, Defs.U_ELK_LANCER: 3, Defs.U_K_SABER: 3, Defs.U_K_IRONHORN: 3, Defs.U_STORM_RIDER: 3,
 	Defs.U_DRAGOON: 2, Defs.U_K_HORSE_ARCHER: 2,
 	Defs.U_FIELD_GUN: 4, Defs.U_LONG_GUN: 4, Defs.U_K_OX_GUN: 4, Defs.U_AETHER_BATTERY: 4, Defs.U_THUNDER_WAGON: 4,
@@ -365,27 +366,11 @@ static func _quad_beast(body: Color, length: float, height: float, girth: float)
 
 
 static func wolf() -> ArrayMesh:
-	var c := Color("8d8f94")
-	return combine(_quad_beast(c, 0.7, 0.5, 0.24) + [
-		[box(Vector3(0.18, 0.18, 0.24)), at(Vector3(0, 0.5, 0.42)), c],
-		[box(Vector3(0.1, 0.09, 0.16)), at(Vector3(0, 0.45, 0.58)), c.lightened(0.2)],
-		[cyl(0.0, 0.05, 0.1, 3), at(Vector3(-0.06, 0.63, 0.4)), c],
-		[cyl(0.0, 0.05, 0.1, 3), at(Vector3(0.06, 0.63, 0.4)), c],
-		[box(Vector3(0.06, 0.06, 0.3)), at(Vector3(0, 0.42, -0.45), Vector3(30, 0, 0)), c],
-		[box(Vector3(0.03, 0.03, 0.02)), at(Vector3(-0.05, 0.53, 0.54)), Color("f2c14e")],
-		[box(Vector3(0.03, 0.03, 0.02)), at(Vector3(0.05, 0.53, 0.54)), Color("f2c14e")],
-	])
+	return BeastKit.wolf()
 
 
 static func bear() -> ArrayMesh:
-	var c := Color("6b4a32")
-	return combine(_quad_beast(c, 1.0, 0.8, 0.5) + [
-		[ball(0.4, 7, 4), at(Vector3(0, 0.75, -0.1), Vector3.ZERO, Vector3(1.1, 0.9, 1.3)), c],
-		[ball(0.22, 7, 4), at(Vector3(0, 0.78, 0.55)), c],
-		[box(Vector3(0.14, 0.12, 0.16)), at(Vector3(0, 0.72, 0.74)), Color("a07a58")],
-		[ball(0.07, 5, 2), at(Vector3(-0.14, 0.97, 0.52)), c],
-		[ball(0.07, 5, 2), at(Vector3(0.14, 0.97, 0.52)), c],
-	])
+	return BeastKit.bear()
 
 
 static func bandit() -> ArrayMesh:
@@ -573,6 +558,9 @@ static func storm_rider() -> ArrayMesh:
 
 static func unit_mesh(type: int) -> ArrayMesh:
 	anim_class = int(ANIM_CLASS.get(type, 0))
+	# Golden Frontier cavalry ride the rigged horse.
+	if v2 and (anim_class == 2 or anim_class == 3):
+		anim_class += 5
 	var m := _unit_mesh(type)
 	anim_class = 0
 	return m
@@ -585,9 +573,9 @@ static func _unit_mesh(type: int) -> ArrayMesh:
 			return m2
 	match type:
 		Defs.U_GLOWSTAG:
-			return WildlifeKit.glowstag()
+			return BeastKit.glowstag()
 		Defs.U_CRYSTALBACK:
-			return WildlifeKit.crystalback()
+			return BeastKit.crystalback()
 		Defs.U_AETHER_BATTERY:
 			return aether_battery()
 		Defs.U_THUNDER_WAGON:
@@ -723,25 +711,6 @@ static func berry_bush() -> ArrayMesh:
 	return combine(parts)
 
 
-static func elk() -> ArrayMesh:
-	var c := Color("9a6a42")
-	var parts: Array = []
-	for lx in [-0.1, 0.1]:
-		for lz in [-0.22, 0.22]:
-			parts.append([box(Vector3(0.06, 0.34, 0.06)), at(Vector3(lx, 0.17, lz)), c.darkened(0.2)])
-	parts += [
-		[box(Vector3(0.26, 0.24, 0.62)), at(Vector3(0, 0.44, 0)), c],
-		[box(Vector3(0.14, 0.28, 0.14)), at(Vector3(0, 0.62, 0.3), Vector3(-30, 0, 0)), c],
-		[box(Vector3(0.13, 0.12, 0.24)), at(Vector3(0, 0.76, 0.42)), c],
-		[box(Vector3(0.2, 0.12, 0.16)), at(Vector3(0, 0.38, -0.3)), Color("e8dcc2")],
-		[box(Vector3(0.03, 0.22, 0.03)), at(Vector3(-0.08, 0.92, 0.38), Vector3(0, 0, 25)), Color("e8dcc2")],
-		[box(Vector3(0.03, 0.22, 0.03)), at(Vector3(0.08, 0.92, 0.38), Vector3(0, 0, -25)), Color("e8dcc2")],
-		[box(Vector3(0.14, 0.03, 0.03)), at(Vector3(-0.14, 1.0, 0.38)), Color("e8dcc2")],
-		[box(Vector3(0.14, 0.03, 0.03)), at(Vector3(0.14, 1.0, 0.38)), Color("e8dcc2")],
-	]
-	return combine(parts)
-
-
 static func gold_mine() -> ArrayMesh:
 	var gold := Color("f2c14e")
 	return combine([
@@ -764,15 +733,15 @@ static func node_mesh(type: int) -> ArrayMesh:
 		Defs.N_BERRY:
 			return berry_bush()
 		Defs.N_DEER:
-			return elk()
+			return BeastKit.elk()
 		Defs.N_TURKEY:
-			return WildlifeKit.turkey()
+			return BeastKit.turkey()
 		Defs.N_BISON:
-			return WildlifeKit.bison()
+			return BeastKit.bison()
 		Defs.N_MOOSE:
-			return WildlifeKit.moose()
+			return BeastKit.moose()
 		Defs.N_CARIBOU:
-			return WildlifeKit.caribou()
+			return BeastKit.caribou()
 	return gold_mine()
 
 

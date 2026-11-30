@@ -14,6 +14,7 @@ shader_type spatial;
 render_mode diffuse_toon, specular_disabled;
 
 #include "res://view/fog.gdshaderinc"
+#include "res://view/beast_rig.gdshaderinc"
 
 uniform vec3 team_colors[6];
 
@@ -61,8 +62,10 @@ void vertex() {
 	if (tool > 0 && float(tool) != active_tool) {
 		VERTEX = vec3(0.0); // a tool that isn't in use
 	}
-	bool rider = cls == 2 || cls == 3;
-	bool melee = (cls == 1 || cls == 3) && active_tool != 4.0;
+	// 6 = rigged animal, 7/8 = rider (ranged/melee) on a rigged horse.
+	bool rig = cls >= 6;
+	bool rider = cls == 2 || cls == 3 || cls == 7 || cls == 8;
+	bool melee = (cls == 1 || cls == 3 || cls == 8) && active_tool != 4.0;
 	float walk = (st > 0.5 && st < 1.995) ? 1.0 : 0.0;
 	float speedf = walk * clamp(st - 1.0, 0.0, 1.0);
 	float work = (st > 1.995 && st < 2.995) ? 1.0 : 0.0;
@@ -149,6 +152,16 @@ void vertex() {
 	} else if (part == 9) {
 		ang = -TIME * 7.0 * walk;
 	}
+	float bgait = 0.0;
+	if (rig) {
+		// Walk, trot or gallop with speed; animals sniff the ground while
+		// idle and lunge to bite.
+		bgait = walk * (rider ? mix(1.3, 2.6, speedf) : mix(0.8, 2.6, speedf));
+		float bgraze = cls == 6 ? idle * smoothstep(0.55, 0.95, sin(TIME * 0.31 + seed)) * 0.75 : 0.0;
+		float bite = smoothstep(0.04, 0.14, atk_t) * (1.0 - smoothstep(0.2, 0.45, atk_t));
+		float blunge = cls == 6 ? fight * bite : 0.0;
+		beast_part(VERTEX, NORMAL, part, pivot, bgait, bgraze, blunge, seed / 6.2831, TIME);
+	}
 	if (part == 11 || part == 12) {
 		vec3 kp = vec3(0.0, KNEE, 0.0);
 		VERTEX = kp + rot_x(VERTEX - kp, knee);
@@ -171,6 +184,8 @@ void vertex() {
 	}
 	if (cls == 4) {
 		VERTEX.y += abs(sin(ph * 0.5)) * 0.015 * walk;
+	} else if (rig) {
+		beast_body(VERTEX, NORMAL, bgait, seed / 6.2831, TIME);
 	} else if (rider || cls == 5) {
 		float rock = sin(ph * 1.15) * 0.07 * walk;
 		vec3 c = vec3(0.0, 0.6, 0.0);

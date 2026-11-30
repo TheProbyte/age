@@ -18,8 +18,16 @@ uniform vec3 sun_dir = vec3(-0.287, 0.819, 0.497);
 // pressed down onto it, so the walls rise in place under a timber cap.
 instance uniform float cut_y = 100.0;
 varying float v_cap;
+#ifdef BEAST_RIG
+// Game animals (beast.gdshader): x = gait, y = graze, z = lunge, w = seed.
+instance uniform vec4 beast = vec4(0.0);
+#endif
 
 void vertex() {
+#ifdef BEAST_RIG
+	beast_part(VERTEX, NORMAL, int(UV.x + 0.5), vec3(0.0, UV.y, UV2.x), beast.x, beast.y, beast.z, beast.w, TIME);
+	beast_body(VERTEX, NORMAL, beast.x, beast.w, TIME);
+#endif
 	v_cap = 0.0;
 	if (VERTEX.y > cut_y) {
 		// Keep a sliver of the original order so flattened faces never z-fight.
