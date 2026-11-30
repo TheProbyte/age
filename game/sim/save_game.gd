@@ -38,7 +38,7 @@ static func _set_prop(obj: Object, name: String, value: Variant) -> void:
 static func capture(w: SimWorld, ais: Array, extra: Dictionary = {}) -> Dictionary:
 	var d := {"version": VERSION}
 	var m := w.map
-	d["map"] = {"w": m.width, "h": m.height, "seed": m.map_seed, "biome": m.biome,
+	d["map"] = {"w": m.width, "h": m.height, "seed": m.map_seed, "biome": m.biome, "type": m.map_type,
 		"terrain": m.terrain, "wood": m.wood, "version": m.version}
 	var wd := {}
 	for f in WORLD_FIELDS:
@@ -87,7 +87,12 @@ static func capture(w: SimWorld, ais: Array, extra: Dictionary = {}) -> Dictiona
 
 static func restore(d: Dictionary) -> Dictionary:
 	var md: Dictionary = d["map"]
-	var m := SimMap.generate(int(md["w"]), int(md["h"]), int(md["seed"]), int(md["biome"]))
+	var mtype := int(md.get("type", -1))
+	var m: SimMap
+	if mtype >= 0:
+		m = MapGen.build(mtype, int(md["w"]), int(md["h"]), int(md["seed"]))
+	else:
+		m = SimMap.generate(int(md["w"]), int(md["h"]), int(md["seed"]), int(md["biome"]))
 	m.terrain = md["terrain"]
 	m.wood = md["wood"]
 	m.version = int(md["version"])

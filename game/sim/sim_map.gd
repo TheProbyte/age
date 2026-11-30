@@ -10,6 +10,12 @@ const T_BUILDING := 3
 const T_NODE := 4 ## blocked by a resource node (berry bush, mine)
 const T_WATER := 5
 const T_GATE := 6 ## a gate: open to its owner only (see SimWorld.gate_tiles)
+const T_CLIFF := 7 ## the drop between two height levels: blocks movement
+const T_FORD := 8 ## shallow river crossing: walkable, but units move at 60%
+const T_BRIDGE := 9 ## a bridge over deep water: walkable
+## Tiles units can walk on (gates are handled by SimWorld per player).
+const OPEN := [true, false, false, false, false, false, false, false, true, true]
+const FORD_SPEED_PCT := 60
 
 const BIOME_VERDANT := 0
 const BIOME_PRAIRIE := 1
@@ -36,6 +42,10 @@ var rail_sockets: Array[Vector2i] = []
 var well_sockets: Array[Vector2i] = []
 var biome := BIOME_VERDANT
 var map_seed := 0
+## Map type from MapGen (-1: the original mirrored generator).
+var map_type := -1
+## Height level of each tile, 0 (lowest) to 3. Cliffs sit between levels.
+var level := PackedByteArray()
 ## Bumped every time passability changes. Flow fields built on an older
 ## version are rebuilt.
 var version: int = 0
@@ -54,6 +64,8 @@ func _init(w: int, h: int) -> void:
 	terrain.resize(w * h)
 	wood = PackedInt32Array()
 	wood.resize(w * h)
+	level = PackedByteArray()
+	level.resize(w * h)
 
 
 func idx(x: int, y: int) -> int:
@@ -65,7 +77,20 @@ func in_bounds(x: int, y: int) -> bool:
 
 
 func passable(x: int, y: int) -> bool:
-	return x >= 0 and y >= 0 and x < width and y < height and terrain[y * width + x] == T_GRASS
+	return x >= 0 and y >= 0 and x < width and y < height and OPEN[terrain[y * width + x]]
+
+
+## Movement speed on a tile, in percent (fords are slow).
+func speed_pct(x: int, y: int) -> int:
+	if x < 0 or y < 0 or x >= width or y >= height:
+		return 100
+	return FORD_SPEED_PCT if terrain[y * width + x] == T_FORD else 100
+
+
+func level_at(x: int, y: int) -> int:
+	if x < 0 or y < 0 or x >= width or y >= height:
+		return 0
+	return level[y * width + x]
 
 
 func passable_milli(px: int, py: int) -> bool:
@@ -87,13 +112,13 @@ func set_tile(x: int, y: int, t: int) -> void:
 	var i := idx(x, y)
 	if terrain[i] == t:
 		return
-	var was_open := terrain[i] == T_GRASS
+	var was_open: bool = OPEN[terrain[i]]
 	terrain[i] = t
 	if t == T_FOREST:
 		wood[i] = Defs.TREE_WOOD * Fx.ONE
 	elif t != T_FOREST:
 		wood[i] = 0
-	if was_open != (t == T_GRASS):
+	if was_open != OPEN[t]:
 		refresh_neighbors(x - 1, y - 1, x + 1, y + 1)
 		version += 1
 

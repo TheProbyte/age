@@ -32,6 +32,7 @@ func _init() -> void:
 	_test_walls()
 	_test_work_spots()
 	_test_formations()
+	_test_map_types()
 	_test_save_load()
 	_test_determinism()
 	if not _quick:
@@ -1033,3 +1034,57 @@ func _test_formations() -> void:
 	_run(w, 2)
 	var od2: SimWorld.MoveOrder = w.orders[w.e_order[army[0]]]
 	check(od2.slots.is_empty() and od2.speed == 0, "Loose formation keeps the old free movement")
+
+
+func _test_map_types() -> void:
+	print("Map types")
+	for t in MapGen.COUNT:
+		var m := MapGen.build(t, 112, 112, 5)
+		var why: String = m.get_meta("fair")
+		check(why == "", "%s comes out fair (%d tries%s)" % [MapGen.NAMES[t], m.get_meta("attempts"), "" if why == "" else ": " + why])
+		var d := MapGen._dist(m, m.starts[0])
+		check(d[m.starts[1].y * m.width + m.starts[1].x] >= 0, "%s: the bases are connected" % MapGen.NAMES[t])
+		var w := SimWorld.new(m, 11)
+		w.setup_skirmish(2, [])
+		for _k in 20:
+			w.step()
+		check(w._first_hall(0) >= 0 and w._first_hall(1) >= 0, "%s: both Town Halls stand" % MapGen.NAMES[t])
+	var a := MapGen.build(MapGen.RIVER, 112, 112, 9)
+	var b := MapGen.build(MapGen.RIVER, 112, 112, 9)
+	check(a.terrain == b.terrain and a.level == b.level and str(a.node_spawns) == str(b.node_spawns), "the same seed makes the same map")
+	# Fords are slow, bridges and grass are not; cliffs block.
+	var cliffs := 0
+	var ford := Vector2i(-1, -1)
+	for k in a.width * a.height:
+		if a.terrain[k] == SimMap.T_CLIFF:
+			cliffs += 1
+		if a.terrain[k] == SimMap.T_FORD and ford.x < 0:
+			ford = Vector2i(k % a.width, k / a.width)
+	var hl := MapGen.build(MapGen.HIGHLANDS, 112, 112, 5)
+	var hc := 0
+	for k in hl.width * hl.height:
+		if hl.terrain[k] == SimMap.T_CLIFF:
+			hc += 1
+			check(not hl.passable(k % hl.width, k / hl.width), "cliffs block movement") if hc == 1 else null
+	check(hc > 100, "Highlands has cliffs round the plateaus (%d)" % hc)
+	check(ford.x >= 0 and a.passable(ford.x, ford.y) and a.speed_pct(ford.x, ford.y) == SimMap.FORD_SPEED_PCT, "River Crossing has walkable, slow fords")
+	var wr := SimWorld.new(a, 3)
+	wr.setup_skirmish(2, [])
+	var u := wr.add_unit(0, Defs.U_FUSILIER, ford.x * Fx.ONE + Fx.HALF, ford.y * Fx.ONE + Fx.HALF)
+	var x0 := wr.e_x[u]
+	var y0 := wr.e_y[u]
+	wr.queue_command({"t": "move", "p": 0, "u": [u], "x": x0, "y": y0 + 3 * Fx.ONE}, wr.tick)
+	wr.step()
+	wr.step()
+	var moved := Fx.length(wr.e_x[u] - x0, wr.e_y[u] - y0)
+	check(moved > 0 and moved <= int(Defs.UNITS[Defs.U_FUSILIER]["speed"]) * 2 * 65 / 100, "units wade slowly through a ford (%d in 2 ticks)" % moved)
+	# High ground: +2 tiles of sight.
+	var hi := -1
+	for k in hl.width * hl.height:
+		if hl.level[k] >= 2 and hl.terrain[k] == SimMap.T_GRASS:
+			hi = k
+			break
+	var wh := SimWorld.new(hl, 4)
+	wh.setup_skirmish(2, [])
+	var scout := wh.add_unit(0, Defs.U_FUSILIER, (hi % hl.width) * Fx.ONE + Fx.HALF, (hi / hl.width) * Fx.ONE + Fx.HALF)
+	check(wh.sight_bonus(scout) == SimWorld.HIGH_GROUND_SIGHT, "units on high ground see further")

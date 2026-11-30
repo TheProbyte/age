@@ -58,7 +58,7 @@ func update(world: SimWorld, player: int) -> void:
 			var kind := world.e_kind[i]
 			var r := 0
 			if kind == Defs.K_UNIT:
-				r = int(Defs.UNITS[world.e_type[i]]["los"]) / Fx.ONE
+				r = int(Defs.UNITS[world.e_type[i]]["los"]) / Fx.ONE + world.sight_bonus(i)
 			elif kind == Defs.K_BUILDING:
 				r = 10 if world.e_type[i] == Defs.B_TOWN_HALL else 6 + int(Defs.BUILDINGS[world.e_type[i]]["size"])
 			else:

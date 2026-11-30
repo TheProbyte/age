@@ -31,6 +31,7 @@ const US_GARRISONED := 2
 # Hunting: animals take a few shots from range before they can be butchered.
 # e_state of a hunt node counts hits; HUNT_DOWN means it's a carcass.
 const HUNT_DOWN := 2
+const HIGH_GROUND_SIGHT := 2 ## extra tiles of sight on high ground
 const HUNT_RANGE := 4000
 const HUNT_CD := 12
 
@@ -2487,6 +2488,12 @@ func _move_units() -> void:
 					vx = adx * spd / al
 					vy = ady * spd / al
 
+		if vx != 0 or vy != 0:
+			# Wading through a ford is slow.
+			var sp_pct := map.speed_pct(tx, ty)
+			if sp_pct != 100:
+				vx = vx * sp_pct / 100
+				vy = vy * sp_pct / 100
 		var moving := mv != MV_NONE
 		# Separation from nearby units, plus bump-arrival for group moves.
 		var px := 0
@@ -3065,7 +3072,7 @@ func _update_vis() -> void:
 		if e_kind[i] == Defs.K_UNIT:
 			if e_state[i] == US_GARRISONED:
 				continue
-			r = int(Defs.UNITS[e_type[i]]["los"]) / Fx.ONE
+			r = int(Defs.UNITS[e_type[i]]["los"]) / Fx.ONE + sight_bonus(i)
 		elif e_kind[i] == Defs.K_BUILDING:
 			r = 10 if e_type[i] == Defs.B_TOWN_HALL else 6 + int(Defs.BUILDINGS[e_type[i]]["size"])
 		else:
@@ -3139,6 +3146,11 @@ func count_owned(p: int) -> int:
 
 
 # --- Determinism --------------------------------------------------------------
+
+## Extra sight (tiles) for a unit standing on high ground (level 2 or more).
+func sight_bonus(i: int) -> int:
+	return HIGH_GROUND_SIGHT if map.level_at(e_x[i] / Fx.ONE, e_y[i] / Fx.ONE) >= 2 else 0
+
 
 func state_hash() -> int:
 	var hsh := 2166136261
