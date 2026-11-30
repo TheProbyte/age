@@ -6,7 +6,15 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.12.0, ready for playtesting
+## Status: v0.12.1, ready for playtesting
+
+**v0.12.1**
+- Selecting something no longer nudges the camera up or down: the view is framed
+  above the bottom bar whether or not the tray is open.
+- The Town Hall's tile row scrolls all the way back to the first tile.
+- Things with nothing to do (elk, berries, enemy units) get a compact card instead of
+  an empty tray.
+- More room above the bottom row of buttons.
 
 **v0.12.0**
 - **Groups march together:** a selected army first forms up where it stands, then the

@@ -2680,6 +2680,15 @@ func _apply_scripted_args() -> void:
 					ids.append(i)
 		if want == "hall":
 			ids = [world._first_hall(LOCAL)]
+		if want == "deer":
+			var h := world._first_hall(LOCAL)
+			var best := -1
+			var bd := 1 << 40
+			for n in world.node_ids:
+				if world.e_alive[n] == 1 and world.e_type[n] == Defs.N_DEER and world.dist_to(n, world.e_x[h], world.e_y[h]) < bd:
+					bd = world.dist_to(n, world.e_x[h], world.e_y[h])
+					best = n
+			ids = [best]
 		_select(ids)
 	match _args.get("dialog", ""):
 		"cards":

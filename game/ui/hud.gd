@@ -340,6 +340,7 @@ func _build_layouts() -> void:
 	_ubar = PanelContainer.new()
 	var usb := T.box(Color(HudParts.NIGHT, 0.95), T.BRASS_DARK, 0, 0, 0, 8)
 	usb.border_width_top = 2
+	usb.content_margin_top = 16
 	_ubar.add_theme_stylebox_override("panel", usb)
 	_ubar.mouse_filter = Control.MOUSE_FILTER_STOP
 	_safe.add_child(_ubar)
@@ -771,9 +772,9 @@ func _update_scroll(delta: float) -> void:
 		var step := _tile_size.x + 8.0
 		var target := clampf(_scroll_x, 0.0, mx)
 		if absf(_scroll_v) < 220.0:
-			target = clampf(roundf(_scroll_x / step) * step, 0.0, mx)
-			if absf(target - mx) < step * 0.5:
-				target = mx
+			# Settle on the nearest tile edge, or the very end of the row.
+			var snap := clampf(roundf(_scroll_x / step) * step, 0.0, mx)
+			target = mx if absf(_scroll_x - mx) < absf(_scroll_x - snap) else snap
 			_scroll_v = 0.0
 		_scroll_x = lerpf(_scroll_x, target, 1.0 - exp(-14.0 * delta)) if (absf(_scroll_v) < 220.0 or _scroll_x < 0.0 or _scroll_x > mx) else _scroll_x
 	_cmd_grid.position = Vector2(-roundf(_scroll_x), 0)
@@ -799,7 +800,10 @@ func bottom_cover() -> float:
 	var vp := get_viewport().get_visible_rect().size
 	if vp.y <= 0:
 		return 0.0
-	return clampf((vp.y - (_safe.position.y + _bottom_top)) / vp.y, 0.0, 0.6)
+	# Portrait: only the bottom bar counts, so opening or closing the tray
+	# never moves the camera.
+	var top := _ubar.position.y if layout == "portrait" else _bottom_top
+	return clampf((vp.y - (_safe.position.y + top)) / vp.y, 0.0, 0.6)
 
 
 func _resize_round(b: Button, size: float) -> void:
@@ -1817,6 +1821,9 @@ func set_commands(commands: Array) -> void:
 		if layout == "portrait":
 			var rows := 2 if commands.size() > 3 else 1
 			_cmd_clip.custom_minimum_size.y = _tile_size.y * rows + 8 * (rows - 1)
+		_cmd_clip.visible = not commands.is_empty()
+		if _scroll_track != null:
+			_scroll_track.visible = not commands.is_empty()
 	var cap := _cmd_cap
 	_cmd_pages = 1
 	if commands.size() > cap:
