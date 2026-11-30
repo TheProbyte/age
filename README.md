@@ -6,7 +6,22 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.9.0, ready for playtesting
+## Status: v0.9.1, ready for playtesting
+
+**v0.9.1**
+- **Diagonal walls:** walls drawn at an angle run as clean diagonal lines (palisade, stone
+  and gates) instead of a zigzag. Units can't slip between diagonal pieces.
+- **Training groups:** one tap trains a fixed group, and the ×5 strip is gone. Settlers
+  come in threes, infantry in fives, cavalry in threes, artillery one at a time. Tiles
+  show the group ("Settler ×3") and its full cost; a group only starts when you can
+  pay for all of it.
+- **Top bar:** on phones with a camera hole at the top centre, the bar moves up beside
+  it instead of leaving an empty band. Resources sit left of the hole; population, Age,
+  sound and menu sit right.
+- **Bottom tray:** one row of tiles you drag sideways, with momentum. It settles on a
+  tile, the next tile peeks in, and a bar shows where you are. This replaces the "More"
+  pages. Long names shrink or end in "…" instead of running past their box, and the
+  status line is short ("Idle", "4 / 10 farmers").
 
 **v0.9.0**
 - **Formations:**

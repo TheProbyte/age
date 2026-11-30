@@ -1994,8 +1994,15 @@ func _refresh_selection_ui() -> void:
 				info = "Food %d  Wood %d gold per 100 (sell for 80%%)" % [pl.prices[0], pl.prices[1]]
 		if not own and world.e_owner[b] != Defs.GAIA:
 			info = "Enemy - " + info
+		# One short line for the phone strip; the full text stays in "info".
+		var status := info.split("\n")[0]
+		if not progress and world.queues.get(b, []).is_empty() and world.e_type[b] != Defs.B_WALL \
+				and world.e_type[b] != Defs.B_MARKET and world.e_type[b] != Defs.B_STATION:
+			status = "Idle" if own and (not world.trains_of(b).is_empty() or not world.techs_of(b).is_empty()) else ""
+			if world.e_type[b] in [Defs.B_MILL, Defs.B_PLANTATION] and own:
+				status = "%d / %d farmers" % [world.workers_on(b), SimWorld.FIELD_CAP]
 		hud.show_selection({"title": title, "portrait": _bportrait(b), "hp": hp_frac, "hp_text": hp_text,
-			"info": info, "progress": progress})
+			"info": info, "progress": progress, "status": status})
 		if own and world.e_state[b] == SimWorld.BS_ACTIVE:
 			var q: Array = world.queues.get(b, [])
 			var badge := {}
@@ -2233,6 +2240,17 @@ func _apply_scripted_args() -> void:
 		world.players[LOCAL].res = [3000 * Fx.ONE, 3000 * Fx.ONE, 3000 * Fx.ONE]
 		_select([h0])
 		_focus_home()
+		if _args["selhall"] == "drag":
+			# Simulate a finger flicking the tile row to the left.
+			await get_tree().process_frame
+			await get_tree().process_frame
+			var r: Rect2 = hud._cmd_clip.get_global_rect()
+			var p0 := r.get_center() + Vector2(150, 0)
+			hud._drag_begin(p0)
+			for k in 8:
+				await get_tree().process_frame
+				hud._drag_move(p0 - Vector2(30 * (k + 1), 0))
+			hud._drag_end()
 		if _args["selhall"] == "batch":
 			_on_command_button("train_batch", world.villager_type(LOCAL))
 	if _args.has("wallsdemo"):

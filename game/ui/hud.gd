@@ -105,6 +105,17 @@ var _menu_btn: Button
 var _tray: PanelContainer
 var _tray_v: VBoxContainer
 var _dots: HBoxContainer
+## Touch layouts: the tiles sit in one row you drag sideways.
+var _cmd_clip: Control
+var _scroll_track: Control
+var _scroll_thumb: Panel
+var _scroll_x := 0.0
+var _scroll_v := 0.0
+var _drag_start := Vector2.INF
+var _drag_scroll0 := 0.0
+var _drag_active := false
+var _drag_last := 0.0
+var _drag_last_t := 0
 var _ubar: PanelContainer
 var _lbar: PanelContainer
 var _lbar_row: HBoxContainer
@@ -264,6 +275,23 @@ func _build_layouts() -> void:
 	_dots.alignment = BoxContainer.ALIGNMENT_CENTER
 	_dots.add_theme_constant_override("separation", 8)
 	_dots.custom_minimum_size = Vector2(0, 10)
+	_cmd_clip = Control.new()
+	_cmd_clip.clip_contents = true
+	_cmd_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scroll_track = Control.new()
+	_scroll_track.custom_minimum_size = Vector2(0, 8)
+	_scroll_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var track_bg := Panel.new()
+	track_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	track_bg.offset_top = 2
+	track_bg.offset_bottom = -2
+	track_bg.add_theme_stylebox_override("panel", T.box(T.WOOD_DARK, T.WOOD_DARK, 0, 2, 0, 0))
+	track_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scroll_track.add_child(track_bg)
+	_scroll_thumb = Panel.new()
+	_scroll_thumb.add_theme_stylebox_override("panel", T.box(T.BRASS_DARK, T.BRASS_DARK, 0, 2, 0, 0))
+	_scroll_thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scroll_track.add_child(_scroll_thumb)
 	_ubar = PanelContainer.new()
 	var usb := T.box(T.WOOD_DARK, T.BRASS_DARK, 0, 0, 0, 8)
 	usb.border_width_top = 2
@@ -414,8 +442,10 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 	layout = mode
 	_layout_mode = 1
 	for n: Node in [_res_bar, _sound_btn, _menu_btn, _ship, _mini_frame, _strip, _sel_panel, _cmd_grid,
-			_utils_row, _age_chip, _dots]:
+			_utils_row, _age_chip, _dots, _cmd_clip, _scroll_track]:
 		_detach(n)
+	_scroll_x = 0.0
+	_scroll_v = 0.0
 	# Population lives in the resource row unless the camera gap moves it.
 	var res_row := _res_labels[0].get_parent()
 	var pop_icon: Control = _res_icons[3]
@@ -493,18 +523,21 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 			_strip_pframe.custom_minimum_size = Vector2(72, 72)
 			_resize_round(_strip_x, 76)
 			_tray_v.add_child(_strip)
-			_tray_v.add_child(_cmd_grid)
-			_tray_v.add_child(_dots)
+			_tray_v.add_child(_cmd_clip)
+			_cmd_clip.add_child(_cmd_grid)
+			_tray_v.add_child(_scroll_track)
 			_ubar.add_child(_utils_row)
 			_utils_row.alignment = BoxContainer.ALIGNMENT_CENTER
 			_utils_row.add_theme_constant_override("separation", 18)
 			for b: Button in _util_btns + [_groups_btn]:
 				_resize_round(b, 88)
-			_cmd_cap = 4
-			_cmd_grid.columns = 4
+			# Four tiles and a slice of the next, so it's clear the row scrolls.
+			_cmd_cap = 999
 			_cmd_grid.add_theme_constant_override("h_separation", 8)
-			var w := floorf((S.x - 2 * 10 - 3 * 8 - 8) / 4.0)
+			var clip_w := S.x - 2 * 10 - 8
+			var w := floorf((clip_w - 4 * 8) / 4.35)
 			_tile_size = Vector2(w, 120)
+			_cmd_clip.custom_minimum_size = Vector2(clip_w, _tile_size.y)
 		"phone":
 			_res_bar.add_theme_stylebox_override("panel", _res_style)
 			_safe.add_child(_res_bar)
@@ -518,7 +551,8 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 			_strip_pframe.custom_minimum_size = Vector2(64, 64)
 			_resize_round(_strip_x, 68)
 			_lbar_row.add_child(_strip)
-			_lbar_row.add_child(_cmd_grid)
+			_lbar_row.add_child(_cmd_clip)
+			_cmd_clip.add_child(_cmd_grid)
 			_upill.add_child(_utils_row)
 			_utils_row.alignment = BoxContainer.ALIGNMENT_CENTER
 			_utils_row.add_theme_constant_override("separation", 10)
@@ -526,8 +560,8 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 				_resize_round(b, 72)
 			_tile_size = Vector2(100, 104)
 			var avail := S.x - 2 * 7 - 118 - 320 - 3 * 10
-			_cmd_cap = clampi(int((avail + 6) / (_tile_size.x + 6)), 4, 12)
-			_cmd_grid.columns = _cmd_cap
+			_cmd_cap = 999
+			_cmd_clip.custom_minimum_size = Vector2(avail, _tile_size.y)
 		"desktop":
 			_res_bar.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 			_top_row.add_child(_res_bar)
@@ -558,9 +592,11 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 			# Fixed width so the selection panel doesn't resize with the card.
 			_dright.custom_minimum_size = Vector2(6 * _tile_size.x + 5 * 6, 0)
 	# The grid keeps a fixed footprint so panels never grow or shrink with the card.
-	var rows := 2 if mode == "desktop" else 1
-	var cols := _cmd_grid.columns
-	_cmd_grid.custom_minimum_size = Vector2(cols * _tile_size.x + (cols - 1) * 8, rows * _tile_size.y + (rows - 1) * 6)
+	if mode == "desktop":
+		var cols := _cmd_grid.columns
+		_cmd_grid.custom_minimum_size = Vector2(cols * _tile_size.x + (cols - 1) * 8, 2 * _tile_size.y + 6)
+	else:
+		_cmd_grid.custom_minimum_size = Vector2.ZERO
 	_sel_panel.clip_contents = true
 	_sel_info.max_lines_visible = 3
 	for gb in _group_btns:
@@ -593,29 +629,104 @@ func press_tile(i: int, batch: bool = false) -> void:
 
 
 func _input(e: InputEvent) -> void:
-	# Portrait tray: swipe sideways to flip pages of commands.
-	if layout != "portrait" or not _tray.visible:
+	# Touch layouts: drag the tile row sideways (with momentum on release).
+	if layout == "desktop" or _cmd_clip == null or not _cmd_clip.is_visible_in_tree():
 		return
 	var pos := Vector2.ZERO
-	var down := false
 	if e is InputEventScreenTouch:
 		pos = e.position
-		down = e.pressed
+		if e.pressed:
+			_drag_begin(pos)
+		else:
+			_drag_end()
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and e.device != InputEvent.DEVICE_ID_EMULATION:
 		pos = e.position
-		down = e.pressed
+		if e.pressed:
+			_drag_begin(pos)
+		else:
+			_drag_end()
+	elif e is InputEventScreenDrag:
+		_drag_move(e.position)
+	elif e is InputEventMouseMotion and e.device != InputEvent.DEVICE_ID_EMULATION and (e.button_mask & MOUSE_BUTTON_MASK_LEFT):
+		_drag_move(e.position)
+
+
+func _drag_begin(pos: Vector2) -> void:
+	if _cmd_clip.get_global_rect().has_point(pos) and _scroll_max() > 0.0:
+		_drag_start = pos
+		_drag_scroll0 = _scroll_x
+		_drag_active = false
+		_scroll_v = 0.0
+		_drag_last = _scroll_x
+		_drag_last_t = Time.get_ticks_msec()
 	else:
+		_drag_start = Vector2.INF
+
+
+func _drag_move(pos: Vector2) -> void:
+	if _drag_start == Vector2.INF:
 		return
-	if down:
-		_swipe_start = pos if _tray.get_global_rect().has_point(pos) else Vector2.INF
-	elif _swipe_start != Vector2.INF:
-		var d := pos - _swipe_start
-		_swipe_start = Vector2.INF
-		if absf(d.x) > 60 and absf(d.x) > absf(d.y) * 1.5 and _cmd_pages > 1:
-			_cmd_page = posmod(_cmd_page + (1 if d.x < 0 else -1), _cmd_pages)
-			_swiped_until = Time.get_ticks_msec() + 250
-			_cmd_sig = ""
-			set_commands(_cmd_last)
+	var dx := pos.x - _drag_start.x
+	if not _drag_active and absf(dx) > 14.0 and absf(dx) > absf(pos.y - _drag_start.y):
+		_drag_active = true
+		_lp_btn = null # a drag is not a long-press
+	if _drag_active:
+		var target := _drag_scroll0 - dx
+		var mx := _scroll_max()
+		# Rubber band past either end.
+		if target < 0.0:
+			target *= 0.35
+		elif target > mx:
+			target = mx + (target - mx) * 0.35
+		var now := Time.get_ticks_msec()
+		var dt := maxf(float(now - _drag_last_t) / 1000.0, 0.001)
+		_scroll_v = lerpf(_scroll_v, (target - _drag_last) / dt, 0.5)
+		_drag_last = target
+		_drag_last_t = now
+		_scroll_x = target
+		_swiped_until = now + 200
+
+
+func _drag_end() -> void:
+	if _drag_active:
+		_swiped_until = Time.get_ticks_msec() + 200
+	_drag_active = false
+	_drag_start = Vector2.INF
+
+
+func _scroll_max() -> float:
+	if _cmd_clip == null:
+		return 0.0
+	var n := _cmd_grid.get_child_count()
+	var content := n * _tile_size.x + maxf(n - 1, 0) * 8.0
+	return maxf(content - _cmd_clip.size.x, 0.0)
+
+
+## Momentum, settling on a tile edge, and the position bar.
+func _update_scroll(delta: float) -> void:
+	if _cmd_clip == null or not _cmd_clip.is_inside_tree():
+		return
+	var mx := _scroll_max()
+	if not _drag_active:
+		_scroll_x += _scroll_v * delta
+		_scroll_v *= pow(0.02, delta)
+		var step := _tile_size.x + 8.0
+		var target := clampf(_scroll_x, 0.0, mx)
+		if absf(_scroll_v) < 220.0:
+			target = clampf(roundf(_scroll_x / step) * step, 0.0, mx)
+			if absf(target - mx) < step * 0.5:
+				target = mx
+			_scroll_v = 0.0
+		_scroll_x = lerpf(_scroll_x, target, 1.0 - exp(-14.0 * delta)) if (absf(_scroll_v) < 220.0 or _scroll_x < 0.0 or _scroll_x > mx) else _scroll_x
+	_cmd_grid.position = Vector2(-roundf(_scroll_x), 0)
+	if _scroll_track != null and _scroll_track.is_inside_tree():
+		var w := _scroll_track.size.x
+		_scroll_track.modulate.a = 1.0 if mx > 0.0 else 0.0
+		if mx > 0.0 and w > 0.0:
+			var vis := _cmd_clip.size.x / (_cmd_clip.size.x + mx)
+			var tw := maxf(w * vis, 24.0)
+			_scroll_thumb.size = Vector2(tw, _scroll_track.size.y)
+			_scroll_thumb.position = Vector2((w - tw) * clampf(_scroll_x / mx, 0.0, 1.0), 0)
 
 
 func set_left_handed(on: bool) -> void:
@@ -663,6 +774,7 @@ func _center_icon(ic: Control) -> void:
 
 func _process(delta: float) -> void:
 	_apply_layout()
+	_update_scroll(delta)
 	if _lp_btn != null:
 		if not is_instance_valid(_lp_btn) or not _lp_btn.is_pressed():
 			_lp_btn = null
@@ -1307,6 +1419,10 @@ func set_commands(commands: Array) -> void:
 	if acts != _cmd_actions_sig:
 		_cmd_actions_sig = acts
 		_cmd_page = 0
+		_scroll_x = 0.0
+		_scroll_v = 0.0
+	if layout != "desktop":
+		_cmd_grid.columns = maxi(commands.size(), 1)
 	var cap := _cmd_cap
 	_cmd_pages = 1
 	if commands.size() > cap:
@@ -1357,8 +1473,8 @@ func set_commands(commands: Array) -> void:
 			_block(tile.batch_btn)
 		_block(tile)
 		_cmd_grid.add_child(tile)
-	# Empty slots keep the classic grid shape on wide layouts.
-	if layout != "portrait":
+	# Empty slots keep the classic grid shape on the desktop panel.
+	if layout == "desktop":
 		var slots := _cmd_cap
 		for k in range(commands.size(), slots):
 			var e := Panel.new()
@@ -1448,6 +1564,7 @@ func _build_dock() -> void:
 	h.add_child(v)
 	_strip_title = T.label("", 20, T.INK, T.bold_font())
 	_strip_title.clip_text = true
+	_strip_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	v.add_child(_strip_title)
 	var hp_holder := Control.new()
 	hp_holder.custom_minimum_size = Vector2(0, 16)
@@ -1463,6 +1580,7 @@ func _build_dock() -> void:
 	hp_holder.add_child(_strip_hp_text)
 	_strip_status = T.label("", 16, T.INK_SOFT)
 	_strip_status.clip_text = true
+	_strip_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	v.add_child(_strip_status)
 	_strip_groups = HBoxContainer.new()
 	_strip_groups.add_theme_constant_override("separation", 4)
@@ -1506,7 +1624,7 @@ func _update_strip(data: Dictionary) -> void:
 	_strip_hp_text.text = data.get("hp_text", "")
 	# One line of status: the first line of the info text.
 	var info: String = data.get("info", "")
-	_strip_status.text = info.split("\n")[0] if info != "" else ""
+	_strip_status.text = data.get("status", info.split("\n")[0] if info != "" else "")
 	var gsig := "strip" + str(data.get("groups", [])) + str(Portraits.ready)
 	if _strip_groups.get_meta("sig", "") == gsig:
 		return
@@ -2135,6 +2253,13 @@ class CommandTile:
 		var name_l := TT.label(c.get("label", ""), fs, TT.INK, TT.bold_font())
 		name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		name_l.clip_text = true
+		name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		# Long names shrink a little before they trim.
+		var fsz := name_l.get_theme_font_size("font_size")
+		var room := tile.x - 10.0
+		while fsz > 11 and TT.bold_font().get_string_size(name_l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x > room:
+			fsz -= 1
+		name_l.add_theme_font_size_override("font_size", fsz)
 		name_l.custom_minimum_size = Vector2(tile.x - 8, 0)
 		v.add_child(name_l)
 		var cost: Array = c.get("cost", [])
