@@ -159,7 +159,8 @@ void vertex() {
 		NORMAL = rot_x(NORMAL, ang);
 	}
 	// Bend forward at the waist (Golden Frontier bodies only).
-	if (gf && waist != 0.0 && part != 1 && part != 2 && part != 11 && part != 12 && y0 > HIP2 - 0.02) {
+	// Arms (and what they hold) always go with the upper body.
+	if (gf && waist != 0.0 && part != 1 && part != 2 && part != 11 && part != 12 && (part == 3 || part == 4 || y0 > HIP2 - 0.02)) {
 		vec3 hp = vec3(0.0, HIP2, 0.0);
 		VERTEX = hp + rot_x(VERTEX - hp, -waist);
 		NORMAL = rot_x(NORMAL, -waist);

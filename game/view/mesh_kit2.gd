@@ -135,37 +135,64 @@ static func _musket(y: float = 0.0, bayonet: bool = true, length: float = 1.0) -
 ## The full tool kit for Settlers and Herders (shown one at a time).
 static func _tools(bow: bool) -> Array:
 	var piv := Vector3(0, SHOULDER, 0)
-	var arm := K.P_ARM_R
 	var steel_d := Color("6a7078")
-	var out: Array = [
-		# Axe.
-		[box(Vector3(0.03, 0.03, 0.5)), at(Vector3(0.18, 0.4, 0.2), Vector3(-15, 0, 0)), WOOD, arm, piv, K.TOOL_AXE],
-		[box(Vector3(0.025, 0.14, 0.1)), at(Vector3(0.18, 0.35, 0.44), Vector3(-15, 0, 0)), STEEL, arm, piv, K.TOOL_AXE],
-		# Pickaxe.
-		[box(Vector3(0.03, 0.03, 0.5)), at(Vector3(0.18, 0.4, 0.2), Vector3(-15, 0, 0)), WOOD, arm, piv, K.TOOL_PICK],
-		[box(Vector3(0.025, 0.34, 0.035)), at(Vector3(0.18, 0.35, 0.44), Vector3(-15, 0, 0)), steel_d, arm, piv, K.TOOL_PICK],
-		# Basket on the left hip.
+	var out: Array = []
+	# Axe: handle from the fist, angled forward and down; blade on the
+	# leading (lower) side so it bites as the arm comes down.
+	out += _held(K.TOOL_AXE, 0.56, 30.0, WOOD, piv)
+	out.append(_head(K.TOOL_AXE, 0.56, 30.0, Vector3(0.026, 0.15, 0.11), -0.07, STEEL, piv))
+	out.append(_head(K.TOOL_AXE, 0.56, 30.0, Vector3(0.03, 0.03, 0.05), 0.03, steel_d, piv))
+	# Pickaxe: a curved-looking bar across the end of the handle.
+	out += _held(K.TOOL_PICK, 0.56, 30.0, WOOD, piv)
+	out.append(_head(K.TOOL_PICK, 0.56, 30.0, Vector3(0.028, 0.36, 0.04), 0.0, steel_d, piv))
+	out.append(_head(K.TOOL_PICK, 0.56, 30.0, Vector3(0.034, 0.05, 0.07), 0.0, STEEL, piv))
+	# Basket on the left hip (not held).
+	out += [
 		[cyl(0.09, 0.07, 0.13, 10), at(Vector3(-0.21, 0.44, 0.06)), Color("a8844e"), 0, Vector3.ZERO, K.TOOL_BASKET],
 		[cyl(0.095, 0.095, 0.02, 10), at(Vector3(-0.21, 0.51, 0.06)), Color("7a5a32"), 0, Vector3.ZERO, K.TOOL_BASKET],
 		[ball(0.03, 5, 2), at(Vector3(-0.19, 0.52, 0.07)), Color("8e2f3c"), 0, Vector3.ZERO, K.TOOL_BASKET],
-		# Knife.
-		[box(Vector3(0.015, 0.02, 0.15)), at(Vector3(0.18, 0.41, 0.1)), STEEL, arm, piv, K.TOOL_KNIFE],
-		# Hoe.
-		[box(Vector3(0.025, 0.025, 0.8)), at(Vector3(0.18, 0.47, 0.28), Vector3(-25, 0, 0)), WOOD, arm, piv, K.TOOL_HOE],
-		[box(Vector3(0.12, 0.1, 0.02)), at(Vector3(0.18, 0.3, 0.64), Vector3(-25, 0, 0)), steel_d, arm, piv, K.TOOL_HOE],
-		# Hammer.
-		[box(Vector3(0.025, 0.025, 0.28)), at(Vector3(0.18, 0.41, 0.13)), WOOD, arm, piv, K.TOOL_HAMMER],
-		[box(Vector3(0.05, 0.06, 0.1)), at(Vector3(0.18, 0.41, 0.27)), steel_d, arm, piv, K.TOOL_HAMMER],
 	]
+	# Knife: short blade out of the fist.
+	out += _held(K.TOOL_KNIFE, 0.09, 15.0, LEATHER, piv, 0.04)
+	out.append(_head(K.TOOL_KNIFE, 0.2, 15.0, Vector3(0.012, 0.035, 0.12), 0.0, STEEL, piv))
+	# Hoe: long handle reaching the ground ahead.
+	out += _held(K.TOOL_HOE, 0.92, 48.0, WOOD, piv, 0.03)
+	out.append(_head(K.TOOL_HOE, 0.92, 48.0, Vector3(0.13, 0.11, 0.022), -0.05, steel_d, piv))
+	# Hammer.
+	out += _held(K.TOOL_HAMMER, 0.3, 25.0, WOOD, piv, 0.03)
+	out.append(_head(K.TOOL_HAMMER, 0.3, 25.0, Vector3(0.05, 0.12, 0.055), 0.0, steel_d, piv))
 	if bow:
 		out += [
-			[box(Vector3(0.02, 0.62, 0.02)), at(Vector3(0.22, 0.6, 0.12), Vector3(0, 0, -6)), WOOD, arm, piv, K.TOOL_GUN],
-			[box(Vector3(0.006, 0.6, 0.006)), at(Vector3(0.24, 0.6, 0.08)), LINEN, arm, piv, K.TOOL_GUN],
+			[box(Vector3(0.02, 0.62, 0.02)), at(Vector3(0.22, 0.6, 0.12), Vector3(0, 0, -6)), WOOD, K.P_ARM_R, piv, K.TOOL_GUN],
+			[box(Vector3(0.006, 0.6, 0.006)), at(Vector3(0.24, 0.6, 0.08)), LINEN, K.P_ARM_R, piv, K.TOOL_GUN],
 		]
 	else:
 		for pp: Array in _musket(0.0, false, 0.9):
 			out.append(pp + [K.TOOL_GUN])
 	return out
+
+
+## The fist: where held tools start (right hand at rest).
+const GRIP := Vector3(0.18, 0.41, 0.02)
+
+
+## A tool handle held in the right fist, pointing forward and `deg` down,
+## `len` long, with `back` sticking out behind the fist.
+static func _held(tool: int, len: float, deg: float, col: Color, piv: Vector3, back: float = 0.05) -> Array:
+	var a := deg_to_rad(deg)
+	var d := Vector3(0, -sin(a), cos(a))
+	var c := GRIP + d * (len * 0.5 - back)
+	return [[box(Vector3(0.032, 0.032, len)), at(c, Vector3(deg, 0, 0)), col, K.P_ARM_R, piv, tool]]
+
+
+## A tool head at the far end of a `len` handle, offset `side` across it
+## (negative = the leading side of the swing).
+static func _head(tool: int, len: float, deg: float, size: Vector3, side: float, col: Color, piv: Vector3, back: float = 0.05) -> Array:
+	var a := deg_to_rad(deg)
+	var d := Vector3(0, -sin(a), cos(a))
+	var n := Vector3(0, cos(a), sin(a))
+	var c := GRIP + d * (len - back - size.z * 0.5) + n * side
+	return [box(size), at(c, Vector3(deg, 0, 0)), col, K.P_ARM_R, piv, tool]
 
 
 static func villager() -> ArrayMesh:
