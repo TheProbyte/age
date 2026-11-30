@@ -95,11 +95,13 @@ jobs:
           export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$RUNNER_TEMP/release.keystore"
           scripts/build_android.sh release
 
-      - name: Publish GitHub release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+      # GitHub Releases are published by scripts/release.sh (they carry the
+      # in-game update files and the APK signed with the usual key), so CI
+      # keeps its signed release APK as a run artifact instead.
+      - name: Upload signed release APK
+        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_RELEASE_KEYSTORE == 'true'
+        uses: actions/upload-artifact@v4
         with:
-          files: |
-            build/verdant.apk
-            build/verdant-debug.apk
-          fail_on_unmatched_files: false
+          name: verdant-release-apk
+          path: build/verdant.apk
+          if-no-files-found: ignore

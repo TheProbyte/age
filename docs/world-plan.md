@@ -11,8 +11,8 @@ Each stage ships as its own update, with screenshots and tests.
 
 ## Stage 1: Terrain and maps
 
-Progress: **Stage 1a, 1b and 1c shipped in v0.13.0; 1d in v0.14.0.** Next: Stage 2
-(wildlife).
+Progress: **Stage 1 shipped in v0.13.0-v0.14.0; Stage 2 in v0.15.0.** Next: Stage 3
+(models).
 
 ### 1a. Simulation (deterministic, tested) - done
 - A height grid (integer levels 0–3) alongside the tile grid.
@@ -48,7 +48,7 @@ Top-down previews of every map type are rendered for approval before 1c is built
 - Trees per biome: oak and birch (Verdant), lone cottonwoods (Prairie), snowy pines and
   dead trees (Frost).
 
-## Stage 2: Wildlife
+## Stage 2: Wildlife - done
 - Game animals per biome, each with its own food amount: elk and turkey (Verdant),
   bison (Prairie), moose and caribou (Frost).
 - Herds that graze, drift together, scatter when one is shot and regroup.

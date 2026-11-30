@@ -6,7 +6,32 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.14.0, ready for playtesting
+## Status: v0.15.0, ready for playtesting
+
+**v0.15.0: wildlife, and in-game updates**
+- **Updates from inside the game:** Settings > Updates checks this repository's
+  GitHub Releases. When the installed app can take the update, only the changed files
+  are downloaded (often a few KB to a few MB) and they load the next time Verdant
+  starts. Updates that need a new app (engine or Android settings) open the download
+  page instead. A broken update can't lock you out: if it fails to start twice, the
+  installed version runs. Releases are made with `scripts/release.sh`.
+- **Game animals per biome**, each with its own food: turkeys (200) and elk (300) in
+  the Verdant lands, bison (800) on the Great Prairie, caribou (300) and moose (400)
+  in the frost. Each species grazes its own way; a herd drifts slowly together,
+  scatters at gunshots and regroups.
+- **Predators:** wolf packs patrol a loop out in the wilds (two per side on Frozen
+  Pass) and attack anyone who comes near, then go back to their rounds. A bear keeps
+  a wild berry grove on each side. Both stay well away from the bases.
+- **Aether-touched guardians:** a Glowstag guards the Ancient Shrine (now 200
+  Renown) and a Crystalback guards the Relic of the Ancients.
+- **Background life:** rabbits at the forest edges that bolt from passing units,
+  small birds that peck on the ground and take off as you approach, butterflies over
+  the meadows and fish leaping in lakes and rivers.
+- Saves from older versions can't be resumed (the save format changed).
+
+| | |
+|---|---|
+| ![Wildlife](docs/screenshots/v15-wildlife.png) | ![Updates in Settings](docs/screenshots/v15-updates.png) |
 
 **v0.14.0: scenery**
 - **Trees per biome:** broad oaks join the birches and firs in Verdant forests;
@@ -442,10 +467,9 @@ See the docs for the full plan:
 
 ## Install on Android
 
-1. Get `verdant-debug.apk`:
-   - From the **Actions** tab: open the latest *Android build* run and download its
-     artifact.
-   - Or from a **Release** (version tags).
+1. Get `verdant.apk` from the latest [Release](https://github.com/theprobyte/age/releases/latest)
+   (or `verdant-debug.apk` from the latest *Android build* run on the **Actions** tab).
+   After that, **Settings > Updates** in the game installs new versions for you.
 2. On the phone, allow *Install unknown apps* for your browser or file manager.
 3. Open the APK and install it. You need Android 7+ and a 64-bit ARM device.
 
@@ -533,6 +557,21 @@ GODOT=godot scripts/run_tests.sh          # add --quick to skip the AI match
 # plus JDK 17 and the Godot export templates.
 GODOT=godot ANDROID_HOME=~/Android/Sdk JAVA_HOME=/path/to/jdk17 scripts/build_android.sh debug
 ```
+
+### Releasing updates
+
+`scripts/release.sh` publishes a GitHub Release that the in-game updater finds
+(release notes come from `docs/releases/v<version>.md`):
+
+- **Content update** (most releases): bump only `GameVersion.VERSION` in
+  `game/version.gd`, then run `scripts/release.sh patch`. It rebuilds the installed
+  app's files from its tag and uploads just the changed files as small patch packs,
+  plus `update.json` and fresh full builds for new installs.
+- **New app** (engine upgrade, project or export settings, new autoloads): set the
+  same version in `game/project.godot`, `game/version.gd` and the export presets, then
+  run `scripts/release.sh full`.
+
+Add `--dry-run` to build without publishing.
 
 ### Release signing
 
