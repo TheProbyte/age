@@ -1,4 +1,4 @@
-# Iron Frontier
+# Verdant
 
 A mobile real-time strategy game for Android, built with Godot 4. It's set in an original
 1700s flintlock-fantasy world, and its depth is inspired by Age of Empires III: ages, a card
@@ -6,7 +6,32 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.9.1, ready for playtesting
+## Status: v0.10.0, ready for playtesting
+
+**v0.10.0**
+- **New name: Verdant**, with a new app icon (a compass rose with a leaf) and a
+  splash screen. The Android package ID is unchanged, so the update installs over the
+  old app and keeps your saves and settings.
+- **Title screen:** a painted campaign map on a table, with markers, brass dividers and
+  candlelight. The game's HUD is hidden behind it. Continue (showing the saved game's
+  faction, difficulty and time), New Campaign, Decks and Settings sit low on the screen
+  where your thumb is.
+- **New Campaign:** big faction cards with each side's own troops and three traits.
+  The names take the same space on both cards, so the trait rows line up. Pick the land
+  from painted map chips, the size and opponent from switches, and check your deck.
+  Begin Campaign stays at the bottom.
+- **Menus slide up from the bottom** on phones, with a grab handle, a title and ✕.
+  The PC version keeps centred windows.
+- **Settings** are grouped into Display, Sound and Controls, with on/off switches,
+  segmented choices and sliders instead of buttons you tap through.
+- **Pause:** a big Resume, then Settings, Restart and Save & quit to menu. Resign is a
+  small text link so it's hard to hit by accident.
+- **Victory and Defeat:** a ribbon and wax seal, four stats (time, enemies beaten,
+  resources gathered, units lost), Play again and Main menu.
+- On PC, settings and saves now live in a `Verdant` folder (see below), so they start
+  fresh once.
+
+![Title screen](docs/screenshots/v10-title.png) ![New Campaign](docs/screenshots/v10-new-campaign.png)
 
 **v0.9.1**
 - **Diagonal walls:** walls drawn at an angle run as clean diagonal lines (palisade, stone
@@ -299,13 +324,13 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 See the docs for the full plan:
 
-- [Game design](docs/iron-frontier-gdd.md)
+- [Game design](docs/verdant-gdd.md)
 - [Technical plan](docs/technical-plan.md)
 - [AoE3 research](docs/aoe3-research.md)
 
 ## Install on Android
 
-1. Get `iron-frontier-debug.apk`:
+1. Get `verdant-debug.apk`:
    - From the **Actions** tab: open the latest *Android build* run and download its
      artifact.
    - Or from a **Release** (version tags).
@@ -314,11 +339,11 @@ See the docs for the full plan:
 
 ## Play on PC (Windows)
 
-1. Get `iron-frontier-windows.zip`. It's in the *Android build* run's artifacts on the
+1. Get `verdant-windows.zip`. It's in the *Android build* run's artifacts on the
    **Actions** tab, or you can build it with `scripts/build_windows.sh`.
-2. Unzip it and run `IronFrontier.exe`. Windows SmartScreen may warn because the file is
+2. Unzip it and run `Verdant.exe`. Windows SmartScreen may warn because the file is
    unsigned: choose *More info*, then *Run anyway*.
-3. Saves, settings and decks are kept in `%APPDATA%\Godot\app_userdata\Iron Frontier`.
+3. Saves, settings and decks are kept in `%APPDATA%\Godot\app_userdata\Verdant`.
 
 The PC and Android versions are the same game. Resize the window to any shape: a tall
 window switches to the portrait layout.
