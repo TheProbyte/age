@@ -725,25 +725,29 @@ func _walls(w: SimWorld, vills: Array[int]) -> void:
 			return
 
 
-## Tiles from a to b joined edge to edge.
+## Tiles of a wall from a to b.
 static func _line(a: Vector2i, b: Vector2i) -> Array:
-	var out: Array = [[a.x, a.y]]
-	var adx := absi(b.x - a.x)
-	var ady := absi(b.y - a.y)
+	# Straight Bresenham: diagonal runs stay diagonal (pieces join corner to
+	# corner, and the sim keeps units from slipping between them).
+	var out: Array = []
+	var dx := absi(b.x - a.x)
+	var dy := -absi(b.y - a.y)
 	var sx := 1 if b.x > a.x else -1
 	var sy := 1 if b.y > a.y else -1
+	var err := dx + dy
 	var x := a.x
 	var y := a.y
-	var ix := 0
-	var iy := 0
-	while ix < adx or iy < ady:
-		if iy >= ady or (ix < adx and (1 + 2 * ix) * ady < (1 + 2 * iy) * adx):
-			x += sx
-			ix += 1
-		else:
-			y += sy
-			iy += 1
+	while true:
 		out.append([x, y])
+		if (x == b.x and y == b.y) or out.size() >= Defs.WALL_MAX:
+			break
+		var e2 := 2 * err
+		if e2 >= dy:
+			err += dy
+			x += sx
+		if e2 <= dx:
+			err += dx
+			y += sy
 	return out
 
 

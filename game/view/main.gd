@@ -1721,25 +1721,29 @@ static func _tech_icon(td: Dictionary) -> String:
 	return "upgrade"
 
 
-## Tiles of a wall from a to b, joined edge to edge (no diagonal gaps).
+## Tiles of a wall from a to b.
 static func wall_line(a: Vector2i, b: Vector2i) -> Array:
-	var out: Array = [[a.x, a.y]]
-	var adx := absi(b.x - a.x)
-	var ady := absi(b.y - a.y)
+	# Straight Bresenham: diagonal runs stay diagonal (pieces join corner to
+	# corner, and the sim keeps units from slipping between them).
+	var out: Array = []
+	var dx := absi(b.x - a.x)
+	var dy := -absi(b.y - a.y)
 	var sx := 1 if b.x > a.x else -1
 	var sy := 1 if b.y > a.y else -1
+	var err := dx + dy
 	var x := a.x
 	var y := a.y
-	var ix := 0
-	var iy := 0
-	while (ix < adx or iy < ady) and out.size() < Defs.WALL_MAX:
-		if iy >= ady or (ix < adx and (1 + 2 * ix) * ady < (1 + 2 * iy) * adx):
-			x += sx
-			ix += 1
-		else:
-			y += sy
-			iy += 1
+	while true:
 		out.append([x, y])
+		if (x == b.x and y == b.y) or out.size() >= Defs.WALL_MAX:
+			break
+		var e2 := 2 * err
+		if e2 >= dy:
+			err += dy
+			x += sx
+		if e2 <= dx:
+			err += dx
+			y += sy
 	return out
 
 
@@ -2244,7 +2248,10 @@ func _apply_scripted_args() -> void:
 		for i in world.entity_count:
 			if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT and world.e_owner[i] == LOCAL and Defs.is_villager(world.e_type[i]):
 				vl.append(i)
-		var tiles := wall_line(Vector2i(hx + 9, hy - 5), Vector2i(hx + 9, hy + 8))
+		var tiles := wall_line(Vector2i(hx - 12, hy - 3), Vector2i(hx - 3, hy + 6))
+		world.queue_command({"t": "wall", "p": LOCAL, "u": [vl[0]], "tiles": tiles}, world.tick)
+		world.step()
+		tiles = wall_line(Vector2i(hx + 9, hy - 5), Vector2i(hx + 9, hy + 8))
 		tiles.append_array(wall_line(Vector2i(hx + 8, hy + 8), Vector2i(hx - 4, hy + 8)))
 		world.queue_command({"t": "wall", "p": LOCAL, "u": [vl[0]], "tiles": tiles}, world.tick)
 		world.step()
@@ -2254,6 +2261,9 @@ func _apply_scripted_args() -> void:
 			world.e_hp[wb] = world.e_maxhp[wb]
 		var gt: int = world.wall_tiles[world.map.idx(hx + 9, hy + 2)]
 		world.queue_command({"t": "gate", "p": LOCAL, "e": gt}, world.tick)
+		var dg: int = world.wall_tiles.get(world.map.idx(hx - 10, hy - 1), -1)
+		if dg >= 0:
+			world.queue_command({"t": "gate", "p": LOCAL, "e": dg}, world.tick)
 		if _args["wallsdemo"] == "stone":
 			for k in Defs.TECHS.size():
 				if Defs.TECHS[k].get("walls", false):
@@ -2264,7 +2274,7 @@ func _apply_scripted_args() -> void:
 			world.step()
 		unit_view.snapshot()
 		unit_view.snapshot()
-		rig.focus_on(Vector3(hx + 4, 0, hy + 2))
+		rig.focus_on(Vector3(hx - 2 if _args["wallsdemo"] != "place" else hx + 4, 0, hy + 2))
 		if _args["wallsdemo"] == "place":
 			_select([vl[3]])
 			_on_command_button("build", Defs.B_WALL)

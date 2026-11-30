@@ -2479,7 +2479,12 @@ func _move_units() -> void:
 		var nx := clampi(x + vx + px, 0, max_x)
 		var ny := clampi(y + vy + py, 0, max_y)
 		var own := e_owner[i]
-		if _pass_m(own, nx, ny):
+		# A diagonal step across a tile corner needs one open side: walls
+		# that meet corner to corner stay sealed.
+		var corner_ok := true
+		if nx / Fx.ONE != x / Fx.ONE and ny / Fx.ONE != y / Fx.ONE:
+			corner_ok = _pass_m(own, nx, y) or _pass_m(own, x, ny)
+		if corner_ok and _pass_m(own, nx, ny):
 			pass
 		elif _pass_m(own, nx, y):
 			ny = y

@@ -393,14 +393,24 @@ func wall_variant(id: int) -> int:
 	var v := 0
 	var tx := w.e_tx[id]
 	var ty := w.e_ty[id]
-	var d4 := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
-	for k in 4:
-		var nx: int = tx + d4[k].x
-		var ny: int = ty + d4[k].y
-		if w.map.in_bounds(nx, ny):
-			var nb: int = w.wall_tiles.get(w.map.idx(nx, ny), -1)
-			if nb >= 0 and w.e_owner[nb] == w.e_owner[id]:
-				v |= 1 << k
+	var o0 := w.e_owner[id]
+	var is_wall := func(dx: int, dy: int) -> bool:
+		var nx: int = tx + dx
+		var ny: int = ty + dy
+		if not w.map.in_bounds(nx, ny):
+			return false
+		var nb: int = w.wall_tiles.get(w.map.idx(nx, ny), -1)
+		return nb >= 0 and w.e_owner[nb] == o0
+	var d8 := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0),
+		Vector2i(1, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(-1, -1)]
+	for k in 8:
+		var dv: Vector2i = d8[k]
+		if not is_wall.call(dv.x, dv.y):
+			continue
+		# A diagonal joins only where no straight piece already turns the corner.
+		if k >= 4 and (is_wall.call(dv.x, 0) or is_wall.call(0, dv.y)):
+			continue
+		v |= 1 << k
 	if w.e_flags[id] & SimWorld.F_POST:
 		v |= MeshKit2.WALL_POST
 	if w.e_flags[id] & SimWorld.F_GATE:

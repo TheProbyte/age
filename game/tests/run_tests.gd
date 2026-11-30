@@ -842,6 +842,34 @@ func _test_walls() -> void:
 	check(left < walls0, "attackers knock down part of the wall (%d of %d left)" % [left, walls0])
 	check(got_in, "and get inside")
 	# Units on auto-attack ignore walls.
+	# Diagonal walls: a diamond of corner-to-corner pieces still holds.
+	var w3 := _world(7)
+	w3.players[0].res = [5000 * Fx.ONE, 5000 * Fx.ONE, 5000 * Fx.ONE]
+	var v3 := _units_of(w3, 0, Defs.U_VILLAGER)
+	var c3 := _open_square(w3, w3.map.width / 2 - 6, w3.map.height / 2 - 6, 13) + Vector2i(6, 6)
+	var diamond: Array = []
+	for k in 4:
+		var a0 := [Vector2i(0, -5), Vector2i(5, 0), Vector2i(0, 5), Vector2i(-5, 0)][k] as Vector2i
+		var b0 := [Vector2i(5, 0), Vector2i(0, 5), Vector2i(-5, 0), Vector2i(0, -5)][k] as Vector2i
+		for t: Array in load("res://view/main.gd").wall_line(c3 + a0, c3 + b0):
+			if diamond.is_empty() or diamond[diamond.size() - 1] != t:
+				diamond.append(t)
+	diamond.pop_back()
+	w3.queue_command({"t": "wall", "p": 0, "u": [v3[0]], "tiles": diamond}, w3.tick)
+	_run(w3, 2)
+	var dn := 0
+	for k in w3.wall_tiles:
+		var b: int = w3.wall_tiles[k]
+		w3.e_state[b] = SimWorld.BS_ACTIVE
+		w3.e_hp[b] = w3.e_maxhp[b]
+		dn += 1
+	check(dn == 20, "a diamond of diagonal wall is 20 pieces (%d)" % dn)
+	var pen := w3.add_unit(0, Defs.U_FUSILIER, c3.x * Fx.ONE + Fx.HALF, c3.y * Fx.ONE + Fx.HALF)
+	for target in [Vector2i(8, 8), Vector2i(-8, 8), Vector2i(8, -8), Vector2i(0, 9)]:
+		w3.queue_command({"t": "move", "p": 0, "u": [pen], "x": (c3.x + target.x) * Fx.ONE, "y": (c3.y + target.y) * Fx.ONE}, w3.tick)
+		_run(w3, 120)
+	var out3 := absi(w3.e_x[pen] / Fx.ONE - c3.x) + absi(w3.e_y[pen] / Fx.ONE - c3.y)
+	check(out3 < 5, "units can't slip between diagonal pieces (%d tiles from the middle)" % out3)
 	# A Hard AI lays a palisade across the approach and gates it.
 	var w2 := _world(9)
 	var ai := SkirmishAI.new(1, 5, SkirmishAI.HARD)
