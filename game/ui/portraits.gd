@@ -23,7 +23,7 @@ static func build(host: Node, team: Color, faction: int = 0) -> void:
 	var jobs: Array = []
 	var unit_mat := ShaderMaterial.new()
 	unit_mat.shader = load("res://view/unit.gdshader")
-	unit_mat.set_shader_parameter("team_colors", UnitView.team_palette())
+	UnitView.setup_unit_material(unit_mat)
 	var vmat := StandardMaterial3D.new()
 	vmat.vertex_color_use_as_albedo = true
 	vmat.roughness = 1.0

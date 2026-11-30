@@ -95,6 +95,35 @@ static func team_index(owner: int) -> int:
 	return owner if owner < TEAM_COLORS.size() else TEAM_COLORS.size()
 
 
+## Clothing dyes for Settlers' coats and bodices (a) and trousers, skirts and
+## scarves (b): muted frontier colors, kept clear of the team reds and blues.
+const GARMENT_A := ["8a5a3a", "b08a3c", "6a7258", "5e6e3c", "6e5038", "a8a08e", "5a4a5e", "9a6a4a"]
+const GARMENT_B := ["e0d6be", "c8b48a", "8a8478", "5a4636", "efe6d2", "7a7a52", "9a5a3a", "6a6a6a"]
+
+
+static func _lin(hexes: Array) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for h in hexes:
+		var l := Color(str(h)).srgb_to_linear()
+		out.append(Vector3(l.r, l.g, l.b))
+	return out
+
+
+## Sets up a unit-shader material: team colors and clothing dyes.
+static func setup_unit_material(mat: ShaderMaterial) -> void:
+	mat.set_shader_parameter("team_colors", team_palette())
+	mat.set_shader_parameter("garment_a", _lin(GARMENT_A))
+	mat.set_shader_parameter("garment_b", _lin(GARMENT_B))
+
+
+## Which of the 64 looks (body, hat, clothing colors) a unit wears: Settlers
+## and Herders vary, everyone else is in uniform.
+static func look_of(id: int, type: int) -> int:
+	if type != Defs.U_VILLAGER and type != Defs.U_K_HERDER:
+		return 0
+	return ((id * 2654435761) >> 7) & 63
+
+
 func on_shot(i: int) -> void:
 	_atk[i] = 0.0
 
@@ -120,7 +149,7 @@ func setup(p_world: SimWorld) -> void:
 	_team_lin.append(WILD_COLOR.srgb_to_linear())
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://view/unit.gdshader")
-	mat.set_shader_parameter("team_colors", team_palette())
+	setup_unit_material(mat)
 	for t in Defs.UNITS.size():
 		var mesh := MeshKit.unit_mesh(t)
 		mesh.surface_set_material(0, mat)
@@ -260,7 +289,8 @@ func face(i: int, yaw: float) -> void:
 func add_corpse(i: int) -> void:
 	if i >= _known:
 		return
-	_corpses.append([world.e_type[i], world.e_owner[i], _cur_x[i] / 1000.0, _cur_y[i] / 1000.0, _yaw[i], 0.0, i % 4])
+	_corpses.append([world.e_type[i], world.e_owner[i], _cur_x[i] / 1000.0, _cur_y[i] / 1000.0, _yaw[i], 0.0, i % 4,
+		look_of(i, world.e_type[i])])
 
 
 func _ensure_cap(t: int, n: int) -> void:
@@ -403,7 +433,7 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 					phase = minf(cur, 0.999)
 				else:
 					anim = 2.0
-			buf[o + 12] = team_index(w.e_owner[i])
+			buf[o + 12] = team_index(w.e_owner[i]) + 8 * look_of(i, t)
 			buf[o + 13] = phase + (floorf(float(_flash[i]) / 0.14 * 7.0) if _flash.has(i) else 0.0)
 			buf[o + 14] = anim
 			var sel := selected.has(i)
@@ -471,7 +501,7 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 		var buf := _bufs[t]
 		var o := _counts[t] * STRIDE
 		_put(buf, o, b, Vector3(c[2], Ground.at(c[2], c[3]) + 0.1 * tip - sink, c[3]))
-		buf[o + 12] = team_index(int(c[1]))
+		buf[o + 12] = team_index(int(c[1])) + 8 * int(c[7])
 		buf[o + 13] = 0.0
 		buf[o + 14] = 0.0
 		buf[o + 15] = 0.0

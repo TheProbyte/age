@@ -45,9 +45,12 @@ func _setup() -> void:
 	beast_mat.shader = load("res://view/beast.gdshader")
 	var umat := ShaderMaterial.new()
 	umat.shader = load("res://view/unit.gdshader")
-	umat.set_shader_parameter("team_colors", UnitView.team_palette())
+	UnitView.setup_unit_material(umat)
 	if _args.has("strip"):
 		_strip(rootn, beast_mat, umat)
+		return
+	if _args.has("settlers"):
+		_settlers(rootn, umat)
 		return
 	# Game animals: [mesh, scale]. Columns: graze, walk, trot, gallop.
 	var nodes := [[BeastKit.elk(), 1.0], [BeastKit.caribou(), 1.0], [BeastKit.moose(), 1.0], [BeastKit.bison(), 1.0], [BeastKit.turkey(), 1.4]]
@@ -120,6 +123,34 @@ func _strip(rootn: Node3D, beast_mat: ShaderMaterial, umat: ShaderMaterial) -> v
 	var center := Vector3(4.2, 0.5, (row - 1) * ROW * 0.5)
 	cam.look_at_from_position(center + Vector3(0, 7.0, -12.0), center)
 	root.size = Vector2i(1200, int(1200.0 * tall / 10.0))
+
+
+## Every Settler look (columns) for each team and faction (rows), facing the
+## camera, with a different set of clothing dyes per row.
+func _settlers(rootn: Node3D, umat: ShaderMaterial) -> void:
+	var rows := [[Defs.U_VILLAGER, 0, 0], [Defs.U_VILLAGER, 1, 3], [Defs.U_K_HERDER, 0, 5], [Defs.U_K_HERDER, 1, 6]]
+	for r in rows.size():
+		var mesh := MeshKit.unit_mesh(int(rows[r][0]))
+		mesh.surface_set_material(0, umat)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = mesh
+		mm.instance_count = 8
+		for v in 8:
+			var look: int = v + 8 * ((int(rows[r][2]) + v) % 8)
+			mm.set_instance_transform(v, Transform3D(Basis(Vector3.UP, PI + 0.35), Vector3(v * 0.75, 0, r * 1.6)))
+			mm.set_instance_custom_data(v, Color(int(rows[r][1]) + 8 * look, 0.2, 0.0, 0))
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		rootn.add_child(mmi)
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = rows.size() * 1.6 * 0.55 + 1.2
+	rootn.add_child(cam)
+	var center := Vector3(2.6, 0.55, (rows.size() - 1) * 0.8)
+	cam.look_at_from_position(center + Vector3(0, 5.0, -10.0), center)
+	root.size = Vector2i(1200, int(1200.0 * cam.size / 6.6))
 
 
 func _process(_delta: float) -> bool:

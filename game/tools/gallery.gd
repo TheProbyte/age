@@ -57,6 +57,7 @@ func _setup() -> void:
 		var tmp := pal[0]
 		pal[0] = pal[tk]
 		pal[tk] = tmp
+	UnitView.setup_unit_material(umat)
 	umat.set_shader_parameter("team_colors", pal)
 	var wmat := MapView.world_material()
 	var team := UnitView.team_color(0)

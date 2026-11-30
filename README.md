@@ -6,7 +6,17 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.15.2, ready for playtesting
+## Status: v0.15.3, ready for playtesting
+
+**v0.15.3: settler variety** (an in-game update)
+- Settlers and Herders come as men (breeches) and women (long skirts and aprons),
+  in eight looks per side: wide-brimmed hats, tricorns, knitted caps, bonnets, mob
+  caps, headscarves, fur papakhas, coin-banded scarves, bare heads and buns, some
+  with beards.
+- Coats, skirts and scarves take muted dyes picked per settler (64 looks in all),
+  kept clear of the team colors; every settler still wears a team sash or belt.
+- One mesh per unit type still: parts carry a look mask the unit shader uses to show
+  only that settler's hat and clothes (`MeshKit.combine`, `UnitView.look_of`).
 
 **v0.15.2: animals rebuilt** (an in-game update)
 - Elk, caribou, moose, bison, turkeys, wolves, bears, the Glowstag, the Crystalback

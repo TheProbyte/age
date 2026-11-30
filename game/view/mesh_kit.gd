@@ -46,9 +46,10 @@ static var anim_class := 0
 
 
 ## parts: Array of [PrimitiveMesh, Transform3D, Color] or
-## [PrimitiveMesh, Transform3D, Color, part id, pivot]. The part id and pivot
-## (where the limb rotates around the X axis) are stored in UV/UV2 so the unit
-## shader can animate limbs without skeletons.
+## [PrimitiveMesh, Transform3D, Color, part id, pivot, tool, looks]. The part
+## id and pivot (where the limb rotates around the X axis) are stored in UV/UV2
+## so the unit shader can animate limbs without skeletons. `looks` is a bit mask
+## of the Settler looks (0-7) that show the part; 0 shows it on every look.
 static func combine(parts: Array) -> ArrayMesh:
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
@@ -63,7 +64,9 @@ static func combine(parts: Array) -> ArrayMesh:
 		var pivot: Vector3 = part[4] if part.size() > 4 else Vector3.ZERO
 		# UV2.y packs: animation class + 10 x tool id + 100 if Golden Frontier model.
 		var tool: int = int(part[5]) if part.size() > 5 else 0
-		var packed := float(anim_class + 10 * tool + (100 if v2 else 0))
+		# Looks (bits 0-7) the part belongs to; 0 = every look.
+		var looks: int = int(part[6]) if part.size() > 6 else 0
+		var packed := float(anim_class + 10 * tool + (100 if v2 else 0) + 1000 * looks)
 		if grading and col.a > 0.99:
 			col = ArtStyle.grade_palette(col)
 		var lin := Color(col.r, col.g, col.b).srgb_to_linear()

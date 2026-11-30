@@ -195,17 +195,103 @@ static func _head(tool: int, len: float, deg: float, size: Vector3, side: float,
 	return [box(size), at(c, Vector3(deg, 0, 0)), col, K.P_ARM_R, piv, tool]
 
 
+## Settler looks: 0-3 men, 4-7 women (see UnitView.look_of). Parts tagged
+## with a look mask only show on those looks; coats take garment dye a and
+## trousers, skirts and scarves garment dye b.
+const MEN := 0x0F
+const WOMEN := 0xF0
+const GAR_A := Color(1, 1, 1, 0.25)
+const GAR_A_D := Color(0.8, 0.8, 0.8, 0.25)
+const GAR_B := Color(1, 1, 1, 0.75)
+const GAR_B_D := Color(0.8, 0.8, 0.8, 0.75)
+
+
+## Tags parts with the looks that show them.
+static func _looks(parts: Array, mask: int) -> Array:
+	var out: Array = []
+	for p: Array in parts:
+		var q := p.duplicate()
+		while q.size() < 6:
+			q.append([0, Vector3.ZERO, 0][q.size() - 3])
+		q.append(mask)
+		out.append(q)
+	return out
+
+
+## Legs for a Settler: breeches for the men, a long skirt over the women's.
+static func _settler_legs(lower: Color, boots: bool) -> Array:
+	var out: Array = []
+	for side in [-1.0, 1.0]:
+		var pid: int = K.P_LEG_L if side < 0 else K.P_LEG_R
+		var shin: int = K.P_SHIN_L if side < 0 else K.P_SHIN_R
+		var piv := Vector3(0, HIP, 0)
+		var x: float = 0.065 * side
+		out.append([box(Vector3(0.085, 0.26, 0.1)), at(Vector3(x, 0.31, 0)), GAR_B, pid, piv, 0, MEN])
+		out.append([box(Vector3(0.092, 0.22 if not boots else 0.26, 0.106)), at(Vector3(x, 0.12 if not boots else 0.14, 0)), lower, shin, piv])
+		out.append([box(Vector3(0.094, 0.05, 0.17)), at(Vector3(x, 0.025, 0.03)), LEATHER, shin, piv])
+	out += _looks([[cyl(0.15, 0.21, 0.38), at(Vector3(0, 0.33, 0)), GAR_B]], WOMEN)
+	return out
+
+
+## Hair and faces that differ between looks.
+static func _settler_heads(hair: Color) -> Array:
+	var out: Array = []
+	# Beards on two of the men.
+	out += _looks([[box(Vector3(0.1, 0.06, 0.05)), at(Vector3(0, 0.87, 0.085)), hair.darkened(0.15)]], 0x09)
+	# Long hair down the back (the women without a bonnet or scarf).
+	out += _looks([[box(Vector3(0.15, 0.17, 0.05)), at(Vector3(0, 0.86, -0.075)), hair]], 0x90)
+	return out
+
+
 static func villager() -> ArrayMesh:
-	var parts := _legs(Color("6b5640"), Color("d8ccb4"))
-	parts += _upper({"coat": Color("7a5a3c"), "facing": Color("6a4c32"), "vest": LINEN, "sleeve": LINEN,
-		"tails": false, "hair": Color("6a4a2c")})
+	var hair := Color("6a4a2c")
+	var parts := _settler_legs(Color("d8ccb4"), false)
+	parts += _upper({"coat": GAR_A, "facing": GAR_A_D, "vest": LINEN, "sleeve": LINEN, "tails": false,
+		"skirt": false, "hair": hair})
+	parts += _looks([[cyl(0.14, 0.17, 0.2), at(Vector3(0, 0.41, 0)), GAR_A]], MEN)
+	parts += _looks([[box(Vector3(0.17, 0.3, 0.02)), at(Vector3(0, 0.36, 0.17), Vector3(-6, 0, 0)), LINEN]], WOMEN)
+	parts += _settler_heads(hair)
 	parts += [
-		[box(Vector3(0.06, 0.36, 0.02)), at(Vector3(0.04, 0.62, 0.13), Vector3(0, 0, -30)), K.TEAM],
-		[cyl(0.17, 0.17, 0.02, 12), at(Vector3(0, 0.995, 0)), Color("9a7a4e")],
-		[cyl(0.08, 0.095, 0.09, 10), at(Vector3(0, 1.045, 0)), Color("9a7a4e")],
-		[cyl(0.097, 0.097, 0.02, 10), at(Vector3(0, 1.01, 0)), LEATHER],
+		[box(Vector3(0.06, 0.36, 0.02)), at(Vector3(0, 0.62, 0.13), Vector3(0, 0, -30)), K.TEAM],
 		[cyl(0.07, 0.07, 0.26, 6), at(Vector3(0, 0.74, -0.16), Vector3(0, 0, 90)), Color("8a6a44")],
 	]
+	var felt := Color("9a7a4e")
+	# Look 0: a wide-brimmed felt hat.
+	parts += _looks([
+		[cyl(0.17, 0.17, 0.02, 12), at(Vector3(0, 0.995, 0)), felt],
+		[cyl(0.08, 0.095, 0.09, 10), at(Vector3(0, 1.045, 0)), felt],
+		[cyl(0.097, 0.097, 0.02, 10), at(Vector3(0, 1.01, 0)), LEATHER],
+	], 0x01)
+	# Look 1: a tricorn.
+	parts += _looks(_tricorn(0.0, LINEN), 0x02)
+	# Look 2: a knitted cap flopping to one side.
+	parts += _looks([
+		[cyl(0.07, 0.1, 0.1, 10), at(Vector3(0, 1.0, -0.005)), GAR_B],
+		[ball(0.045, 6, 3), at(Vector3(0.05, 1.06, -0.04)), GAR_B_D],
+	], 0x04)
+	# Look 3: bare-headed with a ribbon-tied queue.
+	parts += _looks([
+		[box(Vector3(0.035, 0.12, 0.03)), at(Vector3(0, 0.86, -0.1), Vector3(15, 0, 0)), hair],
+		[box(Vector3(0.05, 0.025, 0.035)), at(Vector3(0, 0.9, -0.105)), Color("2a2622")],
+	], 0x08)
+	# Look 4: a linen bonnet framing the face.
+	parts += _looks([
+		[ball(0.112, 8, 4), at(Vector3(0, 0.96, -0.02), Vector3.ZERO, Vector3(1.05, 1.0, 1.05)), LINEN],
+		[box(Vector3(0.24, 0.14, 0.02)), at(Vector3(0, 0.985, 0.06), Vector3(-25, 0, 0)), LINEN.darkened(0.05)],
+		[box(Vector3(0.02, 0.12, 0.02)), at(Vector3(0.06, 0.86, 0.08)), GAR_B_D],
+	], 0x10)
+	# Look 5: a puffed mob cap.
+	parts += _looks([
+		[ball(0.118, 8, 4), at(Vector3(0, 0.99, -0.01), Vector3.ZERO, Vector3(1.08, 0.72, 1.08)), Color("f2ede2")],
+		[cyl(0.125, 0.125, 0.022, 12), at(Vector3(0, 0.955, 0)), Color("e8e0d0")],
+	], 0x20)
+	# Look 6: a dyed headscarf knotted at the nape.
+	parts += _looks([
+		[ball(0.108, 8, 4), at(Vector3(0, 0.955, -0.012), Vector3.ZERO, Vector3(1.06, 0.98, 1.08)), GAR_B],
+		[box(Vector3(0.06, 0.06, 0.05)), at(Vector3(0, 0.88, -0.1)), GAR_B_D],
+	], 0x40)
+	# Look 7: hair up in a bun.
+	parts += _looks([[ball(0.05, 6, 3), at(Vector3(0, 0.99, -0.08)), hair]], 0x80)
 	return K.combine(parts + _tools(false))
 
 
@@ -433,12 +519,41 @@ static func iron_legion() -> ArrayMesh:
 
 
 static func herder() -> ArrayMesh:
-	var kaftan := Color("8a6a48")
-	return K.combine(_legs(Color("5a4636"), LEATHER, true) + _upper({"coat": kaftan, "facing": Color("6a4c32"),
-		"vest": Color("c8a46a"), "tails": false, "sleeve": kaftan}) + [
+	var hair := Color("2a2018")
+	var parts := _settler_legs(LEATHER, true)
+	parts += _upper({"coat": GAR_A, "facing": GAR_A_D, "vest": Color("c8a46a"), "tails": false, "sleeve": GAR_A,
+		"skirt": false, "hair": hair})
+	# A long kaftan for the men; the women's skirt comes from the legs.
+	parts += _looks([[cyl(0.145, 0.2, 0.3), at(Vector3(0, 0.37, 0)), GAR_A]], MEN)
+	parts += _looks([[box(Vector3(0.15, 0.28, 0.02)), at(Vector3(0, 0.36, 0.175), Vector3(-6, 0, 0)), Color("c8a46a")]], WOMEN)
+	parts += _settler_heads(hair)
+	parts += [
 		[cyl(0.142, 0.142, 0.06), at(Vector3(0, 0.5, 0)), K.TEAM],
 		[cyl(0.07, 0.07, 0.26, 6), at(Vector3(0, 0.74, -0.16), Vector3(0, 0, 90)), Color("a8452c")],
-	] + _cossack_hat(0.0) + _tools(true))
+	]
+	# Looks 0-1: a tall fur papakha.
+	parts += _looks(_cossack_hat(0.0), 0x03)
+	# Look 2: a round felt cap.
+	parts += _looks([[cyl(0.09, 0.105, 0.07, 10), at(Vector3(0, 1.0, 0)), GAR_B_D]], 0x04)
+	# Look 3: shaved but for a long forelock.
+	parts += _looks([[box(Vector3(0.03, 0.03, 0.16)), at(Vector3(0.03, 1.02, -0.02), Vector3(-30, 0, -20)), hair]], 0x08)
+	# Looks 4-5: a headscarf, the second with a band of coins.
+	parts += _looks([
+		[ball(0.108, 8, 4), at(Vector3(0, 0.955, -0.012), Vector3.ZERO, Vector3(1.06, 0.98, 1.08)), GAR_B],
+		[box(Vector3(0.12, 0.2, 0.03)), at(Vector3(0, 0.84, -0.09)), GAR_B_D],
+	], 0x30)
+	parts += _looks([[cyl(0.112, 0.112, 0.025, 12), at(Vector3(0, 0.975, 0)), BRASS]], 0x20)
+	# Look 6: a fur-trimmed hat.
+	parts += _looks([
+		[cyl(0.09, 0.1, 0.08, 10), at(Vector3(0, 1.02, 0)), GAR_A_D],
+		[cyl(0.115, 0.115, 0.045, 12), at(Vector3(0, 0.985, 0)), Color("5a4636")],
+	], 0x40)
+	# Look 7: a kerchief tied under the chin.
+	parts += _looks([
+		[ball(0.106, 8, 4), at(Vector3(0, 0.955, -0.01), Vector3.ZERO, Vector3(1.05, 0.95, 1.06)), Color("e8dcc2")],
+		[box(Vector3(0.05, 0.04, 0.04)), at(Vector3(0, 0.84, 0.07)), Color("e8dcc2")],
+	], 0x80)
+	return K.combine(parts + _tools(true))
 
 
 static func steppe_musketeer() -> ArrayMesh:

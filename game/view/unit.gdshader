@@ -2,7 +2,8 @@
 // and procedural limb animation (no skeletons needed).
 //
 // Per-instance custom data:
-//   r = team palette index
+//   r = team palette index + 8 x look (Settlers: which body, hat and clothing
+//       colors, 0..63; see BeastKit / MeshKit2.villager)
 //   g = animation phase offset (fractional part) + hit flash 0..7 (integer part)
 //   b = state: 0 idle, 1 walking, 2 working (chop/build), 3..4 attacking
 //       (3 + time since the last shot, 0..1)
@@ -17,8 +18,15 @@ render_mode diffuse_toon, specular_disabled;
 #include "res://view/beast_rig.gdshaderinc"
 
 uniform vec3 team_colors[6];
+// Clothing dyes for Settlers: vertex alpha 0.25 takes garment_a (coats,
+// bodices), 0.75 takes garment_b (trousers, skirts, scarves), scaled by the
+// vertex color's red channel (its shade).
+uniform vec3 garment_a[8];
+uniform vec3 garment_b[8];
 
 varying vec3 v_team;
+varying vec3 v_gar_a;
+varying vec3 v_gar_b;
 varying float v_sel;
 varying float v_flash;
 varying vec3 wpos;
@@ -46,14 +54,22 @@ float strike_amt(float p) {
 
 void vertex() {
 	vec4 cd = INSTANCE_CUSTOM;
-	v_team = team_colors[clamp(int(cd.r + 0.5), 0, 5)];
+	int packed_r = int(cd.r + 0.5);
+	v_team = team_colors[clamp(packed_r % 8, 0, 5)];
+	int look = packed_r / 8;
+	int variant = look % 8;
+	v_gar_a = garment_a[(look / 8) % 8];
+	v_gar_b = garment_b[(look * 3 + look / 8) % 8];
 	// a = selected + 2 x active tool, or -1 for portraits.
 	float active_tool = cd.a < -0.5 ? 1.0 : floor(cd.a * 0.5 + 0.01);
 	v_sel = cd.a < -0.5 ? -1.0 : mod(cd.a, 2.0);
 	v_flash = floor(cd.g) / 7.0;
 	float st = cd.b;
-	// UV2.y packs animation class, tool id and model set (see MeshKit.combine).
-	float u2 = UV2.y + 0.5;
+	// UV2.y packs animation class, tool id, model set and the looks a part
+	// belongs to (see MeshKit.combine).
+	float u2full = UV2.y + 0.5;
+	int vmask = int(floor(u2full / 1000.0));
+	float u2 = mod(u2full, 1000.0);
 	bool gf = u2 >= 100.0;
 	float rem = mod(u2, 100.0);
 	int tool = int(floor(rem / 10.0));
@@ -61,6 +77,9 @@ void vertex() {
 	float y0 = VERTEX.y;
 	if (tool > 0 && float(tool) != active_tool) {
 		VERTEX = vec3(0.0); // a tool that isn't in use
+	}
+	if (vmask > 0 && ((vmask >> variant) & 1) == 0) {
+		VERTEX = vec3(0.0); // a hat, hairstyle or garment of another look
 	}
 	// 6 = rigged animal, 7/8 = rider (ranged/melee) on a rigged horse.
 	bool rig = cls >= 6;
@@ -206,7 +225,11 @@ void fragment() {
 	// Vertex alpha 0 marks team-colored regions of the mesh.
 	// Vertex alpha 0.5 marks glowing Aether parts (not team-colored).
 	float glow_part = step(abs(COLOR.a - 0.5), 0.05);
-	vec3 base = mix(v_team, COLOR.rgb, max(COLOR.a, glow_part));
+	float gar_a = step(abs(COLOR.a - 0.25), 0.05);
+	float gar_b = step(abs(COLOR.a - 0.75), 0.05);
+	vec3 base = mix(v_team, COLOR.rgb, max(max(COLOR.a, glow_part), max(gar_a, gar_b)));
+	base = mix(base, v_gar_a * COLOR.r, gar_a);
+	base = mix(base, v_gar_b * COLOR.r, gar_b);
 	float f = v_sel < -0.5 ? 1.0 : fog_at(wpos.xz);
 	if (v_sel > -0.5) {
 		base *= cloud_shade(wpos.xz, TIME);
