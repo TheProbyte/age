@@ -1,23 +1,23 @@
 {
-  "version": "0.15.3",
+  "version": "0.15.4",
   "base": "0.15.1",
   "base_commit": "f5ad8f5eb2ac993811021d02f09223fb08658892",
-  "notes": "Settlers come in all sorts.\n\n- Men and women: men in breeches, women in long skirts and aprons.\n- Eight looks for each side. Aurelian settlers wear wide-brimmed hats, tricorns,\n  knitted caps, bonnets, mob caps and headscarves, or go bare-headed; some of the men\n  are bearded. Kossar herders wear fur papakhas, felt caps, coin-banded scarves and\n  fur-trimmed hats.\n- Coats, skirts and scarves come in muted dyes, so no two crowds look alike. Every\n  settler still wears their side's color on a sash or belt.",
+  "notes": "Towns now show which Age they are in, and the two sides build differently.\n\n- Aurelian buildings start in rough timber, fieldstone and thatch. In the Colony Age\n  they get plaster, half-timbering and shingle. In the Citadel Age they are rebuilt in\n  dressed stone and slate. The Town Hall gets a clock tower and a columned portico,\n  houses get a second storey, the Barracks gets a stone keep, Arsenals get corner\n  turrets and the Market gets a fountain.\n- The Kossar Hosts live in felt yurts in their first Age. In the next Age they put up\n  log halls with carved white gables, horse-head ridge ends and painted window frames.\n  In the Citadel Age the halls rise to two storeys with galleries, tented watchtowers\n  and roofs of silvered aspen shingle. Mills, plantations, outposts, stations, arsenals\n  and markets all have Kossar versions now.\n- When you reach a new Age, every building you own is rebuilt in the new style, with a\n  puff of dust.\n- Damaged buildings smoke below half health and burn below a quarter, and their walls\n  blacken with soot. Repairs clear it.\n- Chimney smoke now rises from each building's own chimney.\n- The grey clothing dyes are warmer, so they no longer look blue.",
   "patches": {
     "android": {
-      "name": "patches/0.15.3-android.pck",
-      "size": 177996,
-      "sha256": "1a10609027a1e1fd3ca713c7e0326f73d9ec9d271cdb46174056eda2fc4c867f"
+      "name": "patches/0.15.4-android.pck",
+      "size": 305736,
+      "sha256": "abed307149a0857d32fc6b7c974f20c5f1d40c3abdc01cf01baef99a99036833"
     },
     "windows": {
-      "name": "patches/0.15.3-windows.pck",
-      "size": 177996,
-      "sha256": "1a10609027a1e1fd3ca713c7e0326f73d9ec9d271cdb46174056eda2fc4c867f"
+      "name": "patches/0.15.4-windows.pck",
+      "size": 305736,
+      "sha256": "abed307149a0857d32fc6b7c974f20c5f1d40c3abdc01cf01baef99a99036833"
     },
     "linux": {
-      "name": "patches/0.15.3-linux.pck",
-      "size": 177996,
-      "sha256": "1a10609027a1e1fd3ca713c7e0326f73d9ec9d271cdb46174056eda2fc4c867f"
+      "name": "patches/0.15.4-linux.pck",
+      "size": 305736,
+      "sha256": "abed307149a0857d32fc6b7c974f20c5f1d40c3abdc01cf01baef99a99036833"
     }
   },
   "full": {}
