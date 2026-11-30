@@ -21,7 +21,12 @@ const CREAM := Color("efe6d2")
 const HOVER := Color("4a2621") ## hovered / highlighted card
 const FRAME := Color("241311") ## inset portrait frames
 const LINE := Color("6b6e74") ## iron hairline
-const MAX_RADIUS := 4
+const MAX_RADIUS := 12
+## One corner rule for the whole game: R_SM for anything you tap or read at a
+## glance (buttons, tiles, chips, pills, badges), R_LG for the containers that
+## hold them (tray, sheets, cards, pop-overs). No circles or pills.
+const R_SM := 12
+const R_LG := 20
 const MAX_BORDER := 2
 
 static var _body: FontFile
@@ -53,7 +58,7 @@ static func box(bg: Color, border: Color, bw: int, radius: int, shadow: int = 0,
 	sb.bg_color = bg
 	sb.border_color = border
 	sb.set_border_width_all(mini(bw, MAX_BORDER))
-	sb.set_corner_radius_all(mini(radius, MAX_RADIUS))
+	sb.set_corner_radius_all(0 if radius <= 0 else (R_LG if radius >= 18 else R_SM))
 	sb.corner_detail = 6
 	sb.anti_aliasing = true
 	if shadow > 0:

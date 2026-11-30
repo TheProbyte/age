@@ -167,7 +167,7 @@ func _rebuild() -> void:
 	add_child(_flash)
 	_flash.add_theme_font_size_override("font_size", roundi(15 * k))
 	var sb := T.box(Color(NIGHT, 0.92), T.BRASS_DARK, 1, 4, 4, roundi(10 * k))
-	sb.set_corner_radius_all(roundi(18 * k))
+	sb.set_corner_radius_all(T.R_SM)
 	_flash.add_theme_stylebox_override("normal", sb)
 	_place_flash()
 
@@ -275,7 +275,7 @@ func _build_new() -> void:
 	sb.bg_color = Color(0.09, 0.06, 0.04, 0.93)
 	sb.border_color = Color(T.BRASS, 0.45)
 	sb.set_border_width_all(maxi(1, roundi(k * 0.75)))
-	sb.set_corner_radius_all(roundi(14 * k))
+	sb.set_corner_radius_all(T.R_LG)
 	sb.shadow_color = Color(0, 0, 0, 0.5)
 	sb.shadow_size = roundi(10 * k)
 	sb.set_content_margin_all(12 * k)
@@ -515,7 +515,7 @@ class Plaque:
 		var r := Rect2(Vector2.ZERO, size)
 		var off := 2.0 * k if _down else 0.0
 		var body := Rect2(Vector2(0, off), Vector2(r.size.x, r.size.y - 3.0 * k))
-		var rad := 6.0 * k
+		var rad := float(T.R_SM)
 		# Drop shadow and the plaque's thickness.
 		FrontEnd.fill(self, Rect2(Vector2(0, 4.0 * k), Vector2(r.size.x, r.size.y - 2.0 * k)), rad, Color(0, 0, 0, 0.35))
 		FrontEnd.fill(self, Rect2(Vector2(0, 3.0 * k), body.size), rad, Color("4a3412") if primary else Color("0e0806"))
@@ -558,9 +558,7 @@ class BackButton:
 
 	func _draw() -> void:
 		var c := size * 0.5
-		var rr := minf(size.x, size.y) * 0.5 - k
-		draw_circle(c, rr, Color(0.08, 0.05, 0.03, 0.85 if not _down else 1.0))
-		draw_arc(c, rr, 0, TAU, 40, T.BRASS, 1.5 * k, true)
+		FrontEnd.fill(self, Rect2(Vector2(k, k), size - Vector2(2 * k, 2 * k)), T.R_SM, Color(0.08, 0.05, 0.03, 0.85 if not _down else 1.0), T.BRASS, 1.5 * k)
 		var a := 7.0 * k
 		var pts := PackedVector2Array([c + Vector2(a * 0.5, -a), c + Vector2(-a * 0.6, 0), c + Vector2(a * 0.5, a)])
 		draw_polyline(pts, T.INK, 2.6 * k, true)
@@ -636,7 +634,7 @@ class FactionCard:
 
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
-		var rad := 8.0 * k
+		var rad := float(T.R_SM)
 		FrontEnd.fill(self, Rect2(Vector2(0, 3 * k), r.size), rad, Color("0e0806"))
 		if on:
 			for i in 4:
@@ -664,8 +662,8 @@ class Tick:
 	func _draw() -> void:
 		var c := size * 0.5
 		var rr := 12 * k
-		draw_circle(c, rr, Color("fff0c4"))
-		draw_circle(c, rr - 1.5 * k, Color("d1a957"))
+		var br := Rect2(c - Vector2(rr, rr), Vector2(rr, rr) * 2)
+		FrontEnd.fill(self, br, T.R_SM * 0.75, Color("d1a957"), Color("fff0c4"), 1.5 * k)
 		var a := 5.0 * k
 		draw_polyline(PackedVector2Array([c + Vector2(-a, 0), c + Vector2(-a * 0.25, a * 0.75), c + Vector2(a, -a * 0.7)]), Color("2a1a0c"), 2.2 * k, true)
 
@@ -696,10 +694,10 @@ class BiomeChip:
 		FrontEnd.center_text(self, T.title_font(), label, roundi(12 * k), Rect2(Vector2(0, r.size.y - 22 * k), Vector2(r.size.x, 20 * k)), T.INK)
 		if not on:
 			draw_rect(r, Color(0.05, 0.03, 0.02, 0.25))
-			FrontEnd.outline(self, r, 4 * k, EDGE, 1.5 * k)
+			FrontEnd.outline(self, r, T.R_SM, EDGE, 1.5 * k)
 		else:
-			FrontEnd.outline(self, r.grow(2 * k), 5 * k, T.BRASS, 2 * k)
-			FrontEnd.outline(self, r, 4 * k, Color("fff0c4"), 2.5 * k)
+			FrontEnd.outline(self, r.grow(2 * k), T.R_SM + 2 * k, T.BRASS, 2 * k)
+			FrontEnd.outline(self, r, T.R_SM, Color("fff0c4"), 2.5 * k)
 
 
 ## A row of mutually exclusive choices with the chosen one in brass.
@@ -733,13 +731,13 @@ class Segment:
 
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
-		FrontEnd.fill(self, r, 8 * k, NIGHT, EDGE, maxf(1.0, k * 0.75))
+		FrontEnd.fill(self, r, T.R_SM, NIGHT, EDGE, maxf(1.0, k * 0.75))
 		var pad := 3.0 * k
 		var cw := (r.size.x - pad * (options.size() + 1)) / options.size()
 		for i in options.size():
 			var c := Rect2(Vector2(pad + i * (cw + pad), pad), Vector2(cw, r.size.y - 2 * pad))
 			if i == sel:
-				FrontEnd.grad_rrect(self, c, 6 * k, [[0.0, Color("f1d58e")], [1.0, Color("b8913f")]])
+				FrontEnd.grad_rrect(self, c, T.R_SM - pad, [[0.0, Color("f1d58e")], [1.0, Color("b8913f")]])
 				draw_line(c.position + Vector2(6 * k, k), Vector2(c.end.x - 6 * k, c.position.y + k), Color(1, 1, 1, 0.5), maxf(1.0, k * 0.6))
 			FrontEnd.center_text(self, T.title_font(), options[i], roundi(14 * k), c, Color("2a1a0c") if i == sel else T.INK_SOFT)
 
@@ -758,7 +756,7 @@ class DeckRow:
 
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
-		FrontEnd.fill(self, r, 8 * k, Color(0.23, 0.11, 0.1, 0.75 if not _down else 0.95), EDGE, maxf(1.0, k * 0.75))
+		FrontEnd.fill(self, r, T.R_SM, Color(0.23, 0.11, 0.1, 0.75 if not _down else 0.95), EDGE, maxf(1.0, k * 0.75))
 		var isz := 26 * k
 		Icons.draw(self, "crate", Rect2(Vector2(12 * k, (r.size.y - isz) * 0.5), Vector2(isz, isz)))
 		var fs := roundi(14.5 * k)
@@ -801,12 +799,14 @@ class Toggle:
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, custom_minimum_size)
 		r.position.y = (size.y - r.size.y) * 0.5
-		FrontEnd.fill(self, r, r.size.y * 0.5, Color("3f6a2e") if on else NIGHT, Color("8fbf5a") if on else EDGE, 1.5 * k)
+		FrontEnd.fill(self, r, T.R_SM, Color("3f6a2e") if on else NIGHT, Color("8fbf5a") if on else EDGE, 1.5 * k)
 		var kr := 11.0 * k
 		var c := Vector2(r.end.x - 4 * k - kr if on else r.position.x + 4 * k + kr, r.get_center().y)
-		draw_circle(c, kr, Color("fff0c4") if on else Color("6b5536"))
+		var kb := Rect2(c - Vector2(kr, kr), Vector2(kr, kr) * 2)
 		if on:
-			draw_circle(c + Vector2(0, kr * 0.25), kr * 0.8, Color("c8a050"))
+			FrontEnd.grad_rrect(self, kb, T.R_SM - 3 * k, [[0.0, Color("fff0c4")], [1.0, Color("c8a050")]])
+		else:
+			FrontEnd.fill(self, kb, T.R_SM - 3 * k, Color("6b5536"))
 
 
 ## Picks one of many options by stepping: ‹ name ›. Tap the left half to go
@@ -840,7 +840,7 @@ class Cycle:
 
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
-		FrontEnd.fill(self, r, 8 * k, NIGHT, EDGE, maxf(1.0, k * 0.75))
+		FrontEnd.fill(self, r, T.R_SM, NIGHT, EDGE, maxf(1.0, k * 0.75))
 		FrontEnd.center_text(self, T.title_font(), str(options[sel]), roundi(12.5 * k), r, T.INK)
 		var a := 5.0 * k
 		for side in [-1, 1]:

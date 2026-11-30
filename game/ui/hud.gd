@@ -277,7 +277,7 @@ func _build_layouts() -> void:
 	_age_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	# Portrait: slide-up tray over a bar of round buttons.
 	_tray = PanelContainer.new()
-	_tray.add_theme_stylebox_override("panel", T.box(Color("1c120c"), Color(T.BRASS, 0.6), 1, 14, 8, 10))
+	_tray.add_theme_stylebox_override("panel", T.box(Color("1c120c"), Color(T.BRASS, 0.6), 1, 20, 8, 10))
 	_tray.mouse_filter = Control.MOUSE_FILTER_STOP
 	_safe.add_child(_tray)
 	_block(_tray)
@@ -782,7 +782,7 @@ func _resize_round(b: Button, size: float) -> void:
 		var sb := b.get_theme_stylebox(st) as StyleBoxFlat
 		if sb != null:
 			sb = sb.duplicate()
-			sb.set_corner_radius_all(mini(r, T.MAX_RADIUS))
+			sb.set_corner_radius_all(T.R_SM)
 			b.add_theme_stylebox_override(st, sb)
 	b.size = b.custom_minimum_size
 	for c in b.get_children():
@@ -1034,7 +1034,7 @@ func round_button(icon: String, size: float, cb: Callable, wood: bool = true) ->
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(size, size)
 	b.focus_mode = Control.FOCUS_NONE
-	var r := int(size / 2)
+	var r := T.R_SM
 	if wood:
 		b.add_theme_stylebox_override("normal", T.box(T.WOOD, T.LINE, 1, r, 3, 0))
 		b.add_theme_stylebox_override("hover", T.box(T.WOOD_LIGHT, T.BRASS, 1, r, 3, 0))
@@ -1427,7 +1427,7 @@ func show_res_popover(r: int) -> void:
 	sb.bg_color = HudParts.PARCH
 	sb.border_color = T.BRASS_DARK
 	sb.set_border_width_all(roundi(1.5 * k))
-	sb.set_corner_radius_all(roundi(10 * k))
+	sb.set_corner_radius_all(T.R_LG)
 	sb.set_content_margin_all(12 * k)
 	sb.shadow_color = Color(0, 0, 0, 0.55)
 	sb.shadow_size = roundi(8 * k)
@@ -1878,7 +1878,7 @@ func show_box(rect: Rect2, active: bool) -> void:
 
 func _build_dock() -> void:
 	_dock = PanelContainer.new()
-	_dock.add_theme_stylebox_override("panel", T.box(Color("1c120c"), Color(T.BRASS, 0.6), 1, 14, 10, 10))
+	_dock.add_theme_stylebox_override("panel", T.box(Color("1c120c"), Color(T.BRASS, 0.6), 1, 20, 10, 10))
 	_dock.mouse_filter = Control.MOUSE_FILTER_STOP
 	_dock.visible = false
 	_safe.add_child(_dock)
@@ -2130,8 +2130,8 @@ func _open_dialog(title: String, subtitle: String = "", closable: bool = true) -
 	sb.bg_color = Color("1c120c")
 	sb.border_color = T.BRASS
 	sb.border_width_top = roundi(2 * k)
-	sb.corner_radius_top_left = roundi(20 * k)
-	sb.corner_radius_top_right = roundi(20 * k)
+	sb.corner_radius_top_left = T.R_LG
+	sb.corner_radius_top_right = T.R_LG
 	sb.corner_detail = 10
 	sb.anti_aliasing = true
 	sb.shadow_color = Color(0, 0, 0, 0.6)
@@ -2256,9 +2256,7 @@ class CloseX:
 
 	func _draw() -> void:
 		var c := size * 0.5
-		var rr := minf(size.x, size.y) * 0.5 - k
-		draw_circle(c, rr, Color("120c08") if not _down else Color("2a1411"))
-		draw_arc(c, rr, 0, TAU, 40, Color("6b5536"), 1.5 * k, true)
+		FrontEnd.fill(self, Rect2(Vector2(k, k), size - Vector2(2 * k, 2 * k)), T.R_SM, Color("120c08") if not _down else Color("2a1411"), Color("6b5536"), 1.5 * k)
 		var a := 6.0 * k
 		draw_line(c + Vector2(-a, -a), c + Vector2(a, a), T.RED, 2.4 * k, true)
 		draw_line(c + Vector2(a, -a), c + Vector2(-a, a), T.RED, 2.4 * k, true)
@@ -2720,7 +2718,7 @@ func show_game_over(won: bool, stats: Dictionary) -> void:
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var lsb := T.box(Color(0.92, 0.85, 0.68, 0.94), Color(0, 0, 0, 0), 0, 4, 3, roundi(12 * k))
-	lsb.set_corner_radius_all(roundi(6 * k))
+	lsb.set_corner_radius_all(T.R_SM)
 	line.add_theme_stylebox_override("normal", lsb)
 	col.add_child(line)
 	var grid := GridContainer.new()
@@ -2733,7 +2731,7 @@ func show_game_over(won: bool, stats: Dictionary) -> void:
 	for it: Array in items:
 		var p := PanelContainer.new()
 		var psb := T.box(Color(0.08, 0.05, 0.035, 0.9), Color("5a4a30"), 1, 4, 0, roundi(10 * k))
-		psb.set_corner_radius_all(roundi(8 * k))
+		psb.set_corner_radius_all(T.R_SM)
 		p.add_theme_stylebox_override("panel", psb)
 		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var h := HBoxContainer.new()
@@ -2834,7 +2832,7 @@ class CommandTile:
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
 		var k := clampf(size.y / 90.0, 0.8, 2.2)
-		var rad := 8.0 * k
+		var rad := float(TT.R_SM)
 		var down := get_draw_mode() == DRAW_PRESSED or get_draw_mode() == DRAW_HOVER_PRESSED
 		var body := Rect2(Vector2(0, 2 * k if down else 0.0), Vector2(r.size.x, r.size.y - 2 * k))
 		FrontEnd.fill(self, Rect2(Vector2(0, 2 * k), body.size), rad, Color("0e0806"))

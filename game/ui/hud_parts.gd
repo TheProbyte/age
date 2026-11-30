@@ -30,14 +30,11 @@ class AgeRing:
 		queue_redraw()
 
 	func _draw() -> void:
-		var c := size * 0.5
-		var r := minf(size.x, size.y) * 0.5 - k
-		draw_circle(c, r, Color("3a1d19"))
+		var r := Rect2(Vector2.ZERO, size)
+		FrontEnd.fill(self, r, T.R_SM, Color("3a1d19"), T.BRASS, 1.5 * k)
 		if frac > 0.0:
-			draw_arc(c, r - 1.5 * k, -PI * 0.5, -PI * 0.5 + TAU * frac, 48, Color("f3d892"), 3.0 * k, true)
-			draw_arc(c, r - 1.5 * k, -PI * 0.5 + TAU * frac, PI * 1.5, 48, Color("3a2c1c"), 3.0 * k, true)
-		else:
-			draw_arc(c, r, 0, TAU, 48, T.BRASS, 1.5 * k, true)
+			var h := (r.size.y - 4 * k) * frac
+			FrontEnd.fill(self, Rect2(Vector2(2 * k, r.size.y - 2 * k - h), Vector2(r.size.x - 4 * k, h)), T.R_SM - 2 * k, Color(0.95, 0.85, 0.57, 0.35))
 		FrontEnd.center_text(self, T.title_font(), ["", "I", "II", "III"][clampi(age, 0, 3)], roundi(13 * k),
 			Rect2(Vector2.ZERO, size), T.INK)
 
@@ -72,17 +69,17 @@ class ShipChip:
 
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
-		var rad := 8.0 * k
+		var rad := float(T.R_SM)
 		if is_ready:
 			var p := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 180.0)
-			FrontEnd.fill(self, r.grow(2 * k + p * 2 * k), rad + 3 * k, Color(0.95, 0.85, 0.57, 0.25 + 0.2 * p))
+			FrontEnd.fill(self, r.grow(2 * k + p * 2 * k), rad + 2 * k + p * 2 * k, Color(0.95, 0.85, 0.57, 0.25 + 0.2 * p))
 			FrontEnd.fill(self, r, rad, Color("3a2c14"), Color("f3d892"), 1.5 * k)
 		else:
 			FrontEnd.fill(self, r, rad, NIGHT, EDGE, maxf(1.0, k * 0.75))
 			if frac > 0.0 and not en_route:
 				# Fill along the bottom edge like a gauge.
 				var h := (r.size.y - 4 * k) * frac
-				FrontEnd.fill(self, Rect2(Vector2(2 * k, r.size.y - 2 * k - h), Vector2(r.size.x - 4 * k, h)), 5 * k, Color(0.44, 0.66, 0.78, 0.45))
+				FrontEnd.fill(self, Rect2(Vector2(2 * k, r.size.y - 2 * k - h), Vector2(r.size.x - 4 * k, h)), T.R_SM - 2 * k, Color(0.44, 0.66, 0.78, 0.45))
 		var isz := 22.0 * k
 		Icons.draw(self, "crate", Rect2((size - Vector2(isz, isz)) * 0.5, Vector2(isz, isz)), Color(1, 1, 1, 0.5 if en_route else 1.0))
 
@@ -114,7 +111,7 @@ class PillStack:
 		p.set_meta("text", text)
 		p.set_meta("t", secs)
 		var sb := StyleBoxFlat.new()
-		sb.set_corner_radius_all(roundi(17 * k))
+		sb.set_corner_radius_all(T.R_SM)
 		sb.content_margin_left = 8 * k
 		sb.content_margin_right = 12 * k
 		sb.content_margin_top = 5 * k
@@ -168,7 +165,7 @@ class PillStack:
 			sb.bg_color = Color("7c1c13")
 			sb.border_color = T.RED
 			sb.set_border_width_all(roundi(1.5 * k))
-			sb.set_corner_radius_all(roundi(10 * k))
+			sb.set_corner_radius_all(T.R_SM)
 			sb.content_margin_left = 8 * k
 			sb.content_margin_right = 6 * k
 			sb.content_margin_top = 6 * k
@@ -229,7 +226,7 @@ class EdgeArrow:
 
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
-		FrontEnd.fill(self, r, r.size.y * 0.5, Color(0.42, 0.09, 0.06, 0.92), T.RED, 1.5 * k)
+		FrontEnd.fill(self, r, T.R_SM, Color(0.42, 0.09, 0.06, 0.92), T.RED, 1.5 * k)
 		var c := Vector2(13 * k, r.size.y * 0.5)
 		var a := atan2(dir.y, dir.x)
 		var tip := c + Vector2(cos(a), sin(a)) * 7 * k
@@ -260,9 +257,9 @@ class QueueChip:
 
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
-		FrontEnd.fill(self, r, 8 * k, NIGHT if not _down else Color("2a1411"), EDGE, maxf(1.0, k * 0.75))
+		FrontEnd.fill(self, r, T.R_SM, NIGHT if not _down else Color("2a1411"), EDGE, maxf(1.0, k * 0.75))
 		if prog >= 0.0:
-			FrontEnd.fill(self, Rect2(Vector2(k, k), Vector2((r.size.x - 2 * k) * prog, r.size.y - 2 * k)), 7 * k, Color(0.44, 0.66, 0.78, 0.3))
+			FrontEnd.fill(self, Rect2(Vector2(k, k), Vector2((r.size.x - 2 * k) * prog, r.size.y - 2 * k)), T.R_SM - k, Color(0.44, 0.66, 0.78, 0.3))
 		var isz := 30 * k
 		var ir := Rect2(Vector2(4 * k, (r.size.y - isz) * 0.5), Vector2(isz, isz))
 		if tex != null:
@@ -295,10 +292,10 @@ class TypeChip:
 
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
-		FrontEnd.fill(self, r, r.size.y * 0.5, Color("2a1712") if not _down else Color("3a1d19"), T.BRASS, 1.5 * k)
+		FrontEnd.fill(self, r, T.R_SM, Color("2a1712") if not _down else Color("3a1d19"), T.BRASS, 1.5 * k)
 		var d := 36 * k
 		var cr := Rect2(Vector2(3 * k, (r.size.y - d) * 0.5), Vector2(d, d))
-		draw_circle(cr.get_center(), d * 0.5, NIGHT)
+		FrontEnd.fill(self, cr, T.R_SM - 3 * k, NIGHT)
 		if tex != null:
 			draw_texture_rect(tex, cr, false)
 		var f := T.title_font()
@@ -356,7 +353,7 @@ class AgeBanner:
 			var fs := roundi(13 * k)
 			var tw := f.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 20 * k
 			var sr := Rect2(Vector2((size.x - tw) * 0.5, h + 6 * k), Vector2(tw, 22 * k))
-			FrontEnd.fill(self, sr, 11 * k, Color(0.07, 0.05, 0.03, 0.82))
+			FrontEnd.fill(self, sr, T.R_SM, Color(0.07, 0.05, 0.03, 0.82))
 			FrontEnd.center_text(self, f, sub, fs, sr, Color("fff0c4"))
 
 
@@ -378,7 +375,7 @@ class CoachCard:
 		sb.bg_color = PARCH
 		sb.border_color = T.BRASS_DARK
 		sb.set_border_width_all(roundi(1.5 * k))
-		sb.set_corner_radius_all(roundi(10 * k))
+		sb.set_corner_radius_all(T.R_LG)
 		sb.set_content_margin_all(12 * k)
 		sb.shadow_color = Color(0, 0, 0, 0.5)
 		sb.shadow_size = roundi(8 * k)
