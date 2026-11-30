@@ -172,6 +172,9 @@ var next_wall_line := 1
 var breaching: Dictionary = {} ## unit -> true while routed through enemy walls
 var _mask_cache: Dictionary = {} ## (version, player, breach) -> neighbor mask
 var work_spot: Dictionary = {} ## villager -> [target, spot index] around a node or building
+var field_tiles: Dictionary = {} ## tile index -> Mill/Plantation whose fields cover it
+## Farmers a Mill or Plantation can take (its field plots).
+const FIELD_CAP := 10
 var town_halls: Array[int] = []
 var node_ids: Array[int] = []
 var building_ids: Array[int] = []
@@ -438,6 +441,14 @@ func add_building(owner: int, type: int, tx: int, ty: int, complete: bool) -> in
 	building_ids.append(id)
 	if type == Defs.B_WALL:
 		wall_tiles[map.idx(tx, ty)] = id
+	if d.has("src"):
+		# A ring of fields one tile wide around the building.
+		for y in range(ty - 1, ty + sz + 1):
+			for x in range(tx - 1, tx + sz + 1):
+				if map.in_bounds(x, y) and (x < tx or y < ty or x >= tx + sz or y >= ty + sz):
+					var fk := map.idx(x, y)
+					if not field_tiles.has(fk):
+						field_tiles[fk] = id
 	if type == Defs.B_TOWN_HALL:
 		town_halls.append(id)
 	queues[id] = []
@@ -785,7 +796,15 @@ func can_place(player: int, btype: int, tx: int, ty: int) -> bool:
 		return false
 	if d.has("socket") and socket_at(btype, tx, ty) == NO_ID:
 		return false
-	return map.rect_is(tx, ty, int(d["size"]), SimMap.T_GRASS)
+	if not map.rect_is(tx, ty, int(d["size"]), SimMap.T_GRASS):
+		return false
+	# Fields stay clear of other buildings.
+	if not field_tiles.is_empty():
+		for y in range(ty, ty + int(d["size"])):
+			for x in range(tx, tx + int(d["size"])):
+				if field_tiles.has(map.idx(x, y)):
+					return false
+	return true
 
 
 ## The free socket a socket building would occupy at (tx, ty), or NO_ID.
@@ -1938,6 +1957,16 @@ func _think_gather(i: int) -> void:
 		dist = Fx.length(dx, dy)
 	else:
 		dist = dist_to(e_target[i], e_x[i], e_y[i])
+	if e_target[i] != NO_ID and e_kind[e_target[i]] == Defs.K_BUILDING and not work_spot.has(i) \
+			and workers_on(e_target[i]) >= FIELD_CAP:
+		# Full: try another field of the same kind, else stand by.
+		var full := e_target[i]
+		var other := _field_with_room(i, src, full)
+		if other == NO_ID:
+			events.append(["field_full", i, full])
+			_set_idle(i)
+			return
+		e_target[i] = other
 	if e_target[i] != NO_ID and _go_to_spot(i, e_target[i]):
 		return
 	if dist > reach:
@@ -2012,7 +2041,7 @@ func _find_new_gather(i: int, src: int) -> bool:
 			ok = Defs.NODES[e_type[n]]["src"] == src and e_prog[n] > 0
 		else:
 			ok = e_owner[n] == e_owner[i] and e_state[n] == BS_ACTIVE \
-					and Defs.BUILDINGS[e_type[n]].get("src", -1) == src
+					and Defs.BUILDINGS[e_type[n]].get("src", -1) == src and workers_on(n) < FIELD_CAP
 		if ok:
 			var d := dist_to(n, x, y)
 			if d < best_nd:
@@ -2023,6 +2052,29 @@ func _find_new_gather(i: int, src: int) -> bool:
 	e_target[i] = best_n
 	e_mv[i] = MV_NONE
 	return true
+
+
+## Workers who have claimed a spot at t.
+func workers_on(t: int) -> int:
+	var n := 0
+	for j: int in work_spot:
+		if int((work_spot[j] as Array)[0]) == t and e_alive[j] == 1 and e_target[j] == t:
+			n += 1
+	return n
+
+
+## The nearest of i's Mills (or Plantations) with a free plot, other than `skip`.
+func _field_with_room(i: int, src: int, skip: int) -> int:
+	var best := NO_ID
+	var best_d := 0x7FFFFFFF
+	for b in building_ids:
+		if b != skip and e_alive[b] == 1 and e_owner[b] == e_owner[i] and e_state[b] == BS_ACTIVE \
+				and int(Defs.BUILDINGS[e_type[b]].get("src", -1)) == src and workers_on(b) < FIELD_CAP:
+			var d := dist_to(b, e_x[i], e_y[i])
+			if d < best_d:
+				best_d = d
+				best = b
+	return best
 
 
 ## How many other villagers are chopping the tree at (x, y).
@@ -2040,6 +2092,8 @@ func _choppers(x: int, y: int, except: int) -> int:
 ## Spots around a node or building where workers stand, evenly spaced on a
 ## ring just outside its footprint.
 func _spot_count(t: int) -> int:
+	if e_kind[t] == Defs.K_BUILDING and e_state[t] == BS_ACTIVE and Defs.BUILDINGS[e_type[t]].has("src"):
+		return FIELD_CAP
 	if e_kind[t] == Defs.K_BUILDING:
 		return 4 * int(Defs.BUILDINGS[e_type[t]]["size"]) + 4
 	var sz := int(Defs.NODES[e_type[t]]["size"])
@@ -2056,6 +2110,10 @@ const RING64: Array[Vector2i] = [Vector2i(955, 296), Vector2i(922, 388), Vector2
 func _spot_pos(t: int, k: int, unit_r: int) -> Vector2i:
 	var n := _spot_count(t)
 	var dv: Vector2i = RING64[(k * 64 / n) % 64]
+	if e_kind[t] == Defs.K_BUILDING and e_state[t] == BS_ACTIVE and Defs.BUILDINGS[e_type[t]].has("src"):
+		# Farmers stand out in the field ring, not against the walls.
+		var fe := (e_radius[t] + 420) * 1000 / maxi(absi(dv.x), absi(dv.y))
+		return Vector2i(e_x[t] + dv.x * fe / 1000, e_y[t] + dv.y * fe / 1000)
 	# Distance from the center to the square footprint's edge along dv.
 	var edge := e_radius[t] * 1000 / maxi(absi(dv.x), absi(dv.y))
 	var r := edge + unit_r + 70
@@ -2574,6 +2632,10 @@ func _kill(i: int) -> void:
 		Defs.K_BUILDING:
 			var sz: int = Defs.BUILDINGS[e_type[i]]["size"]
 			map.set_rect(e_tx[i], e_ty[i], e_tx[i] + sz - 1, e_ty[i] + sz - 1, SimMap.T_GRASS)
+			if Defs.BUILDINGS[e_type[i]].has("src"):
+				for fk: int in field_tiles.keys():
+					if field_tiles[fk] == i:
+						field_tiles.erase(fk)
 			if e_type[i] == Defs.B_WALL:
 				var wk := map.idx(e_tx[i], e_ty[i])
 				wall_tiles.erase(wk)

@@ -596,6 +596,10 @@ func _handle_events() -> void:
 				AudioManager.play("thud", Vector3(ev[1] + 0.5, 0, ev[2] + 0.5), -6.0)
 				hud.minimap.tree_cut(ev[1], ev[2])
 				effects.dust(Vector3(ev[1] + 0.5, 0.6, ev[2] + 0.5), 4, 0.8, Color(0.35, 0.6, 0.3, 0.9))
+			"field_full":
+				if world.e_owner[ev[1]] == LOCAL:
+					var bn := Defs.building_name(world.e_type[ev[2]], world.players[LOCAL].faction)
+					_hint_once("field_full", "That %s's fields are full (%d farmers) - build another" % [bn, SimWorld.FIELD_CAP])
 			"gate":
 				var gp := Vector3(world.e_x[ev[1]] / 1000.0, 0, world.e_y[ev[1]] / 1000.0)
 				AudioManager.play("thud", gp, -2.0)
@@ -2097,6 +2101,19 @@ func _apply_scripted_args() -> void:
 						bd = d
 						best = n
 			return best
+		if _args.get("jobs", "") == "farm":
+			# A finished Mill and Plantation, three farmers each.
+			var mt := Vector2i(world.e_tx[hall] - 7, world.e_ty[hall])
+			var pt := Vector2i(world.e_tx[hall] + 6, world.e_ty[hall] + 7)
+			for tt: Vector2i in [mt, pt]:
+				for yy in range(tt.y - 1, tt.y + 4):
+					for xx in range(tt.x - 1, tt.x + 4):
+						if world.map.get_tile(xx, yy) == SimMap.T_FOREST:
+							world.map.set_tile(xx, yy, SimMap.T_GRASS)
+			var mill := world.add_building(LOCAL, Defs.B_MILL, mt.x, mt.y, true)
+			var plant := world.add_building(LOCAL, Defs.B_PLANTATION, pt.x, pt.y, true)
+			world.queue_command({"t": "gather", "p": LOCAL, "u": vs.slice(0, 3), "e": mill}, world.tick)
+			world.queue_command({"t": "gather", "p": LOCAL, "u": vs.slice(3, 6), "e": plant}, world.tick)
 		if _args.get("jobs", "") == "mine":
 			# Everyone on the nearest gold mine (work spot check).
 			world.queue_command({"t": "gather", "p": LOCAL, "u": vs, "e": near.call(Defs.N_MINE)}, world.tick)
@@ -2106,7 +2123,7 @@ func _apply_scripted_args() -> void:
 			{"t": "gather", "e": near.call(Defs.N_MINE)},
 			{"t": "build", "b": Defs.B_HOUSE, "tx": world.e_tx[hall] - 4, "ty": world.e_ty[hall] + 5},
 		]
-		var mine_mode: bool = _args.get("jobs", "") == "mine"
+		var mine_mode: bool = _args.get("jobs", "") in ["mine", "farm"]
 		for k in (0 if mine_mode else mini(vs.size(), cmds.size())):
 			var c: Dictionary = cmds[k]
 			c["p"] = LOCAL

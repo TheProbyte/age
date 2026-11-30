@@ -257,13 +257,23 @@ func _send_gather(w: SimWorld, v: int, res: int) -> bool:
 		var want := Defs.B_MILL if res == Defs.R_FOOD else Defs.B_PLANTATION
 		for b in w.building_ids:
 			if w.e_alive[b] == 1 and w.e_owner[b] == p and w.e_type[b] == want \
-					and w.e_state[b] == SimWorld.BS_ACTIVE:
+					and w.e_state[b] == SimWorld.BS_ACTIVE and w.workers_on(b) < SimWorld.FIELD_CAP:
 				best = b
 				break
 	if best < 0:
 		return false
 	_cmd(w, {"t": "gather", "u": [v], "e": best})
 	return true
+
+
+## True if one of our Mills (or Plantations) still has a free plot, or one
+## is going up.
+func _field_room(w: SimWorld, bt: int) -> bool:
+	for b in w.building_ids:
+		if w.e_alive[b] == 1 and w.e_owner[b] == p and w.e_type[b] == bt:
+			if w.e_state[b] != SimWorld.BS_ACTIVE or w.workers_on(b) < SimWorld.FIELD_CAP:
+				return true
+	return false
 
 
 func _nearest_tree(w: SimWorld, cx: int, cy: int) -> Vector2i:
@@ -307,11 +317,11 @@ func _build(w: SimWorld, vills: Array[int]) -> void:
 		want = Defs.B_WELL_TOWER
 	elif personality == TURTLE and pl.age >= 2 and w.count_buildings(p, Defs.B_OUTPOST) < 3 and n >= 18:
 		want = Defs.B_OUTPOST
-	elif _food_nodes_left(w) == 0 and w.count_buildings(p, Defs.B_MILL) < 1 + n / 14:
+	elif _food_nodes_left(w) == 0 and (w.count_buildings(p, Defs.B_MILL) < 1 + n / 14 or not _field_room(w, Defs.B_MILL)):
 		want = Defs.B_MILL
 	elif pl.age >= 2 and w.count_buildings(p, Defs.B_STABLE) == 0 and n >= 16:
 		want = Defs.B_STABLE
-	elif pl.age >= 2 and _gold_nodes_left(w) == 0 and w.count_buildings(p, Defs.B_PLANTATION) < 1 + n / 16:
+	elif pl.age >= 2 and _gold_nodes_left(w) == 0 and (w.count_buildings(p, Defs.B_PLANTATION) < 1 + n / 16 or not _field_room(w, Defs.B_PLANTATION)):
 		want = Defs.B_PLANTATION
 	elif pl.age >= 3 and w.count_buildings(p, Defs.B_FOUNDRY) == 0:
 		want = Defs.B_FOUNDRY

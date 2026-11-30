@@ -19,6 +19,8 @@ var _rubble: Array = [] ## [Node3D, age]
 var _falling: Array = [] ## [Node3D, age, size]: buildings collapsing
 var _time := 0.0
 var _wild: Dictionary = {} ## elk id -> {off, goal, wait, speed}
+var _fields: Dictionary = {} ## Mill/Plantation id -> its field plots
+var _field_mat: ShaderMaterial
 
 ## A building fell (for dust and sound in main).
 signal collapsed(pos: Vector3, size: int)
@@ -27,6 +29,9 @@ signal collapsed(pos: Vector3, size: int)
 func setup(p_world: SimWorld) -> void:
 	world = p_world
 	_mat = MapView.world_material()
+	_field_mat = ShaderMaterial.new()
+	_field_mat.shader = _mat.shader
+	_field_mat.set_shader_parameter("sway", 0.09)
 	_ghost_mat = StandardMaterial3D.new()
 	_ghost_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_ghost_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -122,6 +127,9 @@ func sync(delta: float) -> void:
 						old.queue_free()
 					_wild.erase(id)
 					_nodes.erase(id)
+				if _fields.has(id):
+					(_fields[id] as Node3D).queue_free()
+					_fields.erase(id)
 				continue
 			# Only show what the local player has scouted.
 			if fog != null and w.e_owner[id] != local_player and not fog.is_explored(w.e_x[id], w.e_y[id]):
@@ -132,6 +140,9 @@ func sync(delta: float) -> void:
 				_nodes[id] = _create(id)
 			(_nodes[id] as Node3D).visible = true
 			_update(id, _nodes[id])
+			if w.e_kind[id] == Defs.K_BUILDING and w.e_state[id] == SimWorld.BS_ACTIVE \
+					and Defs.BUILDINGS[w.e_type[id]].has("src") and not _fields.has(id):
+				_fields[id] = _make_fields(id)
 	for b in _blades:
 		if is_instance_valid(b) and b.is_visible_in_tree():
 			b.rotation.z = _time * 0.8
@@ -327,6 +338,55 @@ func calm(id: int) -> void:
 var _stone_tech := -1
 
 
+## Field plots on the free tiles around a Mill (wheat) or Plantation (rows
+## of berry bushes). The tiles stay walkable; farmers work out here.
+func _make_fields(id: int) -> Node3D:
+	var w := world
+	var mill := w.e_type[id] == Defs.B_MILL
+	var parts: Array = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = id * 7919
+	var soil_a := Color("6a4f33")
+	var soil_b := Color("5a4129")
+	for k: int in w.field_tiles:
+		if w.field_tiles[k] != id:
+			continue
+		var x: int = k % w.map.width
+		var y: int = k / w.map.width
+		if not w.map.passable(x, y):
+			continue
+		var c := Vector3(x + 0.5, 0, y + 0.5)
+		parts.append([MeshKit.box(Vector3(0.98, 0.04, 0.98)), MeshKit.at(c + Vector3(0, 0.02, 0)),
+			soil_a if (x + y) % 2 == 0 else soil_b])
+		# Furrows.
+		for r in 3:
+			parts.append([MeshKit.box(Vector3(0.9, 0.03, 0.08)), MeshKit.at(c + Vector3(0, 0.05, -0.3 + r * 0.3)), Color("4a3420")])
+		if mill:
+			for r in 3:
+				for q in 4:
+					var p := c + Vector3(-0.33 + q * 0.22 + rng.randf_range(-0.03, 0.03), 0, -0.3 + r * 0.3)
+					var h := rng.randf_range(0.3, 0.42)
+					parts.append([MeshKit.box(Vector3(0.05, h, 0.05)), MeshKit.at(p + Vector3(0, h * 0.5 + 0.04, 0),
+						Vector3(rng.randf_range(-8, 8), 0, rng.randf_range(-8, 8))), Color("b9a14a").lerp(Color("8a9a3e"), rng.randf() * 0.4)])
+					parts.append([MeshKit.box(Vector3(0.07, 0.11, 0.07)), MeshKit.at(p + Vector3(0, h + 0.08, 0)), Color("e3c25a")])
+		else:
+			for r in 2:
+				for q in 3:
+					var p := c + Vector3(-0.3 + q * 0.3, 0, -0.18 + r * 0.36)
+					var sz := rng.randf_range(0.14, 0.19)
+					parts.append([MeshKit.ball(sz, 6, 3), MeshKit.at(p + Vector3(0, sz + 0.03, 0)), Color("3f6a2e").lerp(Color("2e5226"), rng.randf())])
+					parts.append([MeshKit.ball(0.035, 4, 2), MeshKit.at(p + Vector3(sz * 0.6, sz * 1.3, 0.05)), Color("a8402e")])
+					parts.append([MeshKit.ball(0.035, 4, 2), MeshKit.at(p + Vector3(-sz * 0.5, sz * 1.1, -0.06)), Color("a8402e")])
+	var mi := MeshInstance3D.new()
+	if not parts.is_empty():
+		var m := MeshKit.combine(parts)
+		m.surface_set_material(0, _field_mat)
+		mi.mesh = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	return mi
+
+
 ## Mesh variant for a wall piece: which neighbors it joins, post, gate, stone.
 func wall_variant(id: int) -> int:
 	var w := world
@@ -372,6 +432,15 @@ func show_ghost(btype: int, tx: int, ty: int, valid: bool, owner: int) -> void:
 		_ghost.mesh = m
 	var sz: int = Defs.BUILDINGS[btype]["size"]
 	_ghost.position = Vector3(tx + sz * 0.5, 0.02, ty + sz * 0.5)
+	var ring: MeshInstance3D = _ghost.get_node_or_null("Fields")
+	if ring == null:
+		ring = MeshInstance3D.new()
+		ring.name = "Fields"
+		ring.mesh = MeshKit.box(Vector3(1, 0.03, 1))
+		ring.material_override = _ghost_mat
+		_ghost.add_child(ring)
+	ring.visible = Defs.BUILDINGS[btype].has("src")
+	ring.scale = Vector3(sz + 2, 1, sz + 2)
 	_ghost.rotation.y = PI * 0.5 if tx < world.map.width / 2 else -PI * 0.5
 	_ghost_mat.albedo_color = Color(0.4, 1.0, 0.5, 0.5) if valid else Color(1.0, 0.3, 0.25, 0.5)
 	_ghost.visible = true

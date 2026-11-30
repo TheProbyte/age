@@ -888,3 +888,24 @@ func _test_work_spots() -> void:
 	var g0 := w.players[0].res[Defs.R_GOLD]
 	_run(w, 20)
 	check(w.players[0].res[Defs.R_GOLD] - g0 >= vills.size() * 20 * 40, "all of them are mining")
+
+	# Fields: ten farmers per Mill; the rest move on to a second Mill.
+	var hall2 := w._first_hall(0)
+	var s0 := w.map.starts[0]
+	var o := _open_square(w, s0.x + 8, s0.y - 12, 5)
+	var o2 := _open_square(w, s0.x - 14, s0.y + 8, 5)
+	var mill := w.add_building(0, Defs.B_MILL, o.x + 1, o.y + 1, true)
+	var mill2 := w.add_building(0, Defs.B_MILL, o2.x + 1, o2.y + 1, true)
+	check(not w.can_place(0, Defs.B_HOUSE, o.x, o.y), "nothing can be built on a Mill's fields")
+	var farmers: Array[int] = []
+	for k in 12:
+		farmers.append(w.add_unit(0, Defs.U_VILLAGER, w.e_x[hall2] + (k % 4) * 600, w.e_y[hall2] + 3000 + (k / 4) * 600))
+	w.queue_command({"t": "gather", "p": 0, "u": farmers, "e": mill}, w.tick)
+	_run(w, 300)
+	check(w.workers_on(mill) == SimWorld.FIELD_CAP, "a Mill takes ten farmers (%d)" % w.workers_on(mill))
+	check(w.workers_on(mill2) == 2, "the other two go to the next Mill (%d)" % w.workers_on(mill2))
+	var out := 0
+	for f in farmers:
+		if w.e_target[f] == mill and w.dist_to(mill, w.e_x[f], w.e_y[f]) >= 200:
+			out += 1
+	check(out == SimWorld.FIELD_CAP, "farmers work out in the fields, not against the walls (%d)" % out)

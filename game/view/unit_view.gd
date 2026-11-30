@@ -73,8 +73,10 @@ func _job_of(i: int) -> Vector2i:
 			return Vector2i(MeshKit.TOOL_BASKET, 3)
 		Defs.SRC_HUNT:
 			return Vector2i(MeshKit.TOOL_KNIFE, 4)
-		Defs.SRC_MILL, Defs.SRC_PLANT:
+		Defs.SRC_MILL:
 			return Vector2i(MeshKit.TOOL_HOE, 5)
+		Defs.SRC_PLANT:
+			return Vector2i(MeshKit.TOOL_BASKET, 3) # picking the crop into a basket
 	return Vector2i.ZERO
 
 
