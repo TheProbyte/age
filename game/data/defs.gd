@@ -58,17 +58,18 @@ static func q_count(e: int) -> int:
 	return e / QBATCH + 1
 
 
-## How many of a unit train together (AoE-style batches).
+## How many of a unit one order trains, together: Settlers in threes,
+## infantry in fives, cavalry in threes, artillery one at a time.
 static func batch_size(ut: int) -> int:
 	var d: Dictionary = UNITS[ut]
 	if d.has("batch"):
 		return int(d["batch"])
 	var tags := int(d["tags"])
-	if tags & T_HERO:
+	if tags & T_VILLAGER:
+		return 3
+	if tags & (T_HERO | T_ARTILLERY):
 		return 1
-	if tags & T_ARTILLERY:
-		return 2
-	if tags & T_HCAV:
+	if tags & T_CAVALRY:
 		return 3
 	return 5
 

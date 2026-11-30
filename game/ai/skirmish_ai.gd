@@ -190,8 +190,16 @@ func _train_villagers(w: SimWorld, count: int) -> void:
 	if pl.aging_left == 0 and pl.age < Defs.MAX_AGE and count >= _age_need(pl.age + 1) + 3 \
 			and not pl.can_afford(Defs.AGE_COST[pl.age + 1]):
 		return
-	if q.size() < 2 and pl.res[Defs.R_FOOD] >= 100 * Fx.ONE:
-		_cmd(w, {"t": "train", "e": _hall, "ut": w.villager_type(p), "n": 1})
+	var vt := w.villager_type(p)
+	if q.size() < 2 and pl.can_afford(_group_cost(vt)):
+		_cmd(w, {"t": "train", "e": _hall, "ut": vt, "n": Defs.batch_size(vt)})
+
+
+## What one training order of `ut` costs (a whole group).
+static func _group_cost(ut: int) -> Array:
+	var c: Array = Defs.UNITS[ut]["cost"]
+	var n := Defs.batch_size(ut)
+	return [int(c[0]) * n, int(c[1]) * n, int(c[2]) * n]
 
 
 func _gatherer_counts(w: SimWorld, vills: Array[int]) -> Array[int]:
@@ -651,7 +659,7 @@ func _train_army(w: SimWorld, pl: SimWorld.Player) -> void:
 		var best_score := -1000000
 		for ut: int in trains:
 			var ud: Dictionary = Defs.UNITS[ut]
-			if int(ud["age"]) > pl.age or not pl.can_afford_unit(ut):
+			if int(ud["age"]) > pl.age or not pl.can_afford(_group_cost(ut)):
 				continue
 			if saving and pl.res[Defs.R_FOOD] < 1400 * Fx.ONE:
 				continue
@@ -666,9 +674,7 @@ func _train_army(w: SimWorld, pl: SimWorld.Player) -> void:
 				best_score = score
 				best = ut
 		if best >= 0:
-			# Batches: Hard orders full ones, Normal pairs, Easy singles.
-			var n := Defs.batch_size(best) if difficulty == HARD else (2 if difficulty == NORMAL else 1)
-			_cmd(w, {"t": "train", "e": b, "ut": best, "n": n})
+			_cmd(w, {"t": "train", "e": b, "ut": best, "n": Defs.batch_size(best)})
 
 
 ## Enemy army composition we can see (or last saw): tag -> count.

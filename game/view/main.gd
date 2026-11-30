@@ -1196,27 +1196,21 @@ func _on_command_button(action: String, arg: int) -> void:
 			var c := rig.ground_point(get_viewport().get_visible_rect().size * 0.5)
 			_set_place_tile(c)
 		"train":
+			# One tap trains the unit's group (Settlers come in threes).
 			var b := _selected_building()
 			var ud: Dictionary = Defs.UNITS[arg]
-			if not pl.can_afford(ud["cost"]):
-				hud.toast("Not enough resources for a %s (%s)" % [ud["name"], Defs.cost_text(ud["cost"])])
+			var gn := Defs.batch_size(arg)
+			var gcost := [int(ud["cost"][0]) * gn, int(ud["cost"][1]) * gn, int(ud["cost"][2]) * gn]
+			var what: String = ud["name"] if gn == 1 else "%d %s" % [gn, _plural(ud["name"], gn)]
+			if not pl.can_afford(gcost):
+				hud.toast("%s need %s" % [what, Defs.cost_text(gcost)] if gn > 1 else "A %s needs %s" % [what, Defs.cost_text(gcost)])
 				return
-			if pl.pop + int(ud["pop"]) > pl.pop_cap:
-				hud.toast("Population limit reached - build Houses")
-			if Defs.aether_cost(arg) > pl.aether / Fx.ONE:
-				hud.toast("A %s needs %d Aether - build Well Towers" % [ud["name"], Defs.aether_cost(arg)])
+			if Defs.aether_cost(arg) * gn > pl.aether / Fx.ONE:
+				hud.toast("%s need %d Aether - build Well Towers" % [what, Defs.aether_cost(arg) * gn])
 				return
-			_send({"t": "train", "e": _shortest_queue(b), "ut": arg, "n": 1})
-		"train_batch":
-			var ud2: Dictionary = Defs.UNITS[arg]
-			var n := Defs.batch_size(arg)
-			var cost5 := [int(ud2["cost"][0]) * n, int(ud2["cost"][1]) * n, int(ud2["cost"][2]) * n]
-			if not pl.can_afford(cost5) or Defs.aether_cost(arg) * n > pl.aether / Fx.ONE:
-				hud.toast("A batch of %d %s needs %s" % [n, _plural(ud2["name"], n), Defs.cost_text(cost5)])
-				return
-			if pl.pop + int(ud2["pop"]) * n > pl.pop_cap:
-				hud.toast("The batch waits for room - build Houses")
-			_send({"t": "train", "e": _shortest_queue(_selected_building()), "ut": arg, "n": n})
+			if pl.pop + int(ud["pop"]) * gn > pl.pop_cap:
+				hud.toast("Not enough room for %s - build Houses" % what)
+			_send({"t": "train", "e": _shortest_queue(b), "ut": arg, "n": gn})
 		"cancel":
 			_send({"t": "cancel", "e": _selected_building()})
 		"cancel_i":
@@ -1440,12 +1434,12 @@ func _on_command_long(action: String, arg: int) -> void:
 			var n := Defs.batch_size(arg)
 			var b := _selected_building()
 			var on: bool = int(world.repeat.get(b, -1)) == arg
-			var lines: Array = [ud["desc"], "Batch of %d: %s, trains in %ds" % [n,
+			var lines: Array = [ud["desc"], "%s: %s, trains in %ds" % ["Trains one at a time" if n == 1 else "Trains %d at a time" % n,
 				Defs.cost_text([int(ud["cost"][0]) * n, int(ud["cost"][1]) * n, int(ud["cost"][2]) * n]),
 				Defs.batch_time(arg, n) / 10]]
-			lines.append("Auto-repeat is ON: this building keeps training batches." if on
-				else "Auto-repeat keeps this building training batches while you can pay.")
-			hud.show_tip(ud["name"], lines, "Stop auto-repeat" if on else "Auto-repeat ×%d" % n, func() -> void:
+			lines.append("Auto-repeat is ON: this building keeps training them." if on
+				else "Auto-repeat keeps this building training them while you can pay.")
+			hud.show_tip(ud["name"], lines, "Stop auto-repeat" if on else "Auto-repeat", func() -> void:
 				for id in selected:
 					if world.e_kind[id] == Defs.K_BUILDING and world.e_type[id] == world.e_type[b]:
 						_send({"t": "repeat", "e": id, "ut": -1 if on else arg})
@@ -2013,10 +2007,13 @@ func _refresh_selection_ui() -> void:
 				var ud: Dictionary = Defs.UNITS[ut]
 				var age_ok := int(ud["age"]) <= pl.age
 				var ae := Defs.aether_cost(ut)
-				cmds.append({"label": ud["short"], "portrait": "u%d" % ut, "cost": ud["cost"], "afford": _afford(ud["cost"]),
+				var gn := Defs.batch_size(ut)
+				var gcost := [int(ud["cost"][0]) * gn, int(ud["cost"][1]) * gn, int(ud["cost"][2]) * gn]
+				cmds.append({"label": ud["short"] if gn == 1 else "%s ×%d" % [ud["short"], gn], "portrait": "u%d" % ut,
+					"cost": gcost, "afford": _afford(gcost),
 					"action": "train", "arg": ut, "enabled": age_ok, "badge": badge.get(ut, 0),
-					"batch": Defs.batch_size(ut) if age_ok else 0, "repeat": int(world.repeat.get(b, -1)) == ut,
-					"aether": ae, "aether_ok": pl.aether >= ae * Fx.ONE,
+					"repeat": int(world.repeat.get(b, -1)) == ut,
+					"aether": ae * gn, "aether_ok": pl.aether >= ae * gn * Fx.ONE,
 					"lock": "" if age_ok else "Age " + ["", "I", "II", "III"][ud["age"]]})
 			for k in world.techs_of(b):
 				var td: Dictionary = Defs.TECHS[k]

@@ -957,19 +957,28 @@ func _cmd_train(player: int, b: int, utype: int, n: int) -> void:
 	var pl := players[player]
 	if int(ud["age"]) > pl.age:
 		return
-	# n units, packed into batches (each batch is one queue slot).
+	# Units always train in their group size (one queue slot per group),
+	# and a group is only queued if all of it can be paid for.
 	var q: Array = queues[b]
-	var left := clampi(n, 1, 25)
 	var bs := Defs.batch_size(utype)
-	while left > 0 and q.size() < 10:
-		var k := 0
-		while k < mini(left, bs) and pl.can_afford_unit(utype):
-			pl.pay_unit(utype)
-			k += 1
-		if k == 0:
+	var groups := maxi(1, clampi(n, 1, 25) / bs)
+	for _g in groups:
+		if q.size() >= 10:
 			break
-		q.append(Defs.q_entry(utype, k))
-		left -= k
+		var ok := true
+		var need := [0, 0, 0]
+		var cost: Array = Defs.UNITS[utype]["cost"]
+		for r in 3:
+			need[r] = int(cost[r]) * bs * Fx.ONE
+			if pl.res[r] < need[r]:
+				ok = false
+		if Defs.aether_cost(utype) * bs * Fx.ONE > pl.aether:
+			ok = false
+		if not ok:
+			break
+		for _k in bs:
+			pl.pay_unit(utype)
+		q.append(Defs.q_entry(utype, bs))
 
 
 func _cmd_cancel(player: int, b: int, idx: int = -1) -> void:

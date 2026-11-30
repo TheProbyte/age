@@ -225,11 +225,11 @@ func _test_build_and_train() -> void:
 	check(w.players[0].pop_cap == 20, "house built -> pop cap 20 (got %d)" % w.players[0].pop_cap)
 	check(w.players[0].res[1] == (Defs.START_RES[1] - 100) * Fx.ONE, "house cost 100 wood")
 	var hall := w._first_hall(0)
-	w.queue_command({"t": "train", "p": 0, "e": hall, "ut": Defs.U_VILLAGER, "n": 2}, w.tick)
+	w.queue_command({"t": "train", "p": 0, "e": hall, "ut": Defs.U_VILLAGER, "n": 3}, w.tick)
 	_run(w, 10)
 	check(w.count_units(0, Defs.U_VILLAGER) == Defs.START_VILLAGERS, "training takes time")
-	_run(w, 2 * int(Defs.UNITS[Defs.U_VILLAGER]["time"]))
-	check(w.count_units(0, Defs.U_VILLAGER) == Defs.START_VILLAGERS + 2, "trained 2 villagers")
+	_run(w, Defs.batch_time(Defs.U_VILLAGER, 3))
+	check(w.count_units(0, Defs.U_VILLAGER) == Defs.START_VILLAGERS + 3, "trained 3 villagers")
 	w.queue_command({"t": "train", "p": 0, "e": hall, "ut": Defs.U_FUSILIER, "n": 1}, w.tick)
 	_run(w, 5)
 	check(w.queues[hall].is_empty(), "Town Hall can't train Fusiliers")
@@ -364,28 +364,35 @@ func _test_systems() -> void:
 	check((w.queues[hall] as Array).size() == 2, "cancel removes the chosen queue slot")
 	w.queues[hall] = []
 	w.e_prog[hall] = 0
-	# Batches: five Settlers share one slot, cost five, and arrive together.
+	# Groups: Settlers train three at a time in one slot and arrive together.
 	pl.res = [5000 * Fx.ONE, 5000 * Fx.ONE, 5000 * Fx.ONE]
 	pl.pop_cap = 200
 	var f1 := pl.res[0]
 	var vt := Defs.U_VILLAGER
-	w.queue_command({"t": "train", "p": 0, "e": hall, "ut": vt, "n": 5}, w.tick)
+	w.queue_command({"t": "train", "p": 0, "e": hall, "ut": vt, "n": 1}, w.tick)
 	_run(w, 2)
 	var bq: Array = w.queues[hall]
-	check(bq.size() == 1 and Defs.q_count(bq[0]) == 5 and Defs.q_unit(bq[0]) == vt, "a batch of 5 is one queue slot")
-	check((f1 - pl.res[0]) / Fx.ONE == 5 * int(Defs.UNITS[vt]["cost"][0]), "a batch costs five units")
+	check(bq.size() == 1 and Defs.q_count(bq[0]) == 3 and Defs.q_unit(bq[0]) == vt, "one order trains 3 Settlers in one slot")
+	check((f1 - pl.res[0]) / Fx.ONE == 3 * int(Defs.UNITS[vt]["cost"][0]), "and costs three")
 	var before := _count_units(w, 0, vt)
-	_run(w, Defs.batch_time(vt, 5) - 6)
-	check(_count_units(w, 0, vt) == before, "nobody leaves before the batch is done")
+	_run(w, Defs.batch_time(vt, 3) - 6)
+	check(_count_units(w, 0, vt) == before, "nobody leaves before the group is done")
 	_run(w, 10)
-	check(_count_units(w, 0, vt) == before + 5, "the whole batch arrives together (%d)" % (_count_units(w, 0, vt) - before))
-	check(Defs.batch_time(vt, 5) < 5 * int(Defs.UNITS[vt]["time"]), "batches train faster per head")
-	w.queue_command({"t": "train", "p": 0, "e": hall, "ut": vt, "n": 5}, w.tick)
+	check(_count_units(w, 0, vt) == before + 3, "all three arrive together (%d)" % (_count_units(w, 0, vt) - before))
+	check(Defs.batch_size(Defs.U_FUSILIER) == 5 and Defs.batch_size(Defs.U_CUIRASSIER) == 3 and Defs.batch_size(Defs.U_FIELD_GUN) == 1,
+		"infantry in fives, cavalry in threes, guns one at a time")
+	w.queue_command({"t": "train", "p": 0, "e": hall, "ut": vt, "n": 1}, w.tick)
 	_run(w, 2)
 	var f2 := pl.res[0]
 	w.queue_command({"t": "cancel", "p": 0, "e": hall, "i": 0}, w.tick)
 	_run(w, 2)
-	check((pl.res[0] - f2) / Fx.ONE == 5 * int(Defs.UNITS[vt]["cost"][0]), "cancelling a batch refunds all of it")
+	check((pl.res[0] - f2) / Fx.ONE == 3 * int(Defs.UNITS[vt]["cost"][0]), "cancelling a group refunds all of it")
+	var poor := pl.res.duplicate()
+	pl.res = [200 * Fx.ONE, 0, 0]
+	w.queue_command({"t": "train", "p": 0, "e": hall, "ut": vt, "n": 1}, w.tick)
+	_run(w, 2)
+	check((w.queues[hall] as Array).is_empty(), "no partial groups: 200 food can't start 3 Settlers")
+	pl.res = poor
 	# Auto-repeat keeps the queue topped up, and can be switched off.
 	w.queue_command({"t": "repeat", "p": 0, "e": hall, "ut": vt}, w.tick)
 	_run(w, 12)
@@ -612,8 +619,8 @@ func _test_frontier() -> void:
 	w.add_building(0, Defs.B_HOUSE, w.map.starts[0].x + 4, w.map.starts[0].y + 6, true)
 	_run(w, 1)
 	w.queue_command({"t": "train", "p": 0, "e": lodge, "ut": native, "n": 1}, w.tick)
-	_run(w, int(Defs.UNITS[native]["time"]) + 5)
-	check(w.count_units(0, native) == 1, "lodge trains %s" % Defs.UNITS[native]["name"])
+	_run(w, Defs.batch_time(native, Defs.batch_size(native)) + 5)
+	check(w.count_units(0, native) == Defs.batch_size(native), "lodge trains %s" % Defs.UNITS[native]["name"])
 	# Rail Station income.
 	var rs := -1
 	for sid in w.socket_ids:
@@ -662,7 +669,7 @@ func _test_ai_finishes() -> void:
 	var w := _world(4, [Defs.F_AURELIAN, Defs.F_KOSSAR])
 	var ai := SkirmishAI.new(0, 5, SkirmishAI.NORMAL)
 	var t := 0
-	while t < 15 * 600 and not w.game_over:
+	while t < 18 * 600 and not w.game_over:
 		ai.think(w)
 		w.step()
 		t += 1
