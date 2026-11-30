@@ -8,6 +8,8 @@ extends Node3D
 ##   --ai0                      let an AI keep playing for you
 ##   --screenshot=<path.png> --frames=<n>
 ##   --focus=<x>,<z> --zoom=<size> --select=<own unit type id|all>
+##   --nohud                    hide the HUD (clean renders)
+##   --dumpportraits=<dir>      save unit/building portraits as PNGs
 ##   --dialog=cards|ministers|menu|newgame|settings|pause|victory|defeat
 
 var MAP_W := 144
@@ -359,6 +361,13 @@ func _build_environment() -> void:
 # --- Frame loop ---------------------------------------------------------------
 
 func _process(delta: float) -> void:
+	if _args.has("dumpportraits") and Portraits.ready:
+		# Dev: save the generated portraits as PNGs (for mockups).
+		var dir: String = _args["dumpportraits"]
+		DirAccess.make_dir_recursive_absolute(dir)
+		for key: String in Portraits.tex:
+			(Portraits.tex[key] as Texture2D).get_image().save_png(dir.path_join(key + ".png"))
+		_args.erase("dumpportraits")
 	if _menu_pending and Portraits.ready:
 		_menu_pending = false
 		hud.show_start_menu(GameConfig.faction)
@@ -2107,6 +2116,8 @@ func _parse_args() -> void:
 
 
 func _apply_scripted_args() -> void:
+	if _args.has("nohud"):
+		hud.visible = false
 	if _args.has("warp"):
 		var helper := SkirmishAI.new(LOCAL, 4242, SkirmishAI.HARD)
 		for _t in int(_args["warp"]):
