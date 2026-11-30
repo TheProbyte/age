@@ -87,6 +87,70 @@ static func _bfbm(x: int, y: int, w: int, s: int) -> int:
 	return (_fbm(xm, y, s) * 3 + _fbm(x, y, s + 77)) / 4
 
 
+## The same noise as `_noise`, for every tile of a w x h grid at once. The
+## lattice hashes are computed once instead of four times per tile, which is
+## several times faster (and gives exactly the same values).
+static func _noise_grid(w: int, h: int, cell: int, s: int) -> PackedInt32Array:
+	var lw := (w - 1) / cell + 2
+	var lh := (h - 1) / cell + 2
+	var lat := PackedInt32Array()
+	lat.resize(lw * lh)
+	for gy in lh:
+		for gx in lw:
+			lat[gy * lw + gx] = _hash(gx, gy, s)
+	var gxs := PackedInt32Array()
+	var sxs := PackedInt32Array()
+	gxs.resize(w)
+	sxs.resize(w)
+	for x in w:
+		gxs[x] = x / cell
+		var fx := (x % cell) * 1024 / cell
+		sxs[x] = fx * fx * (3072 - 2 * fx) / 1048576
+	var out := PackedInt32Array()
+	out.resize(w * h)
+	for y in h:
+		var gy := y / cell
+		var fy := (y % cell) * 1024 / cell
+		var sy := fy * fy * (3072 - 2 * fy) / 1048576
+		var r0 := gy * lw
+		var r1 := r0 + lw
+		var row := y * w
+		for x in w:
+			var gx := gxs[x]
+			var sx := sxs[x]
+			var a := lat[r0 + gx]
+			var b := lat[r0 + gx + 1]
+			var c := lat[r1 + gx]
+			var d := lat[r1 + gx + 1]
+			var top := a + (b - a) * sx / 1024
+			var bot := c + (d - c) * sx / 1024
+			out[row + x] = top + (bot - top) * sy / 1024
+	return out
+
+
+## `_bfbm` for every tile of a w x h grid (identical values, much faster).
+static func _bfbm_grid(w: int, h: int, s: int) -> PackedInt32Array:
+	var f: Array[PackedInt32Array] = []
+	for ss in [s, s + 77]:
+		var n1 := _noise_grid(w, h, 36, ss)
+		var n2 := _noise_grid(w, h, 17, ss + 1)
+		var n3 := _noise_grid(w, h, 8, ss + 2)
+		var g := PackedInt32Array()
+		g.resize(w * h)
+		for k in w * h:
+			g[k] = (n1[k] * 4 + n2[k] * 2 + n3[k]) / 7
+		f.append(g)
+	var mir := f[0]
+	var free := f[1]
+	var out := PackedInt32Array()
+	out.resize(w * h)
+	for y in h:
+		var row := y * w
+		for x in w:
+			out[row + x] = (mir[row + mini(x, w - 1 - x)] * 3 + free[row + x]) / 4
+	return out
+
+
 # --- Building a map ------------------------------------------------------------------
 
 class Ctx:
@@ -147,9 +211,7 @@ static func _make(type: int, w: int, h: int, s: int) -> SimMap:
 	c.rng = DetRng.new(s)
 	c.hf.resize(w * h)
 	c.soft.resize(w * h)
-	for y in h:
-		for x in w:
-			c.hf[c.i(x, y)] = _bfbm(x, y, w, s)
+	c.hf = _bfbm_grid(w, h, s)
 	c.s0 = Vector2i(c.sc(20), h / 2)
 	c.s1 = c.mirror(c.s0)
 	c.m.starts = [c.s0, c.s1]
@@ -302,33 +364,35 @@ static func _cliffs(c: Ctx, s: int) -> void:
 	var thr: int = CLIFFS[c.type]
 	var w := c.w
 	var h := c.h
-	var dx4 := [1, -1, 0, 0]
-	var dy4 := [0, 0, 1, -1]
+	var terrain := c.m.terrain
+	var level := c.m.level
+	var soft := c.soft
+	# Decide every tile against the map as it was before this pass (a tile
+	# turning to cliff doesn't change its neighbors' decisions: cliffs keep
+	# their level and the water test only looks for water).
+	var cliffs := PackedInt32Array()
 	for y in h:
 		for x in w:
-			var k := c.i(x, y)
-			if c.m.terrain[k] != SimMap.T_GRASS or c.soft[k] == 1:
+			var k := y * w + x
+			if terrain[k] != SimMap.T_GRASS or soft[k] == 1:
 				continue
-			var L := c.m.level[k]
-			var drop := false
-			var steep := false
-			for d in 4:
-				var nx: int = x + dx4[d]
-				var ny: int = y + dy4[d]
-				if not c.inb(nx, ny):
-					continue
-				var nk := c.i(nx, ny)
-				if c.m.terrain[nk] == SimMap.T_WATER:
-					continue
-				var nl := c.m.level[nk]
-				if nl < L:
-					drop = true
-					if L - nl >= 2:
-						steep = true
-			if not drop:
+			var L := level[k]
+			var low := 99
+			if x + 1 < w and terrain[k + 1] != SimMap.T_WATER:
+				low = mini(low, level[k + 1])
+			if x > 0 and terrain[k - 1] != SimMap.T_WATER:
+				low = mini(low, level[k - 1])
+			if y + 1 < h and terrain[k + w] != SimMap.T_WATER:
+				low = mini(low, level[k + w])
+			if y > 0 and terrain[k - w] != SimMap.T_WATER:
+				low = mini(low, level[k - w])
+			if low >= L:
 				continue
-			if steep or _noise(x, y, 11, s + 5) < thr:
-				c.m.terrain[k] = SimMap.T_CLIFF
+			if L - low >= 2 or _noise(x, y, 11, s + 5) < thr:
+				cliffs.append(k)
+	for k in cliffs:
+		terrain[k] = SimMap.T_CLIFF
+	c.m.terrain = terrain
 	if c.type == HIGHLANDS:
 		_plateau_ramps(c)
 
@@ -363,23 +427,29 @@ static func _forests(c: Ctx, s: int) -> void:
 	var thr: int = FOREST[c.type]
 	var w := c.w
 	var h := c.h
+	var fn := _bfbm_grid(w, h, s + 20)
+	var rock := _noise_grid(w, h, 5, s + 30)
+	var bank_x := PackedInt32Array()
+	if c.type == RIVER:
+		bank_x.resize(h)
+		for y in h:
+			bank_x[y] = w / 2 + (_noise(0, y, 18, s + 50) - 512) * c.sc(9) / 512
 	for y in h:
 		for x in w:
 			var k := c.i(x, y)
 			if c.m.terrain[k] != SimMap.T_GRASS:
 				continue
-			var d := _bfbm(x, y, w, s + 20)
+			var d := fn[k]
 			var edge := mini(mini(x, y), mini(w - 1 - x, h - 1 - y))
 			if edge < 4:
 				d += (4 - edge) * 90
 			if c.type == RIVER:
-				var cx := w / 2 + (_noise(0, y, 18, s + 50) - 512) * c.sc(9) / 512
-				var bank := absi(x - cx)
+				var bank := absi(x - bank_x[y])
 				if bank >= 3 and bank <= 6:
 					d += 110
 			if d > thr or (d > thr - 70 and c.rng.chance(5)):
 				c.m.terrain[k] = SimMap.T_FOREST
-			elif c.m.level[k] >= 1 and _noise(x, y, 5, s + 30) > 985:
+			elif c.m.level[k] >= 1 and rock[k] > 985:
 				c.m.terrain[k] = SimMap.T_ROCK
 
 

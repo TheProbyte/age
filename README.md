@@ -6,7 +6,38 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.12.1, ready for playtesting
+## Status: v0.13.0, ready for playtesting
+
+**v0.13.0: the land itself**
+- **Six map types**, chosen in New Campaign with a painted chip for each:
+  - **Verdant Expanse:** rolling hills, two lakes, scattered woods round a central
+    meadow (the default).
+  - **River Crossing:** a river between the bases, crossed at three fords or the rail
+    bridge.
+  - **Highlands:** each base on a plateau with two ramps down; gold in the valleys.
+  - **Great Lakes:** big lakes split the land into lanes, with berry groves on the
+    shores.
+  - **Great Prairie:** open, gently rolling grassland with little wood and big herds.
+  - **Frozen Pass:** a snowy mountain spine down the middle, crossed by two passes.
+- **Terrain that matters:** hills up to three levels high. Cliffs block movement and
+  ramps lead up. Units standing on high ground see 2 tiles further. Deep water blocks
+  movement; fords can be waded at 60% speed.
+- **Fair without mirroring:** each map is checked for equal territory, wood, building
+  room and walking distance to resources for both sides, and remade if it fails.
+  Starting berries and the home herd are always within sight of the Town Hall.
+- **3D terrain:** the ground follows the hills, with layered rock on cliff faces and
+  hill shading. Rivers flow, fords show shallow water and stepping stones, and timber
+  bridges carry the rail. Units, buildings (on a stone plinth where the ground slopes),
+  trees and effects all stand on the slopes, and tapping works on hills.
+- Snow stays white under the Golden Frontier light; forest edges fringe with young
+  trees; the minimap shows cliffs, fords, bridges and high ground.
+- Fixed: changing the land or map size in New Campaign now always takes effect (it
+  only did if you also changed faction). Map generation is about 2.6× faster.
+
+| | |
+|---|---|
+| ![Highlands](docs/screenshots/v13-highlands.png) | ![River Crossing](docs/screenshots/v13-river.png) |
+| ![Frozen Pass](docs/screenshots/v13-frozen-pass.png) | ![New Campaign](docs/screenshots/v13-new-campaign.png) |
 
 **v0.12.1**
 - Selecting something no longer nudges the camera up or down: the view is framed
@@ -321,7 +352,9 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
   - Settings: graphics, 30/60 FPS, UI size, left-handed layout, volumes and vibration.
   - Saves battery in menus and lowers graphics automatically on slow phones.
 - **World**
-  - Three biomes (Verdant Forest, Great Prairie, Frost Pines) and three map sizes.
+  - Six map types (Verdant Expanse, River Crossing, Highlands, Great Lakes, Great
+    Prairie, Frozen Pass) over three biomes, and three map sizes.
+  - Hills, cliffs and ramps, rivers with fords and bridges, high-ground sight.
   - Animated lakes, swaying trees, bird flocks and dirt roads.
   - Construction scaffolding, size variety among units, and varied death poses.
 

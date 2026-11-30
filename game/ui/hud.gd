@@ -1578,6 +1578,28 @@ func _build_toast() -> void:
 	_toast_panel.add_child(_toast)
 
 
+## A full-screen card shown while a new map is generated (that blocks for a
+## moment, more on phones).
+func show_loading(map_name: String) -> void:
+	var cover := ColorRect.new()
+	cover.color = Color("120c08")
+	cover.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cover.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.add_child(cover)
+	var cc := CenterContainer.new()
+	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cover.add_child(cc)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	cc.add_child(box)
+	var t := T.label("Surveying the land", 30, T.BRASS, T.title_font())
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(t)
+	var n := T.label(map_name, 22, T.CREAM, T.body_font())
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(n)
+
+
 func toast(text: String, secs: float = 2.6) -> void:
 	if front_end_open():
 		_front.flash(text, secs)

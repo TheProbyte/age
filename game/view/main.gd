@@ -102,7 +102,9 @@ func _ready() -> void:
 		if _args.has("size"):
 			size = int(_args["size"])
 		var biome := int(_args.get("biome", GameConfig.biome))
-		var mtype := int(_args.get("maptype", -1))
+		# Map types from New Campaign; --biome (or --maptype=-1) keeps the old
+		# flat generator for scripted screenshots.
+		var mtype := int(_args.get("maptype", -1 if _args.has("biome") else GameConfig.map_type))
 		var map := MapGen.build(mtype, size, size, map_seed) if mtype >= 0 else SimMap.generate(size, size, map_seed, biome)
 		world = SimWorld.new(map, map_seed * 7 + 3)
 		var f := GameConfig.faction
@@ -319,12 +321,21 @@ func _connect_signals() -> void:
 			_set_place_tile(rig.ground_point(pos)))
 
 
-## From the start menu: restart with the chosen faction if it changed.
+## From the start menu: the world behind the menu was built from the saved
+## settings, so rebuild it if the faction, map type or size changed.
 func _start(difficulty: int, faction: int = -1) -> void:
 	GameConfig.difficulty = difficulty
-	if faction >= 0 and faction != GameConfig.faction:
+	if faction >= 0:
 		GameConfig.faction = faction
+	var stale := world.players[LOCAL].faction != GameConfig.faction \
+			or world.map.width != GameConfig.map_size \
+			or (world.map.map_type >= 0 and world.map.map_type != GameConfig.map_type)
+	if stale and not _args.has("maptype") and not _args.has("size"):
 		GameConfig.skip_menu = true
+		hud.show_loading(MapGen.NAMES[GameConfig.map_type])
+		# Let the loading card draw before the (blocking) rebuild.
+		await get_tree().process_frame
+		await get_tree().process_frame
 		get_tree().reload_current_scene()
 		return
 	_begin(difficulty)

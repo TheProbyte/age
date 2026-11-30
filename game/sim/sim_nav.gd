@@ -5,6 +5,9 @@ extends RefCounted
 ## these handle villagers walking to work and units chasing targets.
 
 const STEP := 350
+## Set by astar(): true when the last search stopped at its expansion limit
+## (the goal may still be reachable by a longer way round).
+static var last_exhausted := false
 
 
 ## True if a straight walk from (x0, y0) toward (x1, y1) stays on passable
@@ -110,6 +113,7 @@ static func astar(map: SimMap, sx: int, sy: int, rx0: int, ry0: int, rx1: int, r
 				parent[ni] = cur
 				_heap_push(heap, (ng + _h(nx, ny, rx0, ry0, rx1, ry1)) << 16 | ni)
 	var path := PackedInt32Array()
+	last_exhausted = found < 0 and exp >= max_exp
 	if found < 0:
 		return path
 	var t := found

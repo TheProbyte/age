@@ -12,6 +12,7 @@ const MAX_PUSH := 140
 const FLOW_CACHE_SIZE := 24
 const COARSE := 8 ## tiles per coarse spatial cell (targeting)
 const ASTAR_BUDGET := 4 ## A* searches allowed per tick
+const BIG_SEARCH := 9000 ## expansions for a retry round cliffs and rivers
 const NO_ID := -1
 
 # Unit tasks
@@ -2633,7 +2634,13 @@ func _compute_path(i: int) -> PackedInt32Array:
 	var gx := e_gx[i] / Fx.ONE
 	var gy := e_gy[i] / Fx.ONE
 	var own := e_owner[i]
-	var p := SimNav.astar(map, sx, sy, gx, gy, gx, gy, 1800, mask_for(own, false) if _has_gates(own) else PackedByteArray())
+	var own_mask := mask_for(own, false) if _has_gates(own) else PackedByteArray()
+	var p := SimNav.astar(map, sx, sy, gx, gy, gx, gy, 1800, own_mask)
+	if p.is_empty() and SimNav.last_exhausted and _astar_left >= 2:
+		# The way round (a cliff, a river) is longer than a normal search
+		# covers: one bigger search, which costs most of this tick's budget.
+		_astar_left -= 2
+		p = SimNav.astar(map, sx, sy, gx, gy, gx, gy, BIG_SEARCH, own_mask)
 	if p.is_empty() and not Defs.is_villager(e_type[i]) and not wall_tiles.is_empty():
 		p = SimNav.astar(map, sx, sy, gx, gy, gx, gy, 1800, mask_for(own, true))
 		if not p.is_empty():

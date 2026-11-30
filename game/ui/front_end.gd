@@ -17,8 +17,9 @@ const TABLE_TALL := preload("res://ui/brand/table_portrait.jpg")
 const TABLE_WIDE := preload("res://ui/brand/table_landscape.jpg")
 const LOCK := preload("res://ui/brand/title_lock.png")
 const FACTION_ART := [preload("res://ui/brand/faction_aurelian.png"), preload("res://ui/brand/faction_kossar.png")]
-const BIOME_ART := [preload("res://ui/brand/biome_verdant.jpg"), preload("res://ui/brand/biome_prairie.jpg"), preload("res://ui/brand/biome_frost.jpg")]
-const BIOME_SHORT := ["Verdant", "Prairie", "Frost"]
+const MAP_ART := [preload("res://ui/brand/map_0.jpg"), preload("res://ui/brand/map_1.jpg"), preload("res://ui/brand/map_2.jpg"),
+	preload("res://ui/brand/map_3.jpg"), preload("res://ui/brand/map_4.jpg"), preload("res://ui/brand/map_5.jpg")]
+const MAP_SHORT := ["Expanse", "River", "Highlands", "Lakes", "Prairie", "Frozen Pass"]
 const TRAITS := [
 	[["musket", "Musket lines"], ["cannon", "Heavy guns"], ["tower", "Strong forts"]],
 	[["horse", "Fast riders"], ["hunt", "Early raids"], ["renown", "Ataman perks"]],
@@ -322,16 +323,21 @@ func _build_new() -> void:
 		fr.add_child(fc)
 
 	right.add_child(_sec("Land"))
-	var br := _hrow(right, 8)
-	for b in BIOME_ART.size():
-		var bb := b
-		var chip := BiomeChip.new(k, BIOME_ART[b], BIOME_SHORT[b], b == GameConfig.biome, 64.0 if _tall else 54.0)
-		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		chip.pressed.connect(func() -> void:
-			GameConfig.biome = bb
-			GameConfig.save_settings()
-			_rebuild())
-		br.add_child(chip)
+	var mt := clampi(GameConfig.map_type, 0, MAP_ART.size() - 1)
+	for row in 2:
+		var br := _hrow(right, 8)
+		for col in 3:
+			var b := row * 3 + col
+			var chip := BiomeChip.new(k, MAP_ART[b], MAP_SHORT[b], b == mt, 60.0 if _tall else 50.0)
+			chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			chip.pressed.connect(func() -> void:
+				GameConfig.map_type = b
+				GameConfig.save_settings()
+				_rebuild())
+			br.add_child(chip)
+	var land := T.label(MapGen.BLURB[mt], roundi(13.5 * k), T.INK_SOFT, T.body_font())
+	land.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	right.add_child(land)
 	var size_i := maxi(0, SIZES.find(GameConfig.map_size))
 	var seg := Segment.new(k, ["Small", "Medium", "Large"], size_i if SIZES.has(GameConfig.map_size) else 1)
 	seg.changed.connect(func(i: int) -> void:

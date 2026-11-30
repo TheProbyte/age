@@ -190,9 +190,39 @@ func refresh_neighbors(x0: int, y0: int, x1: int, y1: int) -> void:
 			nbr_mask[y * width + x] = mask
 
 
+## Rebuilds the whole neighbor table. Same result as refresh_neighbors over
+## the full map, but works on a padded walkable grid with plain index math,
+## which is several times faster (it runs once per generated map).
 func rebuild_neighbors() -> void:
-	nbr_mask.resize(0)
-	refresh_neighbors(0, 0, width - 1, height - 1)
+	var w := width
+	var h := height
+	var pw := w + 2
+	var walk := PackedByteArray()
+	walk.resize(pw * (h + 2))
+	for y in h:
+		var row := y * w
+		var prow := (y + 1) * pw + 1
+		for x in w:
+			if OPEN[terrain[row + x]]:
+				walk[prow + x] = 1
+	var off := PackedInt32Array()
+	for d in 8:
+		off.append(_DY[d] * pw + _DX[d])
+	nbr_mask.resize(w * h)
+	for y in h:
+		var row := y * w
+		var prow := (y + 1) * pw + 1
+		for x in w:
+			var p := prow + x
+			var mask := 0
+			if walk[p] == 1:
+				for d in 8:
+					if walk[p + off[d]] == 0:
+						continue
+					if (d & 1) == 1 and (walk[p + _DX[d]] == 0 or walk[p + _DY[d] * pw] == 0):
+						continue
+					mask |= 1 << d
+			nbr_mask[row + x] = mask
 
 
 # --- Generation ---------------------------------------------------------------

@@ -11,7 +11,9 @@ Each stage ships as its own update, with screenshots and tests.
 
 ## Stage 1: Terrain and maps
 
-### 1a. Simulation (deterministic, tested)
+Progress: **Stage 1a, 1b and 1c shipped in v0.13.0.** Next: 1d (scenery).
+
+### 1a. Simulation (deterministic, tested) - done
 - A height grid (integer levels 0–3) alongside the tile grid.
 - Cliffs: tiles between levels that block movement; ramps where levels meet gently.
 - Rivers: deep water (impassable) with fords (passable, units move at 60%) and bridges.
@@ -21,13 +23,13 @@ Each stage ships as its own update, with screenshots and tests.
   the base, equal walking distance to the middle and to the enemy, and a reachable
   ramp; a map that fails is regenerated.
 
-### 1b. Rendering
+### 1b. Rendering - done
 - A terrain mesh that follows the heights, rock cliff faces, gentle slopes.
 - Rivers with flowing water, shore foam, fords as shallow rippled water, wooden and
   stone bridges.
 - Forest edges that are ragged and natural, with clearings and undergrowth.
 
-### 1c. Map types (New Campaign "Land" chips become map choices)
+### 1c. Map types (New Campaign "Land" chips become map choices) - done
 | Map | Biome | Layout |
 |---|---|---|
 | Verdant Expanse | Verdant | Rolling hills, two lakes, scattered woods, central meadow (the default) |

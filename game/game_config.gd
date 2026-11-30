@@ -6,7 +6,8 @@ static var difficulty := SkirmishAI.NORMAL
 static var skip_menu := false
 static var map_seed := 0
 static var faction := 0
-static var biome := 0
+static var biome := 0 ## legacy: the land of the old generator (map types now set it)
+static var map_type := 0 ## MapGen type chosen in New Campaign
 static var map_size := 144
 static var resume := false
 ## Saved decks per faction (Array of card ids); empty = default deck.
@@ -60,6 +61,7 @@ static func load_all() -> void:
 		faction = int(cfg.get_value("game", "faction", faction))
 		biome = int(cfg.get_value("game", "biome", biome))
 		map_size = int(cfg.get_value("game", "map_size", map_size))
+		map_type = clampi(int(cfg.get_value("game", "map_type", map_type)), 0, MapGen.COUNT - 1)
 	var dc := ConfigFile.new()
 	if dc.load(DECKS_PATH) == OK:
 		for f in 2:
@@ -88,6 +90,7 @@ static func save_settings() -> void:
 	cfg.set_value("game", "faction", faction)
 	cfg.set_value("game", "biome", biome)
 	cfg.set_value("game", "map_size", map_size)
+	cfg.set_value("game", "map_type", map_type)
 	cfg.save(SETTINGS_PATH)
 
 
