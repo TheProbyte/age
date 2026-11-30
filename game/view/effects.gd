@@ -64,11 +64,24 @@ func cannonball(from: Vector3, to: Vector3) -> void:
 
 ## Flames and dark smoke from a damaged building.
 func fire(pos: Vector3, heavy: bool) -> void:
-	for k in (3 if heavy else 1):
-		var p := pos + Vector3(randf_range(-0.6, 0.6), randf_range(0.0, 0.6), randf_range(-0.6, 0.6))
-		emit(p, Vector3(0, randf_range(0.5, 1.0), 0), randf_range(0.4, 0.7), 0.18, 0.05, Color(1.0, randf_range(0.45, 0.7), 0.15, 0.95))
-	emit(pos + Vector3(randf_range(-0.4, 0.4), 0.6, randf_range(-0.4, 0.4)), Vector3(0, 0.6, 0), randf_range(1.6, 2.4),
-		0.2, 0.7 if heavy else 0.45, Color(0.18, 0.16, 0.15, 0.55))
+	for k in (5 if heavy else 3):
+		var p := pos + Vector3(randf_range(-0.4, 0.4), randf_range(-0.05, 0.25), randf_range(-0.4, 0.4))
+		emit(p, Vector3(0, randf_range(0.8, 1.3), 0), randf_range(0.45, 0.75), randf_range(0.34, 0.5), 0.1, Color(1.0, randf_range(0.2, 0.42), 0.03, 0.95))
+	# Embers spark up out of the flames.
+	if randf() < (0.6 if heavy else 0.3):
+		emit(pos, Vector3(randf_range(-0.4, 0.4), randf_range(1.4, 2.2), randf_range(-0.4, 0.4)), randf_range(0.7, 1.1), 0.04, 0.02,
+			Color(1.0, 0.5, 0.1, 1.0), 1.2)
+	emit(pos + Vector3(randf_range(-0.4, 0.4), 0.5, randf_range(-0.4, 0.4)), Vector3(randf_range(-0.1, 0.1), 0.7, randf_range(-0.1, 0.1)),
+		randf_range(1.8, 2.6), 0.25, 1.1 if heavy else 0.8, Color(0.06, 0.055, 0.05, 0.6))
+
+
+## Grey smoke curling up from a building that has taken a beating.
+func damage_smoke(pos: Vector3) -> void:
+	var drift := Vector3(randf_range(-0.12, 0.12), randf_range(0.45, 0.7), randf_range(-0.12, 0.12))
+	emit(pos + Vector3(randf_range(-0.2, 0.2), 0, randf_range(-0.2, 0.2)), drift, randf_range(2.0, 2.8),
+		0.22, randf_range(0.8, 1.15), Color(0.12, 0.11, 0.1, 0.6))
+	if randf() < 0.5:
+		emit(pos, drift * 0.7, randf_range(1.4, 2.0), 0.12, 0.55, Color(0.22, 0.21, 0.2, 0.45), 0.0, 0.3)
 
 
 ## Gentle chimney smoke.

@@ -18,6 +18,8 @@ uniform vec3 sun_dir = vec3(-0.287, 0.819, 0.497);
 // pressed down onto it, so the walls rise in place under a timber cap.
 instance uniform float cut_y = 100.0;
 varying float v_cap;
+// Damaged buildings: 0..1 patches of soot and char spread over the walls.
+instance uniform float scorch = 0.0;
 #ifdef BEAST_RIG
 // Game animals (beast.gdshader): x = gait, y = graze, z = lunge, w = seed.
 instance uniform vec4 beast = vec4(0.0);
@@ -47,6 +49,11 @@ void fragment() {
 	float f = fog_at(wpos.xz);
 	vec3 base = COLOR.rgb;
 	base = mix(base, vec3(0.8, 0.64, 0.42), clamp(v_cap, 0.0, 1.0) * 0.85);
+	if (scorch > 0.0) {
+		float n = ifx_noise(wpos.xz * 2.1 + vec2(wpos.y * 1.7, -wpos.y * 1.3)) * 0.7 + ifx_noise(wpos.xz * 5.3 + wpos.y * 3.1) * 0.3;
+		float burn = smoothstep(1.0 - scorch * 0.85, 1.05 - scorch * 0.6, n);
+		base = mix(base, base * 0.28 + vec3(0.04, 0.035, 0.03), burn);
+	}
 	if (ground > 0.0) {
 		// Painterly variation so open grass isn't a flat color.
 		base *= 1.0 + (ifx_noise(wpos.xz * 1.7) - 0.5) * 0.09 + (ifx_noise(wpos.xz * 6.0) - 0.5) * 0.06;

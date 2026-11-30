@@ -332,6 +332,9 @@ func _connect_signals() -> void:
 		if fog.is_visible(int(pos.x * 1000), int(pos.z * 1000)):
 			AudioManager.play("thud", pos, 2.0)
 			AudioManager.play("cannon", pos, -8.0))
+	structure_view.upgraded.connect(func(pos: Vector3, size: int) -> void:
+		if fog.is_visible(int(pos.x * 1000), int(pos.z * 1000)):
+			effects.dust(pos + Vector3(0, 0.1, 0), 4 + size * 2, 0.8 + size * 0.3, Color(0.86, 0.8, 0.66, 0.7)))
 	touch.place_drag.connect(func(pos: Vector2) -> void:
 		if placing >= 0:
 			_set_place_tile(rig.ground_point(pos)))
@@ -556,9 +559,12 @@ func _ambient_fx(delta: float) -> void:
 			effects.dust(Ground.pos(world.e_x[b] / 1000.0, world.e_y[b] / 1000.0, 0.05) + off, 2, 0.6)
 		if world.e_alive[b] == 0 or world.e_state[b] != SimWorld.BS_ACTIVE or world.e_owner[b] == Defs.GAIA:
 			continue
-		if world.e_hp[b] * 2 < world.e_maxhp[b] and (b + _frame) % 6 == 0 and fog.is_visible(world.e_x[b], world.e_y[b]):
-			var sz: float = Defs.BUILDINGS[world.e_type[b]]["size"]
-			effects.fire(Vector3(world.e_x[b] / 1000.0, structure_view.ground_y(b) + sz * 0.4, world.e_y[b] / 1000.0), world.e_hp[b] * 4 < world.e_maxhp[b])
+		# Below half health a damaged building smokes; below a quarter it burns.
+		if world.e_hp[b] * 2 < world.e_maxhp[b] and (b + _frame) % 4 == 0 and fog.is_visible(world.e_x[b], world.e_y[b]):
+			if world.e_hp[b] * 4 < world.e_maxhp[b]:
+				effects.fire(structure_view.roof_point(b), world.e_hp[b] * 8 < world.e_maxhp[b])
+			else:
+				effects.damage_smoke(structure_view.roof_point(b))
 	_chimney_t -= delta
 	if _chimney_t > 0.0:
 		return
@@ -566,21 +572,10 @@ func _ambient_fx(delta: float) -> void:
 	for b in world.building_ids:
 		if world.e_alive[b] == 0 or world.e_state[b] != SimWorld.BS_ACTIVE or (b + _frame) % 4 != 0:
 			continue
-		var t := world.e_type[b]
-		if t != Defs.B_HOUSE and t != Defs.B_TOWN_HALL and t != Defs.B_FOUNDRY:
-			continue
 		if not fog.is_visible(world.e_x[b], world.e_y[b]):
 			continue
-		var side := 1.0 if world.e_x[b] < MAP_W * 500 else -1.0
-		var p := Vector3(world.e_x[b] / 1000.0, structure_view.ground_y(b), world.e_y[b] / 1000.0)
-		match t:
-			Defs.B_HOUSE:
-				p += Vector3(-0.25 * side, 1.6, -0.4)
-			Defs.B_TOWN_HALL:
-				p += Vector3(-0.5 * side, 3.3, -0.9)
-			_:
-				p += Vector3(-0.6 * side, 2.9, -0.75)
-		effects.chimney(p)
+		for p: Vector3 in structure_view.chimneys(b):
+			effects.chimney(p)
 
 
 func _sim_step() -> void:
@@ -2696,6 +2691,24 @@ func _apply_scripted_args() -> void:
 		unit_view.snapshot()
 		unit_view.snapshot()
 		rig.focus_on(Vector3(hx + 6, 0, hy + 5))
+	if _args.has("town"):
+		# Debug: a built-up town in the given Age, two buildings damaged
+		# (smoking below half health, burning below a quarter).
+		var hall := world._first_hall(LOCAL)
+		var hx := world.e_tx[hall]
+		var hy := world.e_ty[hall]
+		world.players[LOCAL].age = clampi(int(_args["town"]), 1, 3)
+		var spots := [[Defs.B_HOUSE, 5, -1], [Defs.B_HOUSE, 5, 2], [Defs.B_BARRACKS, -5, -1], [Defs.B_MILL, -1, 5],
+			[Defs.B_STABLE, 3, 5], [Defs.B_MARKET, -5, 3], [Defs.B_OUTPOST, 8, 4]]
+		var made: Array[int] = []
+		for sp: Array in spots:
+			made.append(world.add_building(LOCAL, sp[0], hx + sp[1], hy + sp[2], true))
+		if made[2] >= 0:
+			world.e_hp[made[2]] = world.e_maxhp[made[2]] * 2 / 5
+		if made[1] >= 0:
+			world.e_hp[made[1]] = world.e_maxhp[made[1]] / 6
+		world.step()
+		rig.focus_on(Vector3(hx + 2, 0, hy + 2))
 	if _args.has("nohud"):
 		hud.visible = false
 		hud.set_process(false)

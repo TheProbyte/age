@@ -12,8 +12,8 @@ Each stage ships as its own update, with screenshots and tests.
 ## Stage 1: Terrain and maps
 
 Progress: **Stage 1 shipped in v0.13.0-v0.14.0; Stage 2 in v0.15.0.** Stage 3 is under
-way: rebuilt animals shipped in v0.15.2, settler variety in v0.15.3; architecture and
-damage states next.
+way: rebuilt animals shipped in v0.15.2, settler variety in v0.15.3, architecture by
+faction and Age with damage states in v0.15.4.
 
 ### 1a. Simulation (deterministic, tested) - done
 - A height grid (integer levels 0–3) alongside the tile grid.
@@ -64,9 +64,9 @@ Top-down previews of every map type are rendered for approval before 1c is built
   fall). - done (v0.15.2)
 - Settler variety: men and women, hats and clothing colours. - done (v0.15.3)
 - Faction architecture: Aurelian timber, stone and slate; Kossar logs, felt and carved
-  gables.
-- Buildings that look grander in each Age.
-- Damage states: smoke below half health, fire below a quarter.
+  gables. - done (v0.15.4)
+- Buildings that look grander in each Age. - done (v0.15.4)
+- Damage states: smoke below half health, fire below a quarter. - done (v0.15.4)
 
 ## Stage 4: Animation and atmosphere
 - Combat: musket reload, bayonet thrust, cannon recoil with crew, a real gallop.

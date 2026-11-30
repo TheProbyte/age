@@ -97,8 +97,8 @@ static func team_index(owner: int) -> int:
 
 ## Clothing dyes for Settlers' coats and bodices (a) and trousers, skirts and
 ## scarves (b): muted frontier colors, kept clear of the team reds and blues.
-const GARMENT_A := ["8a5a3a", "b08a3c", "6a7258", "5e6e3c", "6e5038", "a8a08e", "5a4a5e", "9a6a4a"]
-const GARMENT_B := ["e0d6be", "c8b48a", "8a8478", "5a4636", "efe6d2", "7a7a52", "9a5a3a", "6a6a6a"]
+const GARMENT_A := ["8a5a3a", "b08a3c", "6a7258", "5e6e3c", "6e5038", "ab9f88", "5a4a5e", "9a6a4a"]
+const GARMENT_B := ["e0d6be", "c8b48a", "8f8070", "5a4636", "efe6d2", "7a7a52", "9a5a3a", "6f6255"]
 
 
 static func _lin(hexes: Array) -> PackedVector3Array:

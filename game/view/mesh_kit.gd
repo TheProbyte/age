@@ -1138,14 +1138,20 @@ static func kossar_building(type: int, team: Color) -> ArrayMesh:
 	return building_mesh(type, team)
 
 
-static func building_mesh_for(type: int, team: Color, faction: int) -> ArrayMesh:
+## A building for its faction, drawn for an Age (1-3; grander each Age).
+## The mesh carries its chimney tops as the "smoke" meta (local positions).
+static func building_mesh_for(type: int, team: Color, faction: int, age: int = 2) -> ArrayMesh:
 	if v2:
+		MeshKit2.age = clampi(age, 1, 3)
+		MeshKit2.smoke = []
 		var m2: ArrayMesh = null
 		if faction == Defs.F_KOSSAR:
-			m2 = MeshKit2.kossar_building(type, team)
+			m2 = KossarKit.building(type, team, MeshKit2.age)
 		if m2 == null:
 			m2 = MeshKit2.building_mesh(type, team)
+		MeshKit2.age = 2
 		if m2 != null:
+			m2.set_meta("smoke", MeshKit2.smoke.duplicate())
 			return m2
 	if faction == Defs.F_KOSSAR and type in [Defs.B_TOWN_HALL, Defs.B_HOUSE, Defs.B_BARRACKS, Defs.B_STABLE, Defs.B_FOUNDRY]:
 		return kossar_building(type, team)

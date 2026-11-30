@@ -304,6 +304,24 @@ func _run() -> void:
 	check(w.garrison.has(hall), "Town Bell rings from the command card")
 	m._on_command_button("unbell", 0)
 	await _ticks(3)
+	# Reaching a new Age rebuilds the town grander; damage scorches walls.
+	var hall_node: Node3D = m.structure_view._nodes[hall]
+	var hall_body := hall_node.get_node("Body") as MeshInstance3D
+	var old_mesh := hall_body.mesh
+	var age0: int = w.players[0].age
+	w.players[0].age = 3 if age0 < 3 else 2
+	await _frames(20)
+	check(hall_body.mesh != old_mesh and int(hall_body.get_meta("age")) == w.players[0].age, "a new Age rebuilds the Town Hall")
+	check((hall_body.mesh.get_meta("smoke", []) as Array).size() > 0 and m.structure_view.chimneys(hall).size() > 0, "the Town Hall model has a smoking chimney")
+	w.players[0].age = age0
+	await _frames(20)
+	var hp0: int = w.e_hp[hall]
+	w.e_hp[hall] = w.e_maxhp[hall] / 5
+	await _frames(3)
+	check(float(hall_body.get_meta("scorch", 0.0)) > 0.5, "a badly damaged building is scorched")
+	w.e_hp[hall] = hp0
+	await _frames(3)
+	check(float(hall_body.get_meta("scorch", 1.0)) == 0.0, "repairs clear the scorch")
 	# Pause menu pauses the sim; settings open from it.
 	var t0: int = w.tick
 	m.hud.show_pause_menu()

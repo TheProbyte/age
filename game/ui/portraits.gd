@@ -38,7 +38,9 @@ static func build(host: Node, team: Color, faction: int = 0) -> void:
 		elif b == Defs.B_VILLAGE:
 			m = MeshKit.village(0)
 		else:
-			m = MeshKit.building_mesh_for(b, team, faction)
+			# Drawn as first built: in the Age the building unlocks.
+			var unlock := int(Defs.BUILDINGS[b]["age"])
+			m = MeshKit.building_mesh_for(b, team, faction, unlock if unlock <= 3 else 1)
 		jobs.append(["b%d" % b, m, false])
 	jobs.append(["lodge1", MeshKit.lodge(team, 1), false])
 	for n in Defs.NODES.size():

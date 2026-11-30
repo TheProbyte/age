@@ -6,7 +6,23 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.15.3, ready for playtesting
+## Status: v0.15.4, ready for playtesting
+
+**v0.15.4: architecture by faction and Age** (an in-game update)
+- Aurelian buildings go from rough timber, fieldstone and thatch (Expedition), to
+  plaster, half-timber and shingle (Colony), to dressed stone and slate with a clock
+  tower, portico, keep and turrets (Citadel). Shared colors are restyled per Age in
+  `MeshKit2._done`, plus per-Age geometry in each builder.
+- Kossar camps go from felt yurts to log halls with carved gables, horse-head ridge
+  ends and painted window frames, then to two-storey halls with galleries, tented
+  watchtowers and aspen-shingle roofs (`view/kossar_kit.gd`). Every building type has
+  a Kossar version.
+- Buildings are rebuilt when their owner ages up (`StructureView` keys meshes by Age).
+- Damage: smoke below half health, fire and embers below a quarter, and soot patches
+  (the `scorch` instance uniform in `world_body.gdshaderinc`). Chimney smoke comes from
+  each model's own chimney tops (the mesh's `smoke` meta).
+- `game/tools/gallery.gd --what=buildings --ages` renders every building in each Age.
+
 
 **v0.15.3: settler variety** (an in-game update)
 - Settlers and Herders come as men (breeches) and women (long skirts and aprons),

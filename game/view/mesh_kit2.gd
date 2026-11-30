@@ -712,17 +712,70 @@ static func unit_mesh(type: int) -> ArrayMesh:
 
 
 # --- Buildings --------------------------------------------------------------------
+## Buildings grow grander with each Age. The first (Expedition) builds in
+## rough timber, fieldstone and thatch; the second (Colony) in plaster,
+## half-timber and shingle; the third (Citadel) in dressed stone and slate,
+## with towers, a clock, a portico and brass. building_mesh sets `age` while
+## the builders run, and _done recolors the shared materials for it.
+static var age := 2
+## Chimney tops (local space) of the building being made, for the view's smoke.
+static var smoke: Array = []
+
+const THATCH := [Color("b39556"), Color("c2a462"), Color("a2864c")]
+const FIELD := Color("8b8475") ## rough fieldstone
+const PLANK := Color("94744f") ## board walls
+const ASHLAR := Color("bdb39d") ## dressed stone
+const ASHLAR_D := Color("a39985")
+const QUOIN := Color("d8cfba")
+const LIME := Color("efe8d6") ## fresh lime render and columns
+
+
+## The shared colors as built in the current Age.
+static func _restyle(c: Color) -> Color:
+	if age <= 1:
+		if c == STONE:
+			return FIELD
+		if c == PLASTER:
+			return PLANK
+		for i in 3:
+			if c == SHINGLE[i]:
+				return THATCH[i]
+			if c == SLATE[i]:
+				return SHINGLE[i]
+	elif age >= 3:
+		if c == STONE:
+			return ASHLAR
+		if c == STONE_D:
+			return ASHLAR_D
+		if c == PLASTER:
+			return LIME
+		for i in 3:
+			if c == SHINGLE[i]:
+				return SLATE[i]
+	return c
+
+
+## Recolors the parts for the current Age and merges them.
+static func _done(parts: Array) -> ArrayMesh:
+	if age != 2:
+		for pp: Array in parts:
+			pp[2] = _restyle(pp[2])
+	return K.combine(parts)
+
 
 ## A gable roof of overlapping shingle courses with an overhang. Ridge along X.
+## Shingle in the first Age is laid as thick thatch.
 static func _roof(w: float, d: float, h: float, base_y: float, pal: Array, ridge: Color) -> Array:
 	var out: Array = []
 	var half := d * 0.5
-	var ov := 0.16
+	var thatch: bool = age <= 1 and pal[0] == SHINGLE[0]
+	var ov := 0.2 if thatch else 0.16
 	var ang := atan2(h, half)
 	var run := half + ov
 	var drop := h + ov * h / half
 	var slope := sqrt(run * run + drop * drop)
-	var rows := 6
+	var rows := 5 if thatch else 6
+	var thick := 0.11 if thatch else 0.05
 	for side in [-1.0, 1.0]:
 		var b := Basis(Vector3.RIGHT, ang * side)
 		var n := b * Vector3.UP
@@ -731,14 +784,35 @@ static func _roof(w: float, d: float, h: float, base_y: float, pal: Array, ridge
 			var z: float = side * run * (1.0 - t)
 			var y := base_y - ov * h / half + drop * t
 			var col: Color = pal[i % pal.size()]
-			var p := Vector3(0, y, z) + n * (0.03 + 0.012 * (i % 2))
-			out.append([box(Vector3(w + 0.3, 0.05, slope / rows + 0.06)), Transform3D(b, p), col])
-	out.append([box(Vector3(w + 0.34, 0.09, 0.14)), at(Vector3(0, base_y + h + 0.05, 0)), ridge])
+			var p := Vector3(0, y, z) + n * (0.03 + 0.012 * (i % 2) + (thick - 0.05) * 0.5)
+			out.append([box(Vector3(w + (0.38 if thatch else 0.3), thick, slope / rows + 0.06)), Transform3D(b, p), col])
+	out.append([box(Vector3(w + 0.34, 0.09, 0.14)), at(Vector3(0, base_y + h + 0.05 + (0.05 if thatch else 0.0), 0)), ridge])
 	# Plaster gable ends (thin triangles) with a timber king post.
 	for gx in [-w * 0.5, w * 0.5]:
 		out += K._gable(0.06, d - 0.04, h - 0.02, base_y, TIMBER).map(func(pp: Array) -> Array:
 			return [pp[0], Transform3D(pp[1].basis, pp[1].origin + Vector3(gx, 0, 0)), pp[2]])
 		out.append([box(Vector3(0.07, h * 0.9, 0.06)), at(Vector3(gx * 1.01, base_y + h * 0.45, 0)), TIMBER])
+	return out
+
+
+## An upright triangle facing +Z (a pediment, a window cap): base width w,
+## height h, thickness t, its base centred on p.
+static func _tri(w: float, h: float, t: float, p: Vector3, col: Color) -> Array:
+	var rot := Basis(Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 1, 0))
+	var b := rot * Basis.from_scale(Vector3(w / 1.732, t, h / 1.5))
+	return [[cyl(1.0, 1.0, 1.0, 3), Transform3D(b, p + Vector3(0, h / 3.0, 0)), col]]
+
+
+## Dressed corner stones up the four corners of a w by d block.
+static func _quoins(w: float, d: float, y0: float, hgt: float, c: Vector3 = Vector3.ZERO) -> Array:
+	var out: Array = []
+	var n := maxi(int(hgt / 0.17), 1)
+	for i in n:
+		var y := y0 + (i + 0.5) * hgt / n
+		var s := Vector3(0.26, hgt / n - 0.025, 0.14) if i % 2 == 0 else Vector3(0.14, hgt / n - 0.025, 0.26)
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				out.append([box(s), at(c + Vector3(sx * (w * 0.5 - s.x * 0.5 + 0.02), y, sz * (d * 0.5 - s.z * 0.5 + 0.02))), QUOIN])
 	return out
 
 
@@ -776,24 +850,84 @@ static func _banner(p: Vector3, team: Color, h: float = 0.7) -> Array:
 	]
 
 
+## A brass weathervane on a rod, with a team pennant.
+static func _vane(p: Vector3, team: Color) -> Array:
+	return [
+		[cyl(0.015, 0.015, 0.5, 5), at(p + Vector3(0, 0.25, 0)), BRASS],
+		[ball(0.05, 6, 3), at(p + Vector3(0, 0.08, 0)), BRASS],
+		[box(Vector3(0.34, 0.025, 0.025)), at(p + Vector3(0, 0.38, 0)), BRASS],
+		[box(Vector3(0.025, 0.025, 0.2)), at(p + Vector3(0, 0.3, 0)), BRASS],
+		[box(Vector3(0.16, 0.12, 0.01)), at(p + Vector3(0.1, 0.46, 0)), team],
+	]
+
+
+## The Citadel town hall's clock tower, standing on the ridge at b.
+static func _clock_tower(b: Vector3, team: Color) -> Array:
+	var out: Array = [
+		[box(Vector3(0.8, 1.9, 0.8)), at(b + Vector3(0, 0.95, 0)), STONE],
+		[box(Vector3(0.92, 0.1, 0.92)), at(b + Vector3(0, 1.92, 0)), QUOIN],
+		[box(Vector3(0.66, 0.6, 0.66)), at(b + Vector3(0, 2.27, 0)), LIME],
+		[box(Vector3(0.76, 0.08, 0.76)), at(b + Vector3(0, 2.6, 0)), QUOIN],
+		[cyl(0.0, 0.56, 1.2, 4), at(b + Vector3(0, 3.24, 0), Vector3(0, 45, 0)), SLATE[0]],
+		[cyl(0.13, 0.15, 0.2, 8), at(b + Vector3(0, 2.2, 0)), BRASS],
+	]
+	out += _quoins(0.8, 0.8, 0.0, 1.85, b)
+	out += _vane(b + Vector3(0, 3.82, 0), team)
+	for f in 4:
+		var bs := Basis(Vector3.UP, f * PI * 0.5)
+		var disc := bs * Basis(Vector3.RIGHT, PI * 0.5)
+		out.append([cyl(0.25, 0.25, 0.03, 14), Transform3D(disc, b + bs * Vector3(0, 1.45, 0.41)), BRASS])
+		out.append([cyl(0.21, 0.21, 0.035, 14), Transform3D(disc, b + bs * Vector3(0, 1.45, 0.42)), Color("efe6d0")])
+		out.append([box(Vector3(0.025, 0.16, 0.02)), Transform3D(bs, b + bs * Vector3(0, 1.51, 0.44)), FELT])
+		out.append([box(Vector3(0.11, 0.025, 0.02)), Transform3D(bs, b + bs * Vector3(0.05, 1.45, 0.44)), FELT])
+		out.append([box(Vector3(0.24, 0.36, 0.03)), Transform3D(bs, b + bs * Vector3(0, 2.25, 0.33)), Color("2a2622")])
+	return out
+
+
+## A columned portico with a pediment over the town hall's door.
+static func _portico(team: Color) -> Array:
+	var out: Array = []
+	for x in [-0.6, -0.22, 0.22, 0.6]:
+		out.append([cyl(0.065, 0.078, 0.9, 8), at(Vector3(x, 0.87, 1.66)), LIME])
+		out.append([box(Vector3(0.17, 0.06, 0.17)), at(Vector3(x, 1.33, 1.66)), LIME])
+	out.append([box(Vector3(1.48, 0.14, 0.5)), at(Vector3(0, 1.42, 1.5)), LIME])
+	out += _tri(1.48, 0.42, 0.42, Vector3(0, 1.49, 1.5), LIME)
+	out.append([cyl(0.1, 0.1, 0.03, 10), at(Vector3(0, 1.63, 1.72), Vector3(90, 0, 0)), team])
+	out.append([cyl(0.12, 0.12, 0.025, 10), at(Vector3(0, 1.63, 1.715), Vector3(90, 0, 0)), BRASS])
+	return out
+
+
+## A square stone keep with merlons, arrow slits and a flag.
+static func _keep(p: Vector3, team: Color, w: float = 0.8, h: float = 2.5) -> Array:
+	var out: Array = [
+		[box(Vector3(w, h, w)), at(p + Vector3(0, h * 0.5, 0)), STONE],
+		[box(Vector3(w + 0.12, 0.1, w + 0.12)), at(p + Vector3(0, h + 0.05, 0)), STONE_D],
+	]
+	out += _quoins(w, w, 0.0, h, p)
+	for i in [-1, 0, 1]:
+		for j in [-1, 0, 1]:
+			if i != 0 or j != 0:
+				out.append([box(Vector3(0.17, 0.2, 0.17)), at(p + Vector3(i * (w * 0.5 - 0.02), h + 0.2, j * (w * 0.5 - 0.02))), STONE])
+	for f in 4:
+		var bs := Basis(Vector3.UP, f * PI * 0.5)
+		out.append([box(Vector3(0.06, 0.3, 0.02)), Transform3D(bs, p + bs * Vector3(0, h * 0.62, w * 0.5 + 0.005)), Color("2a2622")])
+	out += _flag(p + Vector3(0, h + 0.1, 0), team, 1.1)
+	return out
+
+
 static func town_hall(team: Color) -> ArrayMesh:
+	var grand := age >= 3
 	var parts: Array = [
 		[box(Vector3(3.7, 0.3, 3.3)), at(Vector3(0, 0.15, 0)), STONE_D],
 		[box(Vector3(3.1, 0.95, 2.6)), at(Vector3(0, 0.775, 0)), STONE],
-		[box(Vector3(3.3, 0.85, 2.8)), at(Vector3(0, 1.67, 0)), PLASTER],
-		[box(Vector3(3.36, 0.1, 2.86)), at(Vector3(0, 1.25, 0)), TIMBER],
+		[box(Vector3(3.3, 0.85, 2.8)), at(Vector3(0, 1.67, 0)), STONE if grand else PLASTER],
+		[box(Vector3(3.36, 0.1, 2.86)), at(Vector3(0, 1.25, 0)), QUOIN if grand else TIMBER],
 		[box(Vector3(0.8, 0.85, 0.06)), at(Vector3(0, 0.72, 1.31)), WOOD],
 		[box(Vector3(0.04, 0.85, 0.065)), at(Vector3(0, 0.72, 1.315)), TIMBER],
 		[box(Vector3(1.1, 0.12, 0.4)), at(Vector3(0, 0.36, 1.5)), STONE_D],
 		[box(Vector3(0.9, 0.1, 0.25)), at(Vector3(0, 0.25, 1.75)), STONE_D],
 		[box(Vector3(0.5, 1.3, 0.5)), at(Vector3(1.0, 3.0, -0.6)), STONE],
 		[box(Vector3(0.58, 0.08, 0.58)), at(Vector3(1.0, 3.66, -0.6)), STONE_D],
-		# Bell cupola.
-		[box(Vector3(0.6, 0.5, 0.6)), at(Vector3(-0.5, 3.35, 0)), PLASTER],
-		[cyl(0.0, 0.5, 0.45, 4), at(Vector3(-0.5, 3.83, 0), Vector3(0, 45, 0)), SLATE[0]],
-		[cyl(0.11, 0.15, 0.2, 8), at(Vector3(-0.5, 3.3, 0.31)), BRASS],
-		[cyl(0.015, 0.015, 0.45, 5), at(Vector3(-0.5, 4.25, 0)), BRASS],
-		[box(Vector3(0.36, 0.22, 0.01)), at(Vector3(-0.32, 4.35, 0)), team],
 		# Lanterns and barrels by the door.
 		[box(Vector3(0.08, 0.14, 0.08)), at(Vector3(-0.55, 1.0, 1.34)), Color(1.0, 0.8, 0.45, 0.5)],
 		[box(Vector3(0.08, 0.14, 0.08)), at(Vector3(0.55, 1.0, 1.34)), Color(1.0, 0.8, 0.45, 0.5)],
@@ -801,41 +935,84 @@ static func town_hall(team: Color) -> ArrayMesh:
 		[cyl(0.15, 0.17, 0.36, 8), at(Vector3(1.5, 0.48, 1.4)), WOOD],
 		[box(Vector3(0.32, 0.28, 0.32)), at(Vector3(-1.25, 0.44, 1.55), Vector3(0, 20, 0)), Color("8a6a44")],
 	]
-	parts += _frame(3.3, 1.25, 0.85, 1.415)
-	parts += _frame(3.3, 1.25, 0.85, -1.415)
+	smoke.append(Vector3(1.0, 3.75, -0.6))
 	for x in [-1.1, 1.1]:
 		parts += _window(Vector3(x, 0.8, 1.32), team)
-	for x in [-1.15, -0.4, 0.4, 1.15]:
-		parts += _window(Vector3(x, 1.7, 1.43), team, 0.24, 0.3)
-	parts += _banner(Vector3(-0.75, 1.6, 1.45), team)
-	parts += _banner(Vector3(0.75, 1.6, 1.45), team)
+	if grand:
+		# Citadel: dressed stone throughout, a cornice, a portico and a clock tower.
+		parts += _quoins(3.1, 2.6, 0.3, 0.95) + _quoins(3.3, 2.8, 1.3, 0.8)
+		parts.append([box(Vector3(3.42, 0.08, 2.92)), at(Vector3(0, 2.08, 0)), QUOIN])
+		for x in [-1.25, -0.85, 0.85, 1.25]:
+			parts += _window(Vector3(x, 1.7, 1.43), team, 0.22, 0.32)
+		parts += _portico(team)
+		parts += _clock_tower(Vector3(-0.5, 2.1, 0), team)
+		parts += _flag(Vector3(1.45, 3.1, 0), team, 1.1)
+	else:
+		parts += _frame(3.3, 1.25, 0.85, 1.415)
+		parts += _frame(3.3, 1.25, 0.85, -1.415)
+		for x in [-1.15, -0.4, 0.4, 1.15]:
+			parts += _window(Vector3(x, 1.7, 1.43), team, 0.24, 0.3)
+		parts += _banner(Vector3(-0.75, 1.6, 1.45), team)
+		parts += _banner(Vector3(0.75, 1.6, 1.45), team)
+		if age == 2:
+			# Bell cupola.
+			parts += [
+				[box(Vector3(0.6, 0.5, 0.6)), at(Vector3(-0.5, 3.35, 0)), PLASTER],
+				[cyl(0.0, 0.5, 0.45, 4), at(Vector3(-0.5, 3.83, 0), Vector3(0, 45, 0)), SLATE[0]],
+				[cyl(0.11, 0.15, 0.2, 8), at(Vector3(-0.5, 3.3, 0.31)), BRASS],
+				[cyl(0.015, 0.015, 0.45, 5), at(Vector3(-0.5, 4.25, 0)), BRASS],
+				[box(Vector3(0.36, 0.22, 0.01)), at(Vector3(-0.32, 4.35, 0)), team],
+			]
+		else:
+			# Expedition: a plain flag on the ridge and a woodpile.
+			parts += _flag(Vector3(-0.6, 3.1, 0), team, 1.4)
+			for k in 4:
+				parts.append([cyl(0.07, 0.07, 0.6, 6), at(Vector3(-1.55 + (k % 2) * 0.02, 0.4 + (k / 2) * 0.13, -0.3 + (k % 2) * 0.14 + (k / 2) * 0.07), Vector3(90, 0, 0)), Color("8a6440")])
 	parts += _roof(3.3, 2.8, 1.1, 2.1, SHINGLE, team)
-	return K.combine(parts)
+	return _done(parts)
 
 
 static func house(team: Color) -> ArrayMesh:
+	var tall := age >= 3
 	var parts: Array = [
 		[box(Vector3(1.7, 0.16, 1.5)), at(Vector3(0, 0.08, 0)), STONE_D],
 		[box(Vector3(1.4, 0.3, 1.15)), at(Vector3(0, 0.3, 0)), STONE],
-		[box(Vector3(1.4, 0.55, 1.15)), at(Vector3(0, 0.72, 0)), PLASTER],
+		[box(Vector3(1.4, 0.55, 1.15)), at(Vector3(0, 0.72, 0)), STONE if tall else PLASTER],
 		[box(Vector3(0.32, 0.55, 0.05)), at(Vector3(-0.3, 0.5, 0.58)), team],
 		[box(Vector3(0.38, 0.06, 0.06)), at(Vector3(-0.3, 0.79, 0.585)), TIMBER],
-		[box(Vector3(0.2, 0.9, 0.22)), at(Vector3(0.45, 1.45, -0.25)), STONE],
-		[box(Vector3(0.24, 0.05, 0.26)), at(Vector3(0.45, 1.92, -0.25)), STONE_D],
 		[box(Vector3(0.3, 0.07, 0.1)), at(Vector3(0.35, 0.55, 0.62)), Color("7a5a3c")],
 		[ball(0.035, 5, 2), at(Vector3(0.27, 0.6, 0.64)), Color("c8503a")],
 		[ball(0.035, 5, 2), at(Vector3(0.36, 0.6, 0.64)), Color("e8c050")],
 		[ball(0.035, 5, 2), at(Vector3(0.44, 0.6, 0.64)), Color("c8503a")],
 	]
-	parts += _frame(1.4, 0.45, 0.55, 0.58)
+	var roof_y := 0.99
+	var rw := 1.4
+	var rd := 1.15
+	if tall:
+		# Citadel: a stone ground floor under a jettied, half-timbered upper floor.
+		roof_y = 1.5
+		rw = 1.52
+		rd = 1.27
+		parts.append([box(Vector3(1.52, 0.51, 1.27)), at(Vector3(0, 1.245, 0)), PLASTER])
+		parts.append([box(Vector3(1.58, 0.06, 1.33)), at(Vector3(0, 0.99, 0)), TIMBER])
+		parts += _frame(1.52, 0.99, 0.51, 0.645)
+		parts += _window(Vector3(-0.34, 1.26, 0.65), team, 0.22, 0.24)
+		parts += _window(Vector3(0.34, 1.26, 0.65), team, 0.22, 0.24)
+		parts += _quoins(1.4, 1.15, 0.45, 0.54)
+	else:
+		parts += _frame(1.4, 0.45, 0.55, 0.58)
+	var ctop := roof_y + 0.93
+	parts.append([box(Vector3(0.2, ctop - 1.0, 0.22)), at(Vector3(0.45, (ctop + 1.0) * 0.5, -0.25)), STONE])
+	parts.append([box(Vector3(0.24, 0.05, 0.26)), at(Vector3(0.45, ctop + 0.02, -0.25)), STONE_D])
+	smoke.append(Vector3(0.45, ctop + 0.08, -0.25))
 	parts += _window(Vector3(0.35, 0.78, 0.585), team, 0.24, 0.26)
 	for k in 4:
 		parts.append([box(Vector3(0.05, 0.3, 0.05)), at(Vector3(-0.8 + k * 0.2, 0.15, 0.85)), Color("8a6a44")])
 	parts.append([box(Vector3(0.7, 0.04, 0.03)), at(Vector3(-0.5, 0.24, 0.85)), Color("a8845a")])
 	for k in 3:
 		parts.append([cyl(0.06, 0.06, 0.5, 6), at(Vector3(0.62, 0.1 + k * 0.1, -0.68 + (k % 2) * 0.05), Vector3(0, 0, 90)), Color("8a6440")])
-	parts += _roof(1.4, 1.15, 0.6, 0.99, SHINGLE, team)
-	return K.combine(parts)
+	parts += _roof(rw, rd, 0.6, roof_y, SHINGLE, team)
+	return _done(parts)
 
 
 static func barracks(team: Color) -> ArrayMesh:
@@ -858,9 +1035,16 @@ static func barracks(team: Color) -> ArrayMesh:
 		parts.append([box(Vector3(0.03, 0.75, 0.03)), at(Vector3(-1.1 + k * 0.17, 0.45, 0.84), Vector3(-10, 0, 0)), WOOD])
 	for x in [-0.85, 0.85]:
 		parts += _window(Vector3(x, 0.78, 0.46), team, 0.28, 0.32)
+	if age <= 1:
+		# Expedition: a palisade of sharpened stakes along the back.
+		for k in 13:
+			parts.append([cyl(0.0, 0.07, 1.0, 5), at(Vector3(-1.35 + k * 0.225, 0.5 + (k % 3) * 0.04, -1.28)), WOOD])
+	if age >= 3:
+		parts += _quoins(2.6, 1.6, 0.15, 1.05, Vector3(0, 0, -0.35))
+		parts += _keep(Vector3(-1.0, 0, -0.8), team, 0.8, 2.5)
 	parts += _roof(2.6, 1.6, 0.8, 1.19, SLATE, team).map(func(pp: Array) -> Array:
 		return [pp[0], Transform3D(pp[1].basis, pp[1].origin + Vector3(0, 0, -0.35)), pp[2]])
-	return K.combine(parts)
+	return _done(parts)
 
 
 ## Moves a list of parts by an offset.
@@ -888,13 +1072,24 @@ static func mill(team: Color) -> ArrayMesh:
 		[cyl(0.0, 0.95, 0.9, 10), at(Vector3(0, 2.4, 0)), SHINGLE[1]],
 		[cyl(0.96, 0.96, 0.06, 10), at(Vector3(0, 1.98, 0)), team],
 		[box(Vector3(0.36, 0.6, 0.06)), at(Vector3(0, 0.45, 0.93)), WOOD],
-		[box(Vector3(1.0, 0.5, 0.7)), at(Vector3(-1.05, 0.3, 0.45)), TIMBER.lightened(0.15)],
-		[box(Vector3(1.1, 0.06, 0.8)), at(Vector3(-1.05, 0.6, 0.45), Vector3(0, 0, 8)), SHINGLE[0]],
 	]
 	for k in 4:
 		parts.append([ball(0.14, 6, 3), at(Vector3(0.75 + (k % 2) * 0.24, 0.2, 0.7 + k * 0.12), Vector3.ZERO, Vector3(1, 1.2, 1)), Color("d8c8a0")])
 	parts += _window(Vector3(0, 1.5, 0.82), team, 0.2, 0.26)
-	return K.combine(parts)
+	if age >= 3:
+		# Citadel: a stone granary in place of the lean-to, and a weathervane.
+		var granary: Array = [[box(Vector3(0.95, 0.6, 0.75)), at(Vector3(0, 0.3, 0)), STONE]]
+		granary += _quoins(0.95, 0.75, 0.0, 0.6)
+		granary += _roof(0.95, 0.75, 0.4, 0.6, SLATE, team)
+		parts += _shift(granary, Vector3(-1.05, 0, 0.45))
+		parts += _vane(Vector3(0, 2.84, 0), team)
+		parts.append([cyl(0.9, 0.9, 0.05, 10), at(Vector3(0, 1.1, 0)), QUOIN])
+	else:
+		parts += [
+			[box(Vector3(1.0, 0.5, 0.7)), at(Vector3(-1.05, 0.3, 0.45)), TIMBER.lightened(0.15)],
+			[box(Vector3(1.1, 0.06, 0.8)), at(Vector3(-1.05, 0.6, 0.45), Vector3(0, 0, 8)), SHINGLE[0]],
+		]
+	return _done(parts)
 
 
 static func plantation(team: Color) -> ArrayMesh:
@@ -914,9 +1109,19 @@ static func plantation(team: Color) -> ArrayMesh:
 	shed += _frame(1.0, 0.04, 0.65, 0.405)
 	shed += _roof(1.0, 0.8, 0.45, 0.68, SHINGLE, team)
 	parts += _shift(shed, Vector3(-0.8, 0, -1.0))
-	for side in [-1.39, 1.39]:
-		parts.append([box(Vector3(0.05, 0.3, 2.8)), at(Vector3(side, 0.15, 0)), TIMBER])
-	return K.combine(parts)
+	if age >= 3:
+		# Citadel: low stone walls and a gateway with a flag.
+		for side in [-1.39, 1.39]:
+			parts.append([box(Vector3(0.12, 0.3, 2.8)), at(Vector3(side, 0.15, 0)), STONE])
+			parts.append([box(Vector3(0.16, 0.05, 2.84)), at(Vector3(side, 0.32, 0)), QUOIN])
+		for gx in [-0.55, 0.55]:
+			parts.append([box(Vector3(0.2, 0.6, 0.2)), at(Vector3(gx, 0.3, 1.35)), STONE])
+			parts.append([ball(0.08, 6, 3), at(Vector3(gx, 0.66, 1.35)), BRASS])
+		parts += _flag(Vector3(1.2, 0, -1.15), team, 1.6)
+	else:
+		for side in [-1.39, 1.39]:
+			parts.append([box(Vector3(0.05, 0.3, 2.8)), at(Vector3(side, 0.15, 0)), TIMBER])
+	return _done(parts)
 
 
 static func stable(team: Color) -> ArrayMesh:
@@ -935,9 +1140,16 @@ static func stable(team: Color) -> ArrayMesh:
 	for k in 7:
 		parts.append([box(Vector3(0.06, 0.45, 0.06)), at(Vector3(-1.35 + k * 0.45, 0.25, 1.35)), TIMBER])
 	parts.append([box(Vector3(2.8, 0.05, 0.04)), at(Vector3(0, 0.38, 1.35)), TIMBER.lightened(0.1)])
+	if age >= 3:
+		# Citadel: a stone footing and a louvred cupola with a weathervane.
+		parts.append([box(Vector3(2.5, 0.28, 1.7)), at(Vector3(0, 0.24, -0.4)), STONE])
+		parts.append([box(Vector3(0.42, 0.36, 0.42)), at(Vector3(0, 2.02, -0.4)), PLASTER])
+		parts.append([box(Vector3(0.3, 0.2, 0.44)), at(Vector3(0, 2.04, -0.4)), Color("3a3028")])
+		parts.append([cyl(0.0, 0.38, 0.32, 4), at(Vector3(0, 2.36, -0.4), Vector3(0, 45, 0)), SLATE[0]])
+		parts += _vane(Vector3(0, 2.5, -0.4), team)
 	parts += _shift(_roof(2.4, 1.6, 0.8, 1.1, SHINGLE, team), Vector3(0, 0, -0.4))
 	parts += _flag(Vector3(1.3, 0, 0.6), team, 1.8)
-	return K.combine(parts)
+	return _done(parts)
 
 
 static func foundry(team: Color) -> ArrayMesh:
@@ -952,11 +1164,18 @@ static func foundry(team: Color) -> ArrayMesh:
 		[box(Vector3(0.4, 0.3, 0.3)), at(Vector3(0.6, 0.25, 0.95)), Color("3a3430")],
 		[cyl(0.08, 0.12, 0.8, 10), at(Vector3(-0.6, 0.15, 1.0), Vector3(0, 0, 90)), Color("a8803e")],
 	]
+	smoke.append(Vector3(0.75, 2.95, -0.7))
 	for k in 4:
 		parts.append([ball(0.09, 6, 3), at(Vector3(0.2 + (k % 2) * 0.18, 0.1 + (k / 2) * 0.15, 1.05)), Color("2e2a28")])
+	if age >= 3:
+		# A second, taller stack and dressed corners.
+		parts.append([box(Vector3(0.34, 2.9, 0.34)), at(Vector3(-0.8, 1.65, -0.85)), Color("8a5a48")])
+		parts.append([box(Vector3(0.42, 0.1, 0.42)), at(Vector3(-0.8, 3.12, -0.85)), STONE_D])
+		smoke.append(Vector3(-0.8, 3.22, -0.85))
+		parts += _quoins(2.3, 1.8, 0.15, 1.2, Vector3(0, 0, -0.3))
 	parts += _shift(_roof(2.3, 1.8, 0.7, 1.35, SLATE, team), Vector3(0, 0, -0.3))
 	parts += _banner(Vector3(0.55, 1.2, 0.62), team, 0.6)
-	return K.combine(parts)
+	return _done(parts)
 
 
 static func outpost(team: Color) -> ArrayMesh:
@@ -967,6 +1186,13 @@ static func outpost(team: Color) -> ArrayMesh:
 	for lz in [-0.42, 0.42]:
 		parts.append([box(Vector3(1.0, 0.07, 0.07)), at(Vector3(0, 1.0, lz), Vector3(0, 0, 38)), TIMBER])
 		parts.append([box(Vector3(1.0, 0.07, 0.07)), at(Vector3(0, 1.0, lz), Vector3(0, 0, -38)), TIMBER])
+	if age >= 3:
+		# Citadel: the lower storey is walled in stone.
+		parts.append([box(Vector3(1.1, 1.3, 1.1)), at(Vector3(0, 0.71, 0)), STONE])
+		parts += _quoins(1.1, 1.1, 0.06, 1.3)
+		parts.append([box(Vector3(0.3, 0.5, 0.04)), at(Vector3(0, 0.37, 0.56)), WOOD])
+		parts.append([box(Vector3(0.06, 0.24, 0.02)), at(Vector3(0.3, 0.95, 0.56)), Color("2a2622")])
+		parts.append([box(Vector3(0.06, 0.24, 0.02)), at(Vector3(-0.3, 0.95, 0.56)), Color("2a2622")])
 	parts += [
 		[box(Vector3(1.3, 0.1, 1.3)), at(Vector3(0, 2.2, 0)), WOOD],
 		[box(Vector3(1.3, 0.4, 0.06)), at(Vector3(0, 2.45, 0.62)), WOOD.lightened(0.1)],
@@ -980,7 +1206,7 @@ static func outpost(team: Color) -> ArrayMesh:
 			parts.append([box(Vector3(0.07, 0.8, 0.07)), at(Vector3(lx, 2.85, lz)), TIMBER])
 	parts.append([cyl(0.0, 1.05, 0.6, 4), at(Vector3(0, 3.5, 0), Vector3(0, 45, 0)), SHINGLE[0]])
 	parts += _flag(Vector3(0, 3.6, 0), team, 0.9)
-	return K.combine(parts)
+	return _done(parts)
 
 
 static func station(team: Color) -> ArrayMesh:
@@ -998,7 +1224,12 @@ static func station(team: Color) -> ArrayMesh:
 	for x in [-0.8, 0.8]:
 		parts.append([box(Vector3(0.06, 0.8, 0.06)), at(Vector3(x, 0.7, 0.8)), TIMBER])
 	parts.append([box(Vector3(1.9, 0.06, 0.5)), at(Vector3(0, 1.12, 0.65), Vector3(-10, 0, 0)), SHINGLE[2]])
-	return K.combine(parts)
+	if age >= 3:
+		# A platform clock on a cast post.
+		parts.append([cyl(0.03, 0.04, 1.3, 6), at(Vector3(-0.8, 0.95, 0.75)), Color("3a3430")])
+		parts.append([cyl(0.16, 0.16, 0.06, 12), at(Vector3(-0.8, 1.66, 0.75), Vector3(90, 0, 0)), BRASS])
+		parts.append([cyl(0.13, 0.13, 0.065, 12), at(Vector3(-0.8, 1.66, 0.75), Vector3(90, 0, 0)), Color("efe6d0")])
+	return _done(parts)
 
 
 static func arsenal(team: Color) -> ArrayMesh:
@@ -1021,12 +1252,22 @@ static func arsenal(team: Color) -> ArrayMesh:
 		parts.append([ball(0.1, 6, 3), at(p), Color("2e2a28")])
 	parts += _banner(Vector3(-0.55, 1.5, 0.58), team, 0.8)
 	parts += _banner(Vector3(0.55, 1.5, 0.58), team, 0.8)
-	return K.combine(parts)
+	if age >= 3:
+		# Round corner turrets with slate caps.
+		for tx in [-1.2, 1.2]:
+			parts.append([cyl(0.27, 0.3, 2.1, 10), at(Vector3(tx, 1.05, 0.5)), STONE])
+			parts.append([cyl(0.32, 0.32, 0.08, 10), at(Vector3(tx, 2.1, 0.5)), QUOIN])
+			parts.append([cyl(0.0, 0.34, 0.55, 10), at(Vector3(tx, 2.42, 0.5)), SLATE[0]])
+			parts.append([ball(0.05, 6, 3), at(Vector3(tx, 2.72, 0.5)), BRASS])
+		parts += _flag(Vector3(0, 1.85, -0.3), team, 1.3)
+	return _done(parts)
 
 
 static func market(team: Color) -> ArrayMesh:
 	var parts: Array = [[box(Vector3(2.8, 0.08, 2.8)), at(Vector3(0, 0.04, 0)), Color("b8a070")]]
 	var stalls := [[Vector3(-0.8, 0, -0.75), 0.0], [Vector3(0.8, 0, -0.75), 0.0], [Vector3(0.85, 0, 0.6), -90.0]]
+	if age <= 1:
+		stalls.resize(2)
 	for st in stalls:
 		var p: Vector3 = st[0]
 		var b := Basis(Vector3.UP, deg_to_rad(float(st[1])))
@@ -1045,10 +1286,22 @@ static func market(team: Color) -> ArrayMesh:
 		[cyl(0.2, 0.22, 0.4, 8), at(Vector3(-0.9, 0.2, 0.6)), WOOD],
 		[cyl(0.2, 0.22, 0.4, 8), at(Vector3(-0.5, 0.2, 0.95)), WOOD],
 		[box(Vector3(0.35, 0.3, 0.35)), at(Vector3(-0.1, 0.15, 1.0)), Color("8a6a44")],
-		[cyl(0.3, 0.32, 0.3, 10), at(Vector3(0, 0.15, 0.05)), STONE],
-		[cyl(0.24, 0.24, 0.02, 10), at(Vector3(0, 0.31, 0.05)), GLASS],
 	]
-	return K.combine(parts)
+	if age >= 3:
+		# Citadel: a fountain with a brass-topped column.
+		parts += [
+			[cyl(0.42, 0.45, 0.3, 12), at(Vector3(0, 0.15, 0.05)), STONE],
+			[cyl(0.36, 0.36, 0.02, 12), at(Vector3(0, 0.31, 0.05)), Color("5a7a8a")],
+			[cyl(0.07, 0.09, 0.8, 8), at(Vector3(0, 0.6, 0.05)), LIME],
+			[cyl(0.16, 0.08, 0.08, 8), at(Vector3(0, 1.02, 0.05)), STONE],
+			[ball(0.07, 6, 3), at(Vector3(0, 1.1, 0.05)), BRASS],
+		]
+	else:
+		parts += [
+			[cyl(0.3, 0.32, 0.3, 10), at(Vector3(0, 0.15, 0.05)), STONE],
+			[cyl(0.24, 0.24, 0.02, 10), at(Vector3(0, 0.31, 0.05)), GLASS],
+		]
+	return _done(parts)
 
 
 static func lodge(team: Color, tribe: int) -> ArrayMesh:
@@ -1096,78 +1349,6 @@ static func village(tribe: int) -> ArrayMesh:
 	parts.append([cyl(0.2, 0.24, 0.08, 8), at(Vector3(0.3, 0.04, 0.1)), STONE_D])
 	parts.append([cyl(0.0, 0.12, 0.2, 6), at(Vector3(0.3, 0.16, 0.1)), Color(1.0, 0.55, 0.2, 0.5)])
 	return K.combine(parts)
-
-
-# --- Kossar camp -------------------------------------------------------------------
-
-## A felt yurt with lattice bands, a ribbed roof, a crown and a painted door.
-static func _yurt(r: float, h: float, pos: Vector3, team: Color) -> Array:
-	var felt := Color("d6c8aa")
-	var out: Array = [
-		[cyl(r, r * 1.02, h, 14), at(pos + Vector3(0, h * 0.5, 0)), felt],
-		[cyl(r * 1.015, r * 1.015, h * 0.12, 14), at(pos + Vector3(0, h * 0.25, 0)), team],
-		[cyl(r * 1.015, r * 1.015, h * 0.06, 14), at(pos + Vector3(0, h * 0.82, 0)), Color("8e2f2c")],
-		[cyl(0.0, r * 1.12, r * 0.6, 14), at(pos + Vector3(0, h + r * 0.3, 0)), Color("bfae8c")],
-		[cyl(r * 0.2, r * 0.24, r * 0.1, 10), at(pos + Vector3(0, h + r * 0.58, 0)), WOOD],
-		[box(Vector3(r * 0.42, h * 0.72, 0.05)), at(pos + Vector3(0, h * 0.36, r * 0.99)), Color("a8452c")],
-		[box(Vector3(r * 0.5, 0.05, 0.06)), at(pos + Vector3(0, h * 0.74, r * 1.0)), BRASS],
-	]
-	for k in 8:
-		var a := TAU * k / 8.0
-		var d := Vector3(cos(a), 0, sin(a))
-		out.append([box(Vector3(0.025, 0.02, r * 1.1)), Transform3D(Basis(Vector3.UP, -a + PI * 0.5) * Basis(Vector3.RIGHT, 0.5), pos + d * r * 0.55 + Vector3(0, h + r * 0.3, 0)), WOOD])
-	return out
-
-
-static func _horsetail(pos: Vector3, team: Color) -> Array:
-	return [
-		[cyl(0.03, 0.03, 2.3, 5), at(pos + Vector3(0, 1.15, 0)), WOOD],
-		[cyl(0.0, 0.08, 0.2, 5), at(pos + Vector3(0, 2.4, 0)), BRASS],
-		[cyl(0.11, 0.025, 0.55, 6), at(pos + Vector3(0, 2.02, 0)), Color("3a2c22")],
-		[box(Vector3(0.42, 0.3, 0.02)), at(pos + Vector3(0.23, 1.6, 0)), team],
-	]
-
-
-static func kossar_building(type: int, team: Color) -> ArrayMesh:
-	var ground := Color("a88a5c")
-	match type:
-		Defs.B_TOWN_HALL:
-			var parts: Array = [[cyl(1.9, 1.9, 0.08, 16), at(Vector3(0, 0.04, 0)), ground]]
-			parts += _yurt(1.25, 1.1, Vector3(0, 0, -0.2), team) + _yurt(0.55, 0.6, Vector3(1.2, 0, 1.0), team)
-			parts += _yurt(0.5, 0.55, Vector3(-1.3, 0, 0.9), team) + _horsetail(Vector3(0.6, 0, 1.4), team)
-			parts += _horsetail(Vector3(-0.4, 0, 1.5), team)
-			parts.append([box(Vector3(0.9, 0.05, 0.6)), at(Vector3(0.1, 0.07, 1.25)), Color("8e2f2c")])
-			return K.combine(parts)
-		Defs.B_HOUSE:
-			return K.combine([[cyl(1.0, 1.0, 0.05, 12), at(Vector3(0, 0.02, 0)), ground]] + _yurt(0.7, 0.6, Vector3.ZERO, team))
-		Defs.B_BARRACKS:
-			var parts: Array = [[cyl(1.4, 1.4, 0.05, 14), at(Vector3(0, 0.02, 0)), ground]]
-			parts += _yurt(0.95, 0.85, Vector3(-0.3, 0, -0.3), team) + _horsetail(Vector3(1.0, 0, 0.9), team)
-			for k in 4:
-				parts.append([box(Vector3(0.035, 0.9, 0.035)), at(Vector3(0.55 + k * 0.16, 0.45, -0.7), Vector3(-12, 0, 0)), WOOD])
-			parts.append([box(Vector3(0.75, 0.05, 0.06)), at(Vector3(0.79, 0.65, -0.66)), TIMBER])
-			return K.combine(parts)
-		Defs.B_STABLE:
-			var parts: Array = [[cyl(1.4, 1.4, 0.05, 14), at(Vector3(0, 0.02, 0)), ground]]
-			for k in 12:
-				var a := TAU * k / 12.0
-				var pp := Vector3(cos(a) * 1.3, 0, sin(a) * 1.3)
-				parts.append([box(Vector3(0.06, 0.6, 0.06)), at(pp + Vector3(0, 0.3, 0)), TIMBER])
-				parts.append([box(Vector3(0.7, 0.05, 0.05)), Transform3D(Basis(Vector3.UP, -a + PI * 0.5 - TAU / 24.0), Vector3(cos(a + TAU / 24.0), 0, sin(a + TAU / 24.0)) * 1.27 + Vector3(0, 0.45, 0)), TIMBER])
-			parts += _yurt(0.55, 0.55, Vector3(-0.4, 0, -0.4), team)
-			parts.append([cyl(0.3, 0.3, 0.45, 10), at(Vector3(0.5, 0.25, 0.4), Vector3(0, 0, 90)), Color("d8b860")])
-			return K.combine(parts)
-		Defs.B_FOUNDRY:
-			var parts: Array = [[cyl(1.4, 1.4, 0.05, 14), at(Vector3(0, 0.02, 0)), Color("8d877a")]]
-			parts += _yurt(0.8, 0.75, Vector3(-0.4, 0, -0.3), team)
-			parts += [
-				[box(Vector3(0.8, 0.7, 0.7)), at(Vector3(0.6, 0.35, 0.2)), STONE],
-				[box(Vector3(0.3, 1.6, 0.3)), at(Vector3(0.7, 1.2, 0.0)), Color("8a5a48")],
-				[box(Vector3(0.4, 0.3, 0.04)), at(Vector3(0.6, 0.3, 0.56)), Color(1.0, 0.55, 0.2, 0.5)],
-				[cyl(0.07, 0.1, 0.7, 8), at(Vector3(-0.3, 0.25, 1.0), Vector3(90, 0, 0)), Color("8a6a3a")],
-			]
-			return K.combine(parts)
-	return null
 
 
 # --- Walls ------------------------------------------------------------------------

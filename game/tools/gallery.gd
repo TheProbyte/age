@@ -75,6 +75,13 @@ func _setup() -> void:
 	spacing = float(_args.get("spacing", str(spacing)))
 	if _args.has("row"):
 		rows = [str(_args["row"]) == "v2"]
+	# --ages: one v2 row per Age (1-3) instead of old vs new.
+	var ages: Array = [2, 2]
+	if _args.has("ages"):
+		rows = [true, true, true]
+		ages = [1, 2, 3]
+	elif _args.has("age"):
+		ages = [int(_args["age"]), int(_args["age"])]
 	for r in rows.size():
 		MeshKit.v2 = rows[r]
 		for k in types.size():
@@ -90,18 +97,18 @@ func _setup() -> void:
 				elif types[k] == Defs.B_VILLAGE:
 					m = MeshKit.village(faction)
 				else:
-					m = MeshKit.building_mesh_for(types[k], team, faction)
+					m = MeshKit.building_mesh_for(types[k], team, faction, ages[r])
 				m.surface_set_material(0, wmat)
 			mi.mesh = m
 			var x := (k - (types.size() - 1) * 0.5) * spacing
-			var z := (r - (rows.size() - 1) * 0.5) * (2.2 if what == "units" else 6.0)
+			var z := (r - (rows.size() - 1) * 0.5) * (2.2 if what == "units" else float(_args.get("rowgap", "6.0")))
 			mi.position = Vector3(x, 0, z + float(str(_args.get("stagger", "0"))) * (k % 2))
 			mi.rotation.y = float(str(_args.get("yaw", "0.45")))
 			rootn.add_child(mi)
 	var cam := Camera3D.new()
 	cam.fov = 24
 	var dist: float = float(_args.get("dist", "15.5" if what == "units" else "26.0"))
-	var pitch := deg_to_rad(22.0)
+	var pitch := deg_to_rad(float(_args.get("pitch", "22")))
 	cam.position = Vector3(0, sin(pitch) * dist + 0.6, cos(pitch) * dist)
 	rootn.add_child(cam)
 	cam.look_at(Vector3(0, 0.7 if what == "units" else 1.4, 0), Vector3.UP)

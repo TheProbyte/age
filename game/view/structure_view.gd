@@ -25,6 +25,8 @@ var _field_mat: ShaderMaterial
 
 ## A building fell (for dust and sound in main).
 signal collapsed(pos: Vector3, size: int)
+## A building was rebuilt for its owner's new Age (for a puff of dust).
+signal upgraded(pos: Vector3, size: int)
 
 
 func setup(p_world: SimWorld) -> void:
@@ -55,8 +57,14 @@ func setup(p_world: SimWorld) -> void:
 	add_child(_flag)
 
 
+## The Age a player's buildings are drawn for (Gaia and unknown owners: 2).
+func age_of(owner: int) -> int:
+	return world.players[owner].age if owner >= 0 and owner < world.players.size() else 2
+
+
 func _mesh(kind: int, type: int, owner: int, variant: int = 0) -> ArrayMesh:
-	var key := "%d:%d:%d:%d" % [kind, type, owner, variant]
+	var age := age_of(owner) if kind == Defs.K_BUILDING else 0
+	var key := "%d:%d:%d:%d:%d" % [kind, type, owner, variant, age]
 	if _mesh_cache.has(key):
 		return _mesh_cache[key]
 	var m: ArrayMesh
@@ -70,7 +78,7 @@ func _mesh(kind: int, type: int, owner: int, variant: int = 0) -> ArrayMesh:
 			m = MeshKit.village(variant)
 		else:
 			var fac := world.players[owner].faction if owner < world.players.size() else 0
-			m = MeshKit.building_mesh_for(type, team, fac)
+			m = MeshKit.building_mesh_for(type, team, fac, age)
 	elif kind == Defs.K_RESOURCE:
 		m = MeshKit.node_mesh(type)
 		if Defs.is_hunt(type):
@@ -212,6 +220,8 @@ func _create(id: int) -> Node3D:
 		variant = wall_variant(id)
 		mi.set_meta("wv", variant)
 	mi.mesh = _mesh(w.e_kind[id], w.e_type[id], w.e_owner[id], variant)
+	if w.e_kind[id] == Defs.K_BUILDING:
+		mi.set_meta("age", age_of(w.e_owner[id]))
 	root.add_child(mi)
 	if w.e_kind[id] == Defs.K_TREASURE:
 		var tr: int = w.e_type[id]
@@ -266,6 +276,22 @@ func _update(id: int, root: Node3D) -> void:
 				body.set_meta("wv", wv)
 				body.mesh = _mesh(Defs.K_BUILDING, Defs.B_WALL, w.e_owner[id], wv)
 				body.remove_meta("top")
+		elif w.e_type[id] != Defs.B_WALL and (Engine.get_process_frames() + id) % 15 == 0 \
+				and int(body.get_meta("age", 0)) != age_of(w.e_owner[id]):
+			# The owner reached a new Age: the building is rebuilt grander.
+			body.set_meta("age", age_of(w.e_owner[id]))
+			var variant: int = w.lodge_tribe.get(id, w.village_tribe.get(id, 0))
+			body.mesh = _mesh(w.e_kind[id], w.e_type[id], w.e_owner[id], variant)
+			body.remove_meta("top")
+			if w.e_state[id] == SimWorld.BS_ACTIVE and root.visible:
+				upgraded.emit(root.position, int(Defs.BUILDINGS[w.e_type[id]]["size"]))
+		# Damage darkens the walls with soot and char.
+		var scorch := 0.0
+		if w.e_state[id] == SimWorld.BS_ACTIVE and w.e_maxhp[id] > 0:
+			scorch = clampf((0.6 - float(w.e_hp[id]) / w.e_maxhp[id]) / 0.45, 0.0, 1.0)
+		if absf(float(body.get_meta("scorch", 0.0)) - scorch) > 0.02:
+			body.set_meta("scorch", scorch)
+			body.set_instance_shader_parameter("scorch", scorch)
 		if w.e_state[id] == SimWorld.BS_FOUNDATION:
 			# Stages: footing and scaffold first, then the walls rise in place
 			# with a fresh-timber line on top, and the roof closes last.
@@ -369,6 +395,32 @@ func visual_pos(id: int) -> Vector3:
 
 ## Height an entity's model stands at: buildings on the highest point of
 ## their footprint, everything else on the ground under its center.
+## World positions of a building's chimney tops (empty if it has none or
+## isn't shown).
+func chimneys(id: int) -> Array:
+	var root: Node3D = _nodes.get(id)
+	if root == null or not root.visible:
+		return []
+	var body := root.get_node("Body") as MeshInstance3D
+	var out: Array = []
+	for p: Vector3 in (body.mesh.get_meta("smoke", []) as Array):
+		out.append(root.transform * p)
+	return out
+
+
+## A random point high on a building, where smoke and flames rise from.
+func roof_point(id: int) -> Vector3:
+	var root: Node3D = _nodes.get(id)
+	var sz := float(Defs.BUILDINGS[world.e_type[id]]["size"])
+	if root == null:
+		return Vector3(world.e_x[id] / 1000.0, ground_y(id) + sz * 0.4, world.e_y[id] / 1000.0)
+	var body := root.get_node("Body") as MeshInstance3D
+	var bb := body.mesh.get_aabb()
+	var top := minf(bb.end.y, 3.0)
+	var local := Vector3(randf_range(-0.22, 0.22) * sz, top * randf_range(0.8, 0.98), randf_range(-0.22, 0.22) * sz)
+	return root.transform * local
+
+
 func ground_y(id: int) -> float:
 	var x := world.e_x[id] / 1000.0
 	var z := world.e_y[id] / 1000.0
@@ -514,7 +566,7 @@ func show_ghost(btype: int, tx: int, ty: int, valid: bool, owner: int) -> void:
 	if btype != _ghost_type:
 		_ghost_type = btype
 		var m := (MeshKit.lodge(UnitView.team_color(owner), 0) if btype == Defs.B_LODGE \
-				else MeshKit.building_mesh_for(btype, UnitView.team_color(owner), world.players[owner].faction)).duplicate() as ArrayMesh
+				else MeshKit.building_mesh_for(btype, UnitView.team_color(owner), world.players[owner].faction, age_of(owner))).duplicate() as ArrayMesh
 		m.surface_set_material(0, _ghost_mat)
 		_ghost.mesh = m
 	var sz: int = Defs.BUILDINGS[btype]["size"]
