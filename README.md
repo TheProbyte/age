@@ -6,15 +6,20 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.15.0, ready for playtesting
+## Status: v0.15.1, ready for playtesting
+
+**v0.15.1**
+- In-game updates now come straight from this repository (`updates/`), so no GitHub
+  Release is needed to publish one. Install 0.15.1 by hand once; after that, updates
+  arrive through Settings.
 
 **v0.15.0: wildlife, and in-game updates**
-- **Updates from inside the game:** Settings > Updates checks this repository's
-  GitHub Releases. When the installed app can take the update, only the changed files
-  are downloaded (often a few KB to a few MB) and they load the next time Verdant
-  starts. Updates that need a new app (engine or Android settings) open the download
-  page instead. A broken update can't lock you out: if it fails to start twice, the
-  installed version runs. Releases are made with `scripts/release.sh`.
+- **Updates from inside the game:** Settings > Updates checks for a newer version.
+  When the installed app can take the update, only the changed files are downloaded
+  (often a few KB to a few MB) and they load the next time Verdant starts. Updates
+  that need a new app (engine or Android settings) say so instead. A broken update
+  can't lock you out: if it fails to start twice, the installed version runs.
+  Updates are made with `scripts/release.sh`.
 - **Game animals per biome**, each with its own food: turkeys (200) and elk (300) in
   the Verdant lands, bison (800) on the Great Prairie, caribou (300) and moose (400)
   in the frost. Each species grazes its own way; a herd drifts slowly together,
@@ -467,9 +472,9 @@ See the docs for the full plan:
 
 ## Install on Android
 
-1. Get `verdant.apk` from the latest [Release](https://github.com/theprobyte/age/releases/latest)
-   (or `verdant-debug.apk` from the latest *Android build* run on the **Actions** tab).
-   After that, **Settings > Updates** in the game installs new versions for you.
+1. Get `verdant-debug.apk` from the latest *Android build* run on the **Actions** tab
+   (or an APK shared with you). After that, **Settings > Updates** in the game
+   installs new versions for you.
 2. On the phone, allow *Install unknown apps* for your browser or file manager.
 3. Open the APK and install it. You need Android 7+ and a 64-bit ARM device.
 
@@ -560,18 +565,18 @@ GODOT=godot ANDROID_HOME=~/Android/Sdk JAVA_HOME=/path/to/jdk17 scripts/build_an
 
 ### Releasing updates
 
-`scripts/release.sh` publishes a GitHub Release that the in-game updater finds
-(release notes come from `docs/releases/v<version>.md`):
+The in-game updater reads `updates/update.json` from this repository's default
+branch. `scripts/release.sh` writes it (release notes come from
+`docs/releases/v<version>.md`); commit and push `updates/` to publish:
 
 - **Content update** (most releases): bump only `GameVersion.VERSION` in
-  `game/version.gd`, then run `scripts/release.sh patch`. It rebuilds the installed
-  app's files from its tag and uploads just the changed files as small patch packs,
-  plus `update.json` and fresh full builds for new installs.
+  `game/version.gd`, commit, then run `scripts/release.sh patch`. It rebuilds the
+  installed app's files from its base commit and exports just the changed files as
+  small patch packs into `updates/patches/`.
 - **New app** (engine upgrade, project or export settings, new autoloads): set the
-  same version in `game/project.godot`, `game/version.gd` and the export presets, then
-  run `scripts/release.sh full`.
-
-Add `--dry-run` to build without publishing.
+  same version in `game/project.godot`, `game/version.gd` and the export presets,
+  commit, then run `scripts/release.sh full`. It builds the APK and Windows zip into
+  `build/release-<version>/` and makes that commit the new base.
 
 ### Release signing
 

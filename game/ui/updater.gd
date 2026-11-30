@@ -1,20 +1,23 @@
 class_name Updater
 extends Node
-## Checks GitHub for a newer release of the game and installs it in place.
+## Checks the game's GitHub repository for a newer version and installs it in
+## place.
 ##
-## Each release carries an update.json:
-##   {"version": "0.15.2", "base": "0.15.0", "notes": "...",
-##    "patches": {"android": {"name": "...pck", "size": n, "sha256": "..."}, ...},
-##    "full": {"android": "verdant.apk", "windows": "verdant-windows.zip"}}
-## When the installed app matches "base", only the small patch pack is
-## downloaded; it's loaded at the next start (see boot/patch_loader.gd).
-## Otherwise the update needs the new app, and the download page opens.
+## The repository's updates/update.json describes the latest version:
+##   {"version": "0.15.2", "base": "0.15.1", "base_commit": "...", "notes": "...",
+##    "patches": {"android": {"name": "patches/0.15.2-android.pck", "size": n,
+##                "sha256": "..."}, ...},
+##    "full": {"android": "<download page>", ...}}
+## When the installed app matches "base", only the small patch pack (path
+## relative to update.json) is downloaded; it's loaded at the next start (see
+## boot/patch_loader.gd). Otherwise the update needs the new app.
 
 signal changed
 
 enum State { IDLE, CHECKING, UP_TO_DATE, AVAILABLE, NEEDS_APP, DOWNLOADING, READY, ERROR }
 
-const API := "https://api.github.com/repos/%s/releases/latest"
+## The update description, read straight from the repository's default branch.
+const MANIFEST := "https://raw.githubusercontent.com/%s/HEAD/updates/update.json"
 const HEADERS := ["User-Agent: Verdant-Game-Updater", "Accept: application/vnd.github+json"]
 const PART := "user://updates/download.part"
 
@@ -78,36 +81,28 @@ func check() -> void:
 	if state == State.CHECKING or state == State.DOWNLOADING:
 		return
 	_to(State.CHECKING, "Checking for updates…")
-	# VERDANT_UPDATE_API points tests at a local server instead of GitHub.
-	var api := OS.get_environment("VERDANT_UPDATE_API")
-	var rel: Variant = await _get_json(api if api != "" else API % GameVersion.REPO)
-	if not rel is Dictionary:
-		return
-	var r: Dictionary = rel
-	_page_url = str(r.get("html_url", "https://github.com/%s/releases" % GameVersion.REPO))
-	var assets := {}
-	for a: Variant in r.get("assets", []):
-		if a is Dictionary:
-			assets[str(a["name"])] = str(a["browser_download_url"])
-	latest = str(r.get("tag_name", "")).trim_prefix("v")
-	notes = str(r.get("body", ""))
-	if latest == "" or GameVersion.compare(latest, GameVersion.VERSION) <= 0:
-		_to(State.UP_TO_DATE, "You have the latest version.")
-		return
-	if not assets.has("update.json"):
-		_app_url = _page_url
-		_to(State.NEEDS_APP, "Version %s is out. It needs the new app." % latest)
-		return
-	var man: Variant = await _get_json(assets["update.json"])
+	# VERDANT_UPDATE_URL points tests at a local server instead of GitHub.
+	var url := OS.get_environment("VERDANT_UPDATE_URL")
+	if url == "":
+		url = MANIFEST % GameVersion.REPO
+	var man: Variant = await _get_json(url)
 	if not man is Dictionary:
 		return
 	var m: Dictionary = man
+	var folder := url.get_base_dir() + "/"
+	_page_url = "https://github.com/%s" % GameVersion.REPO
+	latest = str(m.get("version", ""))
+	notes = str(m.get("notes", ""))
+	if latest == "" or GameVersion.compare(latest, GameVersion.VERSION) <= 0:
+		_to(State.UP_TO_DATE, "You have the latest version.")
+		return
 	var plat := GameVersion.platform()
 	var full: Dictionary = m.get("full", {})
-	_app_url = str(assets.get(str(full.get(plat, "")), _page_url))
+	_app_url = str(full.get(plat, _page_url))
 	var patch: Dictionary = (m.get("patches", {}) as Dictionary).get(plat, {})
-	if str(m.get("base", "")) == GameVersion.base() and not patch.is_empty() and assets.has(str(patch.get("name", ""))):
-		_patch_url = assets[str(patch["name"])]
+	if str(m.get("base", "")) == GameVersion.base() and not patch.is_empty():
+		var name := str(patch.get("name", ""))
+		_patch_url = name if name.begins_with("http") else folder + name
 		_patch_sha = str(patch.get("sha256", ""))
 		size = int(patch.get("size", 0))
 		_to(State.AVAILABLE, "Version %s is ready to download (%s)." % [latest, _mb(size)])
@@ -198,10 +193,13 @@ func _get_json(url: String) -> Variant:
 		return null
 	var code := int(res[1])
 	if code == 404:
-		_to(State.UP_TO_DATE, "No releases have been published yet.")
+		_to(State.UP_TO_DATE, "No updates have been published yet.")
 		return null
 	if code == 403 or code == 429:
 		_fail("GitHub is busy right now. Try again in a few minutes.")
+		return null
+	if code == 0:
+		_fail("Couldn't reach GitHub. Check your connection.")
 		return null
 	if code != 200:
 		_fail("GitHub answered %d. Try again later." % code)
