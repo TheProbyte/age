@@ -1,0 +1,8 @@
+{
+  "version": "0.15.1",
+  "base": "0.15.1",
+  "base_commit": "f5ad8f5eb2ac993811021d02f09223fb08658892",
+  "notes": "In-game updates now come straight from the Verdant repository.\n\n- Settings > Updates checks the repository for a newer version and downloads only\n  the changed files, which load the next time you open Verdant.\n- Install this version by hand once; after that, updates arrive through Settings.\n- Everything from 0.15.0: game animals per biome, herds, wolf packs and bears,\n  Aether-touched guardians, and background life.",
+  "patches": {},
+  "full": {}
+}
