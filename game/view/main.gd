@@ -300,6 +300,16 @@ func _connect_signals() -> void:
 		GameConfig.save_settings()
 		_coach_step = -1
 		hud.hide_coach())
+	hud.update_restart.connect(func() -> void:
+		# Keep the match: it resumes after the restart if its save still fits.
+		if running:
+			_autosave()
+		hud.updater().restart())
+	# The game started fine, so a freshly installed update counts as good.
+	get_tree().create_timer(4.0).timeout.connect(func() -> void:
+		var pl := get_node_or_null("/root/PatchLoader")
+		if pl != null:
+			pl.call("mark_good"))
 	hud.continue_pressed.connect(func() -> void:
 		GameConfig.resume = true
 		get_tree().reload_current_scene())
@@ -2731,6 +2741,13 @@ func _apply_scripted_args() -> void:
 				"gathered": 14820, "enemy": Defs.FACTIONS[1]["name"]})
 		"settings":
 			hud.show_settings(true)
+		"updates":
+			# Settings scrolled down to the Updates section.
+			hud.show_settings(true)
+			await get_tree().process_frame
+			await get_tree().process_frame
+			for sc in hud.find_children("*", "ScrollContainer", true, false):
+				(sc as ScrollContainer).scroll_vertical = 100000
 		"deck":
 			hud.show_deck_builder(GameConfig.faction)
 		"tip":

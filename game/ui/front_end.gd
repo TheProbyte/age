@@ -228,7 +228,7 @@ func _build_title() -> void:
 	for b: Plaque in [decks, sets]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		r2.add_child(b)
-	var ver := T.label("v%s" % ProjectSettings.get_setting("application/config/version", ""), roundi(12.5 * k), INK_FAINT)
+	var ver := T.label("v%s" % GameVersion.VERSION, roundi(12.5 * k), INK_FAINT)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	stack.add_child(ver)
 	var w := (safe.size.x - 2.0 * 6.0 * k) if _tall else minf(560.0 * k, safe.size.x)

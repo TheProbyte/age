@@ -21,6 +21,7 @@ signal continue_pressed
 signal quit_to_menu(save: bool)
 signal coach_next
 signal coach_skip
+signal update_restart ## an update is installed: save and restart/close
 
 const T := preload("res://ui/ui_theme.gd")
 
@@ -2604,12 +2605,81 @@ func show_settings(from_menu: bool) -> void:
 		GameConfig.deselect_after_job = i == 0))
 	row.call("Left-handed", tog.call(GameConfig.left_handed, func(o: bool) -> void: GameConfig.left_handed = o))
 	row.call("Touch size check", tog.call(GameConfig.size_check, func(o: bool) -> void: GameConfig.size_check = o))
+
+	grp.call("Updates")
+	_updates_section(v, k)
 	var done := FrontEnd.Plaque.new("Done", k, true)
 	done.pressed.connect(back)
 	var dm := MarginContainer.new()
 	dm.add_theme_constant_override("margin_top", roundi(10 * k))
 	dm.add_child(done)
 	v.add_child(dm)
+
+
+var _updater: Updater = null
+
+
+func updater() -> Updater:
+	if _updater == null:
+		_updater = Updater.new()
+		add_child(_updater)
+	return _updater
+
+
+## Version line, status and one button that does the next step: check,
+## download, get the new app, or restart into the update.
+func _updates_section(v: VBoxContainer, k: float) -> void:
+	var up := updater()
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", roundi(12 * k))
+	h.custom_minimum_size.y = 52 * k
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.alignment = BoxContainer.ALIGNMENT_CENTER
+	var ver := T.label("", roundi(15 * k), T.INK, T.body_font())
+	var msg := T.label("", roundi(13 * k), T.INK_SOFT, T.body_font())
+	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.add_child(ver)
+	info.add_child(msg)
+	h.add_child(info)
+	var btn := FrontEnd.Plaque.new("Check for updates", k, false)
+	btn.small = true
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(btn)
+	v.add_child(h)
+	var refresh := func() -> void:
+		ver.text = up.version_text()
+		msg.text = up.message
+		msg.visible = up.message != ""
+		var text := "Check for updates"
+		var st := up.state
+		btn.disabled = st == Updater.State.CHECKING or st == Updater.State.DOWNLOADING
+		if st == Updater.State.CHECKING:
+			text = "Checking…"
+		elif st == Updater.State.DOWNLOADING:
+			text = "%d%%" % roundi(up.progress * 100.0)
+		elif st == Updater.State.AVAILABLE:
+			text = "Download"
+		elif st == Updater.State.NEEDS_APP:
+			text = "Get the new app"
+		elif st == Updater.State.READY:
+			text = "Close Verdant" if OS.has_feature("mobile") else "Restart"
+		if btn.label != text:
+			btn.label = text
+			btn._size()
+		btn.queue_redraw()
+	btn.pressed.connect(func() -> void:
+		if up.state == Updater.State.AVAILABLE:
+			up.download()
+		elif up.state == Updater.State.NEEDS_APP:
+			up.open_app_page()
+		elif up.state == Updater.State.READY:
+			update_restart.emit()
+		else:
+			up.check())
+	up.changed.connect(refresh)
+	btn.tree_exiting.connect(func() -> void: up.changed.disconnect(refresh))
+	refresh.call()
 
 
 # --- Deck builder -------------------------------------------------------------
