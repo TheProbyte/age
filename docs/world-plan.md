@@ -11,7 +11,8 @@ Each stage ships as its own update, with screenshots and tests.
 
 ## Stage 1: Terrain and maps
 
-Progress: **Stage 1a, 1b and 1c shipped in v0.13.0.** Next: 1d (scenery).
+Progress: **Stage 1a, 1b and 1c shipped in v0.13.0; 1d in v0.14.0.** Next: Stage 2
+(wildlife).
 
 ### 1a. Simulation (deterministic, tested) - done
 - A height grid (integer levels 0–3) alongside the tile grid.
@@ -41,7 +42,7 @@ Progress: **Stage 1a, 1b and 1c shipped in v0.13.0.** Next: 1d (scenery).
 
 Top-down previews of every map type are rendered for approval before 1c is built.
 
-### 1d. Scenery
+### 1d. Scenery - done
 - Grass tufts, flowers, fallen logs, stumps, fences, shoreline reeds, paths between
   villages.
 - Trees per biome: oak and birch (Verdant), lone cottonwoods (Prairie), snowy pines and

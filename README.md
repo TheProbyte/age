@@ -6,7 +6,29 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.13.0, ready for playtesting
+## Status: v0.14.0, ready for playtesting
+
+**v0.14.0: scenery**
+- **Trees per biome:** broad oaks join the birches and firs in Verdant forests;
+  tall cottonwoods fill the Prairie groves; snow lies on every tier of the Frost
+  firs, among bare winter trees. A tree standing alone in the open grows big and
+  spreading.
+- **Ground cover in patches:** meadows of tall grass and wildflowers that bloom in
+  drifts of one colour, ferns along the forest edge, golden prairie grass with sage
+  and sunflowers, and in the frost, snow drifts, dead shrubs and grey tufts.
+- **Paths:** worn dirt paths run from each Town Hall to the middle of the map and from
+  every native village to the nearest path. They follow walkable ground, so they wind
+  through fords, over the bridge and up the ramps.
+- **Fences:** split-rail paddocks behind the native villages, some with a fallen rail.
+- **Faster drawing:** scenery is split into map chunks, so what's off screen isn't
+  drawn. A typical frame draws about a third of the triangles it did in v0.13.0,
+  even with the extra ground cover. Ground cover still hides on low graphics.
+
+| | |
+|---|---|
+| ![Village and oaks](docs/screenshots/v14-village.png) | ![Paths to the ford](docs/screenshots/v14-paths.png) |
+
+![Ground cover: Verdant, Prairie, Frost](docs/screenshots/v14-ground-cover.png)
 
 **v0.13.0: the land itself**
 - **Six map types**, chosen in New Campaign with a painted chip for each:

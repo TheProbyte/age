@@ -5,7 +5,7 @@ extends Node3D
 
 var map: SimMap
 var _tree_mm: Array[MultiMesh] = []
-var _tree_slot: Dictionary = {} ## tile index -> [variant, instance]
+var _tree_slot: Dictionary = {} ## tile index -> [index into _tree_mm, instance]
 
 
 func build(p_map: SimMap, seed_value: int) -> void:
@@ -202,7 +202,7 @@ func _build_ground(seed_value: int) -> void:
 					if _near_water(x, y):
 						c = c.lerp(sand, 0.75)
 					elif roads.has(y * w + x):
-						c = c.lerp(dirt.darkened(0.05), 0.55)
+						c = c.lerp(dirt.darkened(0.08), 0.82)
 			# High ground is a touch lighter and drier.
 			if map.level[y * w + x] > 0 and t != SimMap.T_ROCK:
 				c = c.lightened(0.035 * map.level[y * w + x])
@@ -349,22 +349,86 @@ static func _depth(t: int) -> float:
 	return 0.0
 
 
-## Worn dirt tracks from each Town Hall toward the middle of the map.
+var _roads: Dictionary = {} ## tile index -> true for worn paths
+
+
+## Worn dirt paths: from each Town Hall to the middle of the map, and from
+## each native village to the nearest path. They're routed over walkable
+## ground, so they wind through fords, over the bridge and up the ramps.
 func _road_tiles() -> Dictionary:
 	var out := {}
-	var center := Vector2(map.width * 0.5, map.height * 0.5)
+	var center := _nearest_open(Vector2i(map.width / 2, map.height / 2))
 	for sp in map.starts:
-		var a := Vector2(sp.x, sp.y)
-		var steps := int(a.distance_to(center))
-		for k in steps:
-			var t := float(k) / maxf(steps, 1)
-			var p := a.lerp(center, t) + Vector2(0, sin(t * 7.0 + sp.x) * 3.0)
-			for oy in [0, 1]:
-				var tx := int(p.x)
-				var ty: int = int(p.y) + oy
-				if map.in_bounds(tx, ty) and map.get_tile(tx, ty) == SimMap.T_GRASS:
-					out[ty * map.width + tx] = true
+		var from := _nearest_open(Vector2i(sp.x + (4 if sp.x < map.width / 2 else -4), sp.y + 3))
+		if from.x < 0 or center.x < 0:
+			continue
+		var path := SimNav.astar(map, from.x, from.y, center.x, center.y, center.x, center.y, 60000)
+		_paint_path(out, path)
+	for v: Array in map.villages:
+		var gate := _nearest_open(Vector2i(int(v[1]) + 1, int(v[2]) + 4))
+		if gate.x >= 0 and not out.is_empty():
+			_paint_path(out, _path_to_any(gate, out))
+	_roads = out
 	return out
+
+
+## The walkable tile nearest to p (searched in growing rings), or (-1, -1).
+func _nearest_open(p: Vector2i) -> Vector2i:
+	for r in 8:
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if maxi(absi(dx), absi(dy)) != r:
+					continue
+				var q := p + Vector2i(dx, dy)
+				if map.in_bounds(q.x, q.y) and map.passable(q.x, q.y) and map.get_tile(q.x, q.y) != SimMap.T_BRIDGE:
+					return q
+	return Vector2i(-1, -1)
+
+
+## Tiles of the shortest walk from `from` to any tile in `targets`.
+func _path_to_any(from: Vector2i, targets: Dictionary) -> PackedInt32Array:
+	var w := map.width
+	var parent := PackedInt32Array()
+	parent.resize(w * map.height)
+	parent.fill(-2)
+	var start := from.y * w + from.x
+	parent[start] = -1
+	var queue := PackedInt32Array([start])
+	var head := 0
+	var found := -1
+	while head < queue.size():
+		var cur := queue[head]
+		head += 1
+		if targets.has(cur):
+			found = cur
+			break
+		var m := map.nbr_mask[cur]
+		for d in 8:
+			if (m >> d) & 1 == 0:
+				continue
+			var ni := cur + FlowField.DY[d] * w + FlowField.DX[d]
+			if parent[ni] == -2:
+				parent[ni] = cur
+				queue.append(ni)
+	var path := PackedInt32Array()
+	while found >= 0 and found != start:
+		path.append(found)
+		found = parent[found]
+	return path
+
+
+## Paints a path two tiles wide, swaying gently so it doesn't look ruled.
+func _paint_path(out: Dictionary, path: PackedInt32Array) -> void:
+	var w := map.width
+	for k in path.size():
+		var x := path[k] % w
+		var y := path[k] / w
+		var sway := int(round(sin(k * 0.21 + x * 0.05) * 1.2))
+		for o: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(sway, 0), Vector2i(0, sway)]:
+			var tx := x + o.x
+			var ty := y + o.y
+			if map.in_bounds(tx, ty) and map.get_tile(tx, ty) == SimMap.T_GRASS:
+				out[ty * w + tx] = true
 
 
 ## One water surface over every lake, river and ford tile and its shore
@@ -483,7 +547,7 @@ func _build_ford_stones(mat: Material) -> void:
 				xfs.append(Transform3D(Basis(Vector3.UP, hx * TAU).scaled(Vector3.ONE * sc),
 						Vector3(x + 0.15 + hx * 0.7, Ground.WATER_Y + 0.02, y + 0.15 + hz * 0.7)))
 	if not xfs.is_empty():
-		_add_multimesh(stone, xfs)
+		_add_chunked(stone, xfs, false)
 
 
 func _bridge_axis_x(x: int, y: int) -> bool:
@@ -523,14 +587,16 @@ func _scenery_material() -> ShaderMaterial:
 func _build_scenery(seed_value: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
-	var variants: Array = [0, 1, 4, 5]
-	var weights: Array = [4, 4, 2, 2]
+	# Tree mixes per biome (7 oak, 8 cottonwood, 9 snowy fir come from
+	# SceneryKit). The first variant also stands alone in the open, bigger.
+	var variants: Array = [TREE_OAK, 1, 4, 5, 0]
+	var weights: Array = [4, 2, 3, 2, 1]
 	if map.biome == SimMap.BIOME_FROST:
-		variants = [2, 6, 5]
-		weights = [6, 2, 2]
-	elif map.biome == SimMap.BIOME_PRAIRIE:
-		variants = [3, 0, 4]
+		variants = [2, TREE_SNOWY_FIR, 6]
 		weights = [5, 3, 2]
+	elif map.biome == SimMap.BIOME_PRAIRIE:
+		variants = [TREE_COTTONWOOD, 3, 4]
+		weights = [4, 4, 1]
 	var wsum := 0
 	for wv in weights:
 		wsum += int(wv)
@@ -549,7 +615,11 @@ func _build_scenery(seed_value: int) -> void:
 				for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 					if map.in_bounds(x + d.x, y + d.y) and map.passable(x + d.x, y + d.y):
 						open += Vector3(d.x, 0, d.y)
-				if open != Vector3.ZERO:
+				var lone := _forest_around(x, y) == 0
+				if lone:
+					# A lone tree in the open grows big and spreading.
+					s *= rng.randf_range(1.25, 1.55)
+				elif open != Vector3.ZERO:
 					jitter += open.normalized() * rng.randf_range(0.05, 0.3)
 					s *= rng.randf_range(0.62, 0.92)
 				var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.9, 1.15), s))
@@ -558,10 +628,11 @@ func _build_scenery(seed_value: int) -> void:
 				while roll >= int(weights[v]):
 					roll -= int(weights[v])
 					v += 1
-				_tree_slot[map.idx(x, y)] = [v, (tree_xf[v] as Array).size()]
+				if lone:
+					v = 0
 				var tp := Vector3(x + 0.5, 0, y + 0.5) + jitter
 				tp.y = Ground.at(tp.x, tp.z) - 0.05
-				(tree_xf[v] as Array).append(Transform3D(b, tp))
+				(tree_xf[v] as Array).append([Transform3D(b, tp), map.idx(x, y)])
 			elif t == SimMap.T_ROCK and rng.randf() < (0.5 if Ground.at(x + 0.5, y + 0.5) < map.level[y * map.width + x] * Ground.LEVEL_H + 0.3 else 0.1):
 				# Scattered boulders along a mountain's foot and a few crags
 				# higher up: the slopes themselves are drawn as rock.
@@ -576,15 +647,193 @@ func _build_scenery(seed_value: int) -> void:
 				rock_xf.append(Transform3D(b, Ground.pos(bp.x, bp.z, -0.08)))
 	var mat := _scenery_material()
 	for v in variants.size():
-		var mesh := MeshKit.tree(variants[v])
+		var mesh := _tree_mesh(variants[v])
 		mesh.surface_set_material(0, mat)
-		_tree_mm.append(_add_multimesh(mesh, tree_xf[v]))
+		# One MultiMesh per map chunk; a tree's slot is [multimesh, instance].
+		var buckets := {}
+		for e: Array in tree_xf[v]:
+			var o: Vector3 = (e[0] as Transform3D).origin
+			var key := Vector2i(int(o.x) / CHUNK, int(o.z) / CHUNK)
+			if not buckets.has(key):
+				buckets[key] = []
+			(buckets[key] as Array).append(e)
+		for key: Vector2i in buckets:
+			var entries: Array = buckets[key]
+			var xfs: Array = []
+			for j in entries.size():
+				xfs.append(entries[j][0])
+				_tree_slot[int(entries[j][1])] = [_tree_mm.size(), j]
+			_tree_mm.append(_add_multimesh(mesh, xfs))
 	var rmesh := MeshKit.rock()
 	rmesh.surface_set_material(0, mat)
-	_add_multimesh(rmesh, rock_xf)
+	_add_chunked(rmesh, rock_xf)
 	_build_decor(rng, mat)
 	_build_props(rng, mat)
 	_build_ford_stones(mat)
+	_build_cover(rng, mat)
+	_build_fences(mat)
+
+
+const TREE_OAK := 7
+const TREE_COTTONWOOD := 8
+const TREE_SNOWY_FIR := 9
+
+
+func _tree_mesh(variant: int) -> ArrayMesh:
+	match variant:
+		TREE_OAK:
+			return SceneryKit.oak()
+		TREE_COTTONWOOD:
+			return SceneryKit.cottonwood()
+		TREE_SNOWY_FIR:
+			return SceneryKit.snowy_fir()
+	return MeshKit.tree(variant)
+
+
+## Forest tiles among the eight around (x, y).
+func _forest_around(x: int, y: int) -> int:
+	var n := 0
+	for oy in [-1, 0, 1]:
+		for ox in [-1, 0, 1]:
+			if (ox != 0 or oy != 0) and map.in_bounds(x + ox, y + oy) and map.get_tile(x + ox, y + oy) == SimMap.T_FOREST:
+				n += 1
+	return n
+
+
+## Ground cover that comes in patches, per biome: meadows of tall grass,
+## ferns under the forest edge, prairie grass with sage and sunflowers, snow
+## drifts and dead shrubs in the frost. Hidden on low graphics.
+func _build_cover(rng: RandomNumberGenerator, mat: Material) -> void:
+	var patch := FastNoiseLite.new()
+	patch.seed = rng.randi()
+	patch.frequency = 0.07
+	var bloom := FastNoiseLite.new()
+	bloom.seed = rng.randi()
+	bloom.frequency = 0.11
+	var biome := map.biome
+	var meshes: Array[ArrayMesh] = []
+	match biome:
+		SimMap.BIOME_PRAIRIE:
+			meshes = [SceneryKit.tall_grass(Color("dcc47c"), Color("c4a862"), 0.6), SceneryKit.sage(),
+				SceneryKit.sunflower(), SceneryKit.tall_grass(Color("b3ad5c"), Color("9c964e"), 0.42)]
+		SimMap.BIOME_FROST:
+			meshes = [SceneryKit.snow_drift(palette(biome)["grass_b"]), SceneryKit.dead_shrub(),
+				SceneryKit.tall_grass(Color("a8ad9a"), Color("8f9684"), 0.34)]
+		_:
+			meshes = [SceneryKit.tall_grass(Color("9cc257"), Color("80a845"), 0.55), SceneryKit.fern(Color("4f8a3a")),
+				SceneryKit.tall_grass(Color("a9c862"), Color("8db04e"), 0.38)]
+	var lists: Array = []
+	for _m in meshes:
+		lists.append([])
+	var starts: Array = map.starts
+	for y in map.height:
+		for x in map.width:
+			var t := map.get_tile(x, y)
+			var k := y * map.width + x
+			var r := rng.randf()
+			var p := patch.get_noise_2d(x, y)
+			var edge := t == SimMap.T_FOREST and _forest_around(x, y) < 8
+			if t != SimMap.T_GRASS and not edge:
+				continue
+			if t == SimMap.T_GRASS and (_roads.has(k) or _near_water(x, y)):
+				continue
+			var near_base := false
+			for sp: Vector2i in starts:
+				if absi(sp.x - x) < 4 and absi(sp.y - y) < 4:
+					near_base = true
+			if near_base:
+				continue
+			var kind := -1
+			match biome:
+				SimMap.BIOME_PRAIRIE:
+					if edge:
+						kind = 1 if r < 0.25 else -1
+					elif p > -0.05 and r < 0.38:
+						kind = 0
+					elif bloom.get_noise_2d(x, y) > 0.4 and r < 0.25:
+						kind = 2
+					elif r < 0.05:
+						kind = 1
+					elif r < 0.16:
+						kind = 3
+				SimMap.BIOME_FROST:
+					if edge:
+						kind = 0 if r < 0.3 else -1
+					elif r < 0.04 + maxf(p, 0.0) * 0.08:
+						kind = 0
+					elif r < 0.08:
+						kind = 1
+					elif p > 0.1 and r < 0.18:
+						kind = 2
+				_:
+					if edge:
+						kind = 1 if r < 0.4 else -1
+					elif p > 0.0 and r < 0.32:
+						kind = 0
+					elif _near_forest(x, y) and r < 0.2:
+						kind = 1
+					elif p > -0.25 and r < 0.14:
+						kind = 2
+			if kind < 0:
+				continue
+			if biome == SimMap.BIOME_FROST and kind == 0 and Ground.normal(x + 0.5, y + 0.5).y < 0.96:
+				continue # drifts settle on level ground
+			# Thick patches get two clumps a tile, and bigger ones.
+			var dense := kind == 0 and p > 0.22 and not edge
+			for _c in (2 if dense else 1):
+				var pos := Vector3(x + rng.randf_range(0.1, 0.9), 0, y + rng.randf_range(0.1, 0.9))
+				if edge:
+					# Undergrowth sits on the open side of the edge tree.
+					pos = Vector3(x + 0.5, 0, y + 0.5) + _open_side(x, y) * 0.38
+				pos.y = Ground.at(pos.x, pos.z) - 0.01
+				var sc := rng.randf_range(1.1, 1.7) if dense else rng.randf_range(0.85, 1.35)
+				(lists[kind] as Array).append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc)), pos))
+	for i in meshes.size():
+		meshes[i].surface_set_material(0, mat)
+		_add_chunked(meshes[i], lists[i], false, true)
+
+
+## Unit vector toward the open neighbors of a forest tile.
+func _open_side(x: int, y: int) -> Vector3:
+	var v := Vector3.ZERO
+	for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		if map.in_bounds(x + d.x, y + d.y) and map.passable(x + d.x, y + d.y):
+			v += Vector3(d.x, 0, d.y)
+	return v.normalized() if v != Vector3.ZERO else Vector3.ZERO
+
+
+## Split-rail paddock fences on the far side of each native village.
+func _build_fences(mat: Material) -> void:
+	var whole := SceneryKit.fence(false)
+	var broken := SceneryKit.fence(true)
+	var lists: Array = [[], []]
+	var n := 0
+	for v: Array in map.villages:
+		var vx := int(v[1])
+		var vy := int(v[2])
+		var west := vx < map.width / 2
+		# Along the side away from the trading post, then round the top.
+		var fx := vx - 2 if west else vx + 4
+		var runs: Array = []
+		for k in 4:
+			runs.append([Vector2(fx + 0.5, vy - 1 + k + 0.5), true])
+		for k in 3:
+			var cx := vx - 1 + k if west else vx + 1 + k
+			runs.append([Vector2(cx + 0.5, vy - 1.5), false])
+		for r: Array in runs:
+			var c: Vector2 = r[0]
+			if not map.in_bounds(int(c.x), int(c.y)) or map.get_tile(int(c.x), int(c.y)) != SimMap.T_GRASS:
+				continue
+			n += 1
+			var along_z: bool = r[1]
+			var basis := Basis(Vector3.UP, PI * 0.5) if along_z else Basis()
+			var pos := Vector3(c.x, 0, c.y)
+			pos.y = Ground.at(pos.x, pos.z) - 0.02
+			(lists[1 if n % 5 == 3 else 0] as Array).append(Transform3D(basis, pos))
+	whole.surface_set_material(0, mat)
+	broken.surface_set_material(0, mat)
+	for i in 2:
+		_add_chunked(whole if i == 0 else broken, lists[i], false)
 
 
 func _near_forest(x: int, y: int) -> bool:
@@ -666,12 +915,8 @@ func _build_props(rng: RandomNumberGenerator, mat: Material) -> void:
 				lists[0].append(Transform3D(b, pos))
 	for k in meshes.size():
 		meshes[k].surface_set_material(0, mat)
-		_add_multimesh(meshes[k], lists[k])
-		var mmi := get_child(get_child_count() - 1) as GeometryInstance3D
 		# Small props don't need shadows (cheaper on phones).
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if k >= 3:
-			_decor.append(mmi)
+		_add_chunked(meshes[k], lists[k], false, k >= 3)
 
 
 func _near_water_count(x: int, y: int) -> int:
@@ -711,34 +956,38 @@ func _build_decor(rng: RandomNumberGenerator, mat: Material) -> void:
 	var lists: Array = []
 	for _m in meshes:
 		lists.append([])
+	# Wildflowers bloom in patches, each patch mostly one color.
+	var bloom := FastNoiseLite.new()
+	bloom.seed = rng.randi()
+	bloom.frequency = 0.09
 	for y in map.height:
 		for x in map.width:
 			if map.get_tile(x, y) != SimMap.T_GRASS:
 				continue
 			var r := rng.randf()
+			if _roads.has(y * map.width + x) and r < 0.85:
+				continue # paths are worn bare
 			var near_forest := map.get_tile(clampi(x + 1, 0, map.width - 1), y) == SimMap.T_FOREST \
 					or map.get_tile(clampi(x - 1, 0, map.width - 1), y) == SimMap.T_FOREST
+			var bl := bloom.get_noise_2d(x, y)
 			var kind := -1
 			if r < (0.35 if near_forest else 0.12):
 				kind = 0
-			elif r < 0.16 and map.biome != SimMap.BIOME_FROST:
-				kind = 2 + rng.randi() % 4
+			elif map.biome != SimMap.BIOME_FROST and r < (0.34 if bl > 0.3 else 0.135):
+				var hue := int(floor((bloom.get_noise_2d(x * 0.3 + 50, y * 0.3) * 0.5 + 0.5) * 4.0))
+				kind = 2 + (clampi(hue, 0, 3) if rng.randf() < 0.8 else rng.randi() % 4)
 			elif r < 0.17:
 				kind = 1
 			if kind < 0:
 				continue
-			var sc := rng.randf_range(0.8, 1.3)
+			var sc := rng.randf_range(0.8, 1.3) * (1.35 if kind >= 2 and bl > 0.3 else 1.0)
 			var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc))
 			var dp := Vector3(x + rng.randf(), 0, y + rng.randf())
 			dp.y = Ground.at(dp.x, dp.z)
 			(lists[kind] as Array).append(Transform3D(b, dp))
 	for k in meshes.size():
 		meshes[k].surface_set_material(0, mat)
-		_add_multimesh(meshes[k], lists[k])
-	for c in get_children():
-		if c is MultiMeshInstance3D and (c as MultiMeshInstance3D).multimesh.mesh in meshes:
-			(c as MultiMeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_decor.append(c)
+		_add_chunked(meshes[k], lists[k], false, true)
 
 
 var _decor: Array[Node3D] = []
@@ -747,6 +996,30 @@ var _decor: Array[Node3D] = []
 func set_decor_visible(on: bool) -> void:
 	for d in _decor:
 		d.visible = on
+
+
+const CHUNK := 24 ## tiles per side of a scenery chunk
+
+
+## Adds instances split into map chunks, one MultiMeshInstance3D each, so the
+## renderer skips the chunks that are off screen. Returns the instances made.
+func _add_chunked(mesh: Mesh, xfs: Array, shadows: bool = true, decor: bool = false) -> Array[MultiMeshInstance3D]:
+	var buckets := {}
+	for xf: Transform3D in xfs:
+		var key := Vector2i(int(xf.origin.x) / CHUNK, int(xf.origin.z) / CHUNK)
+		if not buckets.has(key):
+			buckets[key] = []
+		(buckets[key] as Array).append(xf)
+	var out: Array[MultiMeshInstance3D] = []
+	for key: Vector2i in buckets:
+		_add_multimesh(mesh, buckets[key])
+		var mmi := get_child(get_child_count() - 1) as MultiMeshInstance3D
+		if not shadows:
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if decor:
+			_decor.append(mmi)
+		out.append(mmi)
+	return out
 
 
 func _add_multimesh(mesh: Mesh, xfs: Array) -> MultiMesh:
