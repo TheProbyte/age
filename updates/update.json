@@ -1,23 +1,23 @@
 {
-  "version": "0.15.4",
+  "version": "0.15.5",
   "base": "0.15.1",
   "base_commit": "f5ad8f5eb2ac993811021d02f09223fb08658892",
-  "notes": "Towns now show which Age they are in, and the two sides build differently.\n\n- Aurelian buildings start in rough timber, fieldstone and thatch. In the Colony Age\n  they get plaster, half-timbering and shingle. In the Citadel Age they are rebuilt in\n  dressed stone and slate. The Town Hall gets a clock tower and a columned portico,\n  houses get a second storey, the Barracks gets a stone keep, Arsenals get corner\n  turrets and the Market gets a fountain.\n- The Kossar Hosts live in felt yurts in their first Age. In the next Age they put up\n  log halls with carved white gables, horse-head ridge ends and painted window frames.\n  In the Citadel Age the halls rise to two storeys with galleries, tented watchtowers\n  and roofs of silvered aspen shingle. Mills, plantations, outposts, stations, arsenals\n  and markets all have Kossar versions now.\n- When you reach a new Age, every building you own is rebuilt in the new style, with a\n  puff of dust.\n- Damaged buildings smoke below half health and burn below a quarter, and their walls\n  blacken with soot. Repairs clear it.\n- Chimney smoke now rises from each building's own chimney.\n- The grey clothing dyes are warmer, so they no longer look blue.",
+  "notes": "Battles, towns and the weather now move.\n\n- Musketeers reload after each shot: they stand the musket upright, ram the charge\n  home and bring it back up to aim. Archers reach back to the quiver, nock and draw.\n- Fusiliers, Pikeguards and other foot soldiers thrust with bayonets and pikes in\n  melee instead of swinging.\n- Field guns, long guns and Aether batteries have a crew of two. The gun leaps back\n  when it fires, the crew run it up again, the rammer sponges and rams, and the\n  gunner crouches with the linstock.\n- Cavalry charging into a fight gallop with sabres and lances levelled.\n- Flags and banners fly and ripple, and windmill sails turn faster when the wind is up.\n- Water has waves lapping at the shore, ripples where gusts touch it, and rings when\n  it rains. Trees and crops bend in passing gusts.\n- The light drifts slowly over a match, from cool morning light to a warm low evening\n  sun with long shadows, and back again.\n- Weather: rain showers over the Verdant forest, snowfall in the Frost pines, and\n  gusty spells with drifting seed-down on the Prairie. Showers dim the light and\n  raise the wind. It is cosmetic only, and it is off on Low graphics.",
   "patches": {
     "android": {
-      "name": "patches/0.15.4-android.pck",
-      "size": 305736,
-      "sha256": "abed307149a0857d32fc6b7c974f20c5f1d40c3abdc01cf01baef99a99036833"
+      "name": "patches/0.15.5-android.pck",
+      "size": 360812,
+      "sha256": "7a0da9c00d4c1a56192b6d36a6fbeac48f1af90edc83b1cf6ea3f29f9a0f9b3a"
     },
     "windows": {
-      "name": "patches/0.15.4-windows.pck",
-      "size": 305736,
-      "sha256": "abed307149a0857d32fc6b7c974f20c5f1d40c3abdc01cf01baef99a99036833"
+      "name": "patches/0.15.5-windows.pck",
+      "size": 360812,
+      "sha256": "7a0da9c00d4c1a56192b6d36a6fbeac48f1af90edc83b1cf6ea3f29f9a0f9b3a"
     },
     "linux": {
-      "name": "patches/0.15.4-linux.pck",
-      "size": 305736,
-      "sha256": "abed307149a0857d32fc6b7c974f20c5f1d40c3abdc01cf01baef99a99036833"
+      "name": "patches/0.15.5-linux.pck",
+      "size": 360812,
+      "sha256": "7a0da9c00d4c1a56192b6d36a6fbeac48f1af90edc83b1cf6ea3f29f9a0f9b3a"
     }
   },
   "full": {}
