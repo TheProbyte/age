@@ -93,7 +93,7 @@ func jolt(id: int) -> void:
 ## Animals near a gunshot jump.
 func startle(pos: Vector3, radius: float = 5.0) -> void:
 	for n in world.node_ids:
-		if world.e_alive[n] == 1 and world.e_type[n] == Defs.N_DEER and world.e_state[n] < SimWorld.HUNT_DOWN:
+		if world.e_alive[n] == 1 and Defs.is_hunt(world.e_type[n]) and world.e_state[n] < SimWorld.HUNT_DOWN:
 			var away := Vector2(world.e_x[n] / 1000.0 - pos.x, world.e_y[n] / 1000.0 - pos.z)
 			if away.length() < radius:
 				_jolt[n] = 0.2 + fmod(n * 0.37, 0.15)
@@ -294,7 +294,7 @@ func _update(id: int, root: Node3D) -> void:
 			root.scale = Vector3.ONE * (0.6 + 0.4 * frac) * (1.0 + sin(jt * 40.0) * 0.06 * jt / 0.35)
 		elif w.e_type[id] == Defs.N_MINE:
 			root.position.y = ground_y(id) + sin(jt * 60.0) * 0.015 * jt / 0.35
-		elif w.e_type[id] == Defs.N_DEER:
+		elif Defs.is_hunt(w.e_type[id]):
 			var body: Node3D = root.get_node("Body")
 			if w.e_state[id] >= SimWorld.HUNT_DOWN:
 				# A carcass lies on its side and shrinks as it's butchered.
@@ -322,11 +322,18 @@ func _update(id: int, root: Node3D) -> void:
 						var rng := RandomNumberGenerator.new()
 						rng.seed = hash(id * 7919 + int(_time * 10.0))
 						var a := rng.randf() * TAU
-						st["goal"] = Vector3(cos(a), 0, sin(a)) * rng.randf_range(0.0, 0.8)
-						st["speed"] = 0.35
-						st["wait"] = rng.randf_range(4.0, 11.0)
-				root.position = Ground.pos(w.e_x[id] / 1000.0 + off.x, w.e_y[id] / 1000.0 + off.z)
-				var g := 0.0 if moving else maxf(sin(_time * 0.6 + id * 1.7), 0.0)
+						var sp: Vector3 = GRAZE.get(w.e_type[id], GRAZE[Defs.N_DEER])
+						st["goal"] = Vector3(cos(a), 0, sin(a)) * rng.randf_range(0.0, sp.x)
+						st["speed"] = sp.y
+						st["wait"] = rng.randf_range(4.0, 11.0) * sp.z
+				# The whole herd drifts slowly together, unless it's being hunted.
+				var free: float = st.get("free", 1.0)
+				free = move_toward(free, 0.0 if st.has("calm") else 1.0, _dt * 0.6)
+				st["free"] = free
+				var drift := _herd_drift(id) * free
+				root.position = Ground.pos(w.e_x[id] / 1000.0 + off.x + drift.x, w.e_y[id] / 1000.0 + off.z + drift.z)
+				var peck := 2.6 if w.e_type[id] == Defs.N_TURKEY else 0.6
+				var g := 0.0 if moving else maxf(sin(_time * peck + id * 1.7), 0.0)
 				var gait := absf(sin(_time * 9.0 * float(st["speed"]))) * 0.05 if moving else 0.0
 				body.rotation = Vector3(g * 0.25, 0, 0)
 				body.position.y = absf(sin(jt * 9.0)) * 0.35 * jt / 0.35 + gait
@@ -356,6 +363,34 @@ func calm(id: int) -> void:
 	var st := _wild_state(id)
 	st["goal"] = st["off"]
 	st["wait"] = 3.0
+	st["calm"] = true # hunted: it stops drifting with the herd
+
+
+## How each species grazes: x = how far it ambles (tiles), y = speed,
+## z = how long it stands (scale).
+const GRAZE := {
+	Defs.N_DEER: Vector3(0.8, 0.35, 1.0),
+	Defs.N_TURKEY: Vector3(0.6, 0.5, 0.6),
+	Defs.N_BISON: Vector3(0.9, 0.22, 1.4),
+	Defs.N_MOOSE: Vector3(0.8, 0.3, 1.2),
+	Defs.N_CARIBOU: Vector3(0.9, 0.4, 0.9),
+}
+
+var _herd: Dictionary = {} ## animal id -> herd leader id
+
+
+## A slow wander shared by a herd (animals of one kind within 5 tiles).
+func _herd_drift(id: int) -> Vector3:
+	if not _herd.has(id):
+		var lead := id
+		for n in world.node_ids:
+			if n < lead and world.e_type[n] == world.e_type[id] \
+					and world.dist_to(n, world.e_x[id], world.e_y[id]) < 5000:
+				lead = n
+		_herd[id] = lead
+	var h: int = _herd[id]
+	var t := _time * 0.045
+	return Vector3(sin(t + h * 1.31) + 0.5 * sin(t * 2.7 + h), 0, cos(t * 0.9 + h * 0.77) + 0.5 * cos(t * 2.3 + h * 2.1)) * 0.4
 
 
 var _stone_tech := -1

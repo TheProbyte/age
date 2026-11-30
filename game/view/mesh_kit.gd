@@ -36,7 +36,7 @@ const TOOL_HAMMER := 7
 ## 0 ranged foot (aims), 1 melee foot (swings), 2 ranged rider, 3 melee rider,
 ## 4 vehicle/gun, 5 animal.
 const ANIM_CLASS := {
-	Defs.U_VILLAGER: 1, Defs.U_K_HERDER: 1, Defs.U_WOLF: 5, Defs.U_BEAR: 5,
+	Defs.U_VILLAGER: 1, Defs.U_K_HERDER: 1, Defs.U_WOLF: 5, Defs.U_BEAR: 5, Defs.U_GLOWSTAG: 5, Defs.U_CRYSTALBACK: 5,
 	Defs.U_CUIRASSIER: 3, Defs.U_ELK_LANCER: 3, Defs.U_K_SABER: 3, Defs.U_K_IRONHORN: 3, Defs.U_STORM_RIDER: 3,
 	Defs.U_DRAGOON: 2, Defs.U_K_HORSE_ARCHER: 2,
 	Defs.U_FIELD_GUN: 4, Defs.U_LONG_GUN: 4, Defs.U_K_OX_GUN: 4, Defs.U_AETHER_BATTERY: 4, Defs.U_THUNDER_WAGON: 4,
@@ -584,6 +584,10 @@ static func _unit_mesh(type: int) -> ArrayMesh:
 		if m2 != null:
 			return m2
 	match type:
+		Defs.U_GLOWSTAG:
+			return WildlifeKit.glowstag()
+		Defs.U_CRYSTALBACK:
+			return WildlifeKit.crystalback()
 		Defs.U_AETHER_BATTERY:
 			return aether_battery()
 		Defs.U_THUNDER_WAGON:
@@ -761,6 +765,14 @@ static func node_mesh(type: int) -> ArrayMesh:
 			return berry_bush()
 		Defs.N_DEER:
 			return elk()
+		Defs.N_TURKEY:
+			return WildlifeKit.turkey()
+		Defs.N_BISON:
+			return WildlifeKit.bison()
+		Defs.N_MOOSE:
+			return WildlifeKit.moose()
+		Defs.N_CARIBOU:
+			return WildlifeKit.caribou()
 	return gold_mine()
 
 

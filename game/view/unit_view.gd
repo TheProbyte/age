@@ -64,7 +64,7 @@ func _job_of(i: int) -> Vector2i:
 	if task != SimWorld.TK_GATHER:
 		return Vector2i.ZERO
 	var tg := w.e_target[i]
-	if tg >= 0 and tg < w.entity_count and w.e_kind[tg] == Defs.K_RESOURCE and w.e_type[tg] == Defs.N_DEER:
+	if tg >= 0 and tg < w.entity_count and w.e_kind[tg] == Defs.K_RESOURCE and Defs.is_hunt(w.e_type[tg]):
 		return Vector2i(MeshKit.TOOL_GUN, 7) if w.e_state[tg] < SimWorld.HUNT_DOWN else Vector2i(MeshKit.TOOL_KNIFE, 4)
 	match w._gather_src(i):
 		Defs.SRC_TREE:

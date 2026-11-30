@@ -26,6 +26,7 @@ var map_view: MapView
 var effects: Effects
 var rail_view: RailView
 var fog: FogOfWar
+var ambient: AmbientLife ## rabbits, birds, butterflies and fish (view only)
 var rig: CameraRig
 var touch: TouchInput
 var hud: Hud
@@ -133,6 +134,9 @@ func _ready() -> void:
 	if _resumed:
 		fog.explored = world.explored[LOCAL].duplicate()
 	unit_view.fog = fog
+	ambient = AmbientLife.new()
+	add_child(ambient)
+	ambient.setup(map, world, fog, effects, map_seed)
 	structure_view.fog = fog
 
 	rig = CameraRig.new()
@@ -253,6 +257,8 @@ func _set_quality(q: int) -> void:
 		else DirectionalLight3D.SHADOW_ORTHOGONAL
 	get_viewport().msaa_3d = Viewport.MSAA_2X if q >= 1 else Viewport.MSAA_DISABLED
 	map_view.set_decor_visible(q >= 1)
+	if ambient != null:
+		ambient.visible = q >= 1
 	RenderingServer.global_shader_parameter_set("cloud_amt", float(ArtStyle.val("clouds", 1.0)) if q >= 1 else 0.0)
 	effects.quality = q
 
@@ -960,9 +966,12 @@ func _gather_verb(src: int, node: int = -1, present := true) -> String:
 			return "Picking berries" if present else "Pick berries"
 		Defs.SRC_HUNT:
 			var down := node >= 0 and world.e_state[node] >= SimWorld.HUNT_DOWN
+			var animal := "game"
+			if node >= 0 and world.e_kind[node] == Defs.K_RESOURCE:
+				animal = str(Defs.NODES[world.e_type[node]]["name"]).to_lower()
 			if down:
-				return "Butchering elk" if present else "Butcher elk"
-			return "Hunting elk" if present else "Hunt elk"
+				return ("Butchering " if present else "Butcher ") + animal
+			return ("Hunting " if present else "Hunt ") + animal
 		Defs.SRC_MILL:
 			return "Farming" if present else "Farm"
 		Defs.SRC_TREE:
@@ -2709,7 +2718,7 @@ func _apply_scripted_args() -> void:
 			var best := -1
 			var bd := 1 << 40
 			for n in world.node_ids:
-				if world.e_alive[n] == 1 and world.e_type[n] == Defs.N_DEER and world.dist_to(n, world.e_x[h], world.e_y[h]) < bd:
+				if world.e_alive[n] == 1 and Defs.is_hunt(world.e_type[n]) and world.dist_to(n, world.e_x[h], world.e_y[h]) < bd:
 					bd = world.dist_to(n, world.e_x[h], world.e_y[h])
 					best = n
 			ids = [best]
