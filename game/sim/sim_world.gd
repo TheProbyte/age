@@ -46,6 +46,8 @@ const BS_ACTIVE := 1
 # Flags
 const F_RESUME_AMOVE := 1
 const F_AUTO_TARGET := 2
+const F_GATE := 4 ## wall tile turned into a gate
+const F_POST := 8 ## wall post (ends of a line and every 4th tile)
 
 
 class MoveOrder:
@@ -55,6 +57,8 @@ class MoveOrder:
 	var field: FlowField
 	var arrive_r: int
 	var refs: int
+	var player := -1
+	var breach: FlowField = null ## same goal, through enemy walls
 
 
 class Player:
@@ -161,6 +165,12 @@ var path_i: Dictionary = {} ## entity id -> next waypoint index
 var queues: Dictionary = {} ## building id -> Array[int] unit types
 var rally: Dictionary = {} ## building id -> Vector2i (milli)
 var repeat: Dictionary = {} ## building id -> unit type kept in production
+var wall_tiles: Dictionary = {} ## tile index -> wall entity (walls and gates)
+var gate_tiles: Dictionary = {} ## tile index -> owner, for gates
+var wall_seg: Dictionary = {} ## wall entity -> segment key (posts have none)
+var next_wall_line := 1
+var breaching: Dictionary = {} ## unit -> true while routed through enemy walls
+var _mask_cache: Dictionary = {} ## (version, player, breach) -> neighbor mask
 var town_halls: Array[int] = []
 var node_ids: Array[int] = []
 var building_ids: Array[int] = []
@@ -425,6 +435,8 @@ func add_building(owner: int, type: int, tx: int, ty: int, complete: bool) -> in
 	map.set_rect(tx, ty, tx + sz - 1, ty + sz - 1, SimMap.T_BUILDING)
 	_eject_units(tx, ty, sz)
 	building_ids.append(id)
+	if type == Defs.B_WALL:
+		wall_tiles[map.idx(tx, ty)] = id
 	if type == Defs.B_TOWN_HALL:
 		town_halls.append(id)
 	queues[id] = []
@@ -610,6 +622,10 @@ func _apply(cmd: Dictionary) -> void:
 			_cmd_age(p, int(cmd["e"]), int(cmd["m"]))
 		"ship":
 			_cmd_ship(p, int(cmd["c"]))
+		"wall":
+			_cmd_wall(p, _own_units(p, cmd["u"]), cmd["tiles"])
+		"gate":
+			_cmd_gate(p, int(cmd["e"]), int(cmd.get("on", 1)) == 1)
 		"repeat":
 			var rb := int(cmd["e"])
 			if _valid_entity(rb) and e_owner[rb] == p and e_kind[rb] == Defs.K_BUILDING:
@@ -692,7 +708,8 @@ func _cmd_move(player: int, members: Array[int], gx: int, gy: int, attack_move: 
 	next_order_id += 1
 	o.goal_x = gx
 	o.goal_y = gy
-	o.field = _get_flow(goal_tile, tick - 1)
+	o.player = player
+	o.field = _get_flow(goal_tile, tick - 1, player)
 	o.arrive_r = 350 + Fx.isqrt(members.size()) * 330
 	orders[o.id] = o
 	for id in members:
@@ -1140,6 +1157,7 @@ func _cmd_rally(player: int, b: int, x: int, y: int) -> void:
 # --- Orders, flow fields and paths ----------------------------------------------
 
 func _set_idle(id: int) -> void:
+	breaching.erase(id)
 	_release_order(id)
 	e_task[id] = TK_IDLE
 	e_mv[id] = MV_NONE
@@ -1199,7 +1217,20 @@ func prefetch_flow(goal_tile: Vector2i, base_tick: int) -> void:
 	_inflight[key] = [f, tid]
 
 
-func _get_flow(goal_tile: Vector2i, base_tick: int) -> FlowField:
+func _get_flow(goal_tile: Vector2i, base_tick: int, player: int = -1, breach: bool = false) -> FlowField:
+	# Players with gates (or routing through enemy walls) get their own field.
+	if player >= 0 and (breach or _has_gates(player)):
+		var pkey := Vector2i(-(map.version * 16 + player * 2 + (1 if breach else 0) + 1), map.idx(goal_tile.x, goal_tile.y))
+		if flow_cache.has(pkey):
+			return flow_cache[pkey]
+		var pf := FlowField.new()
+		pf.build_from(mask_for(player, breach), map.width, map.height, goal_tile, map.version)
+		last_flow_builds += 1
+		flow_cache[pkey] = pf
+		flow_cache_fifo.append(pkey)
+		if flow_cache_fifo.size() > FLOW_CACHE_SIZE:
+			flow_cache.erase(flow_cache_fifo.pop_front())
+		return pf
 	var k := _snap_index(maxi(base_tick, 0))
 	var mask: PackedByteArray = _snap_mask[k] if k >= 0 else map.nbr_mask
 	var ver: int = _snap_ver[k] if k >= 0 else map.version
@@ -1433,7 +1464,7 @@ func find_enemy(owner: int, x: int, y: int, radius: int, units_only: bool = fals
 							if d < best_d:
 								best_d = d
 								best = j
-						elif not units_only and d < best_bd:
+						elif not units_only and d < best_bd and e_type[j] != Defs.B_WALL:
 							best_bd = d
 							best_b = j
 				j = _coarse_next[j]
@@ -1716,6 +1747,8 @@ func _think_amove(i: int) -> void:
 		return
 	if not _scan_due(i, 4):
 		return
+	if _breach_wall(i):
+		return
 	var d: Dictionary = Defs.UNITS[e_type[i]]
 	var t := find_enemy(e_owner[i], e_x[i], e_y[i], int(d["los"]))
 	if t != NO_ID:
@@ -1780,6 +1813,13 @@ func _think_attack(i: int) -> void:
 			_set_idle(i)
 			nav_to(i, e_ax[i], e_ay[i], 500)
 			e_task[i] = TK_MOVE
+			return
+	if breaching.has(i) and _scan_due(i, 4):
+		var tx0 := e_x[t]
+		var ty0 := e_y[t]
+		if _breach_wall(i):
+			e_ax[i] = tx0
+			e_ay[i] = ty0
 			return
 	if e_mv[i] == MV_NONE or e_repath[i] <= tick:
 		e_repath[i] = tick + 8
@@ -1979,11 +2019,17 @@ func _think_build(i: int) -> void:
 		if _valid_entity(t) and e_state[t] == BS_ACTIVE and Defs.BUILDINGS[e_type[t]].has("src"):
 			e_task[i] = TK_GATHER
 			return
+		var nb := NO_ID
+		var nbd := 10 * Fx.ONE
 		for b in building_ids:
-			if e_alive[b] == 1 and e_owner[b] == e_owner[i] and e_state[b] == BS_FOUNDATION \
-					and dist_to(b, e_x[i], e_y[i]) < 10 * Fx.ONE:
-				e_target[i] = b
-				return
+			if e_alive[b] == 1 and e_owner[b] == e_owner[i] and e_state[b] == BS_FOUNDATION:
+				var bd := dist_to(b, e_x[i], e_y[i])
+				if bd < nbd:
+					nbd = bd
+					nb = b
+		if nb != NO_ID:
+			e_target[i] = nb
+			return
 		_set_idle(i)
 		return
 	var reach := e_radius[i] + 250
@@ -2082,6 +2128,24 @@ func _move_units() -> void:
 					var aim_y := o.goal_y
 					if goal_d > 2200:
 						var d1 := o.field.dir_at(tx, ty)
+						if d1 == FlowField.DIR_NONE and o.player >= 0 and not Defs.is_villager(e_type[i]):
+							# Walled off: soldiers route through enemy walls and
+							# break them down when they get there.
+							if o.breach == null:
+								var gtile := Vector2i(o.goal_x / Fx.ONE, o.goal_y / Fx.ONE)
+								o.breach = _get_flow(map.nearest_passable(gtile.x, gtile.y), tick - 1, o.player, true)
+							d1 = o.breach.dir_at(tx, ty)
+							if d1 != FlowField.DIR_NONE:
+								breaching[i] = true
+								var bx := tx + FlowField.DX[d1]
+								var by := ty + FlowField.DY[d1]
+								var d2b := o.breach.dir_at(bx, by)
+								aim_x = bx * Fx.ONE + Fx.HALF
+								aim_y = by * Fx.ONE + Fx.HALF
+								if d2b == d1:
+									aim_x += FlowField.DX[d1] * Fx.ONE
+									aim_y += FlowField.DY[d1] * Fx.ONE
+								d1 = FlowField.DIR_NONE
 						if d1 != FlowField.DIR_NONE:
 							var ax_t := tx + FlowField.DX[d1]
 							var ay_t := ty + FlowField.DY[d1]
@@ -2183,11 +2247,12 @@ func _move_units() -> void:
 
 		var nx := clampi(x + vx + px, 0, max_x)
 		var ny := clampi(y + vy + py, 0, max_y)
-		if map.passable_milli(nx, ny):
+		var own := e_owner[i]
+		if _pass_m(own, nx, ny):
 			pass
-		elif map.passable_milli(nx, y):
+		elif _pass_m(own, nx, y):
 			ny = y
-		elif map.passable_milli(x, ny):
+		elif _pass_m(own, x, ny):
 			nx = x
 		else:
 			nx = x
@@ -2206,8 +2271,189 @@ func _compute_path(i: int) -> PackedInt32Array:
 	var sy := e_y[i] / Fx.ONE
 	var gx := e_gx[i] / Fx.ONE
 	var gy := e_gy[i] / Fx.ONE
-	var p := SimNav.astar(map, sx, sy, gx, gy, gx, gy, 1800)
+	var own := e_owner[i]
+	var p := SimNav.astar(map, sx, sy, gx, gy, gx, gy, 1800, mask_for(own, false) if _has_gates(own) else PackedByteArray())
+	if p.is_empty() and not Defs.is_villager(e_type[i]) and not wall_tiles.is_empty():
+		p = SimNav.astar(map, sx, sy, gx, gy, gx, gy, 1800, mask_for(own, true))
+		if not p.is_empty():
+			breaching[i] = true
+			return p # no smoothing: line checks would refuse the walls
+	if _has_gates(own):
+		return p
 	return SimNav.smooth(map, e_x[i], e_y[i], p)
+
+
+# --- Walls and gates ------------------------------------------------------------
+
+## Lays a wall along `tiles` ([[x, y], ...], in order). Posts go at both ends
+## and every 4th tile; the stretches between posts can become gates.
+func _cmd_wall(player: int, members: Array[int], tiles: Array) -> void:
+	var builders: Array[int] = []
+	for id in members:
+		if Defs.is_villager(e_type[id]):
+			builders.append(id)
+	var d: Dictionary = Defs.BUILDINGS[Defs.B_WALL]
+	var pl := players[player]
+	if builders.is_empty() or int(d["age"]) > pl.age:
+		return
+	var line := next_wall_line
+	next_wall_line += 1
+	var n := mini(tiles.size(), Defs.WALL_MAX)
+	var placed: Array[int] = []
+	for k in n:
+		var t: Array = tiles[k]
+		var x := int(t[0])
+		var y := int(t[1])
+		if not map.passable(x, y):
+			continue
+		if not pl.can_afford(d["cost"]):
+			break
+		pl.pay(d["cost"])
+		var b := add_building(player, Defs.B_WALL, x, y, false)
+		if k == 0 or k == n - 1 or k % 4 == 0:
+			e_flags[b] = F_POST
+		else:
+			wall_seg[b] = line * 256 + (k - 1) / 4
+		placed.append(b)
+	if not placed.is_empty():
+		_cmd_help_build(player, builders, placed[0])
+
+
+## Turns the stretch of wall between two posts into a gate, or back.
+func _cmd_gate(player: int, e: int, on: bool) -> void:
+	if not _valid_entity(e) or e_owner[e] != player or e_type[e] != Defs.B_WALL or not wall_seg.has(e):
+		return
+	var seg: int = wall_seg[e]
+	for id: int in wall_seg.keys():
+		if wall_seg[id] == seg and e_alive[id] == 1 and e_state[id] == BS_ACTIVE:
+			var k := map.idx(e_tx[id], e_ty[id])
+			if on and not gate_tiles.has(k):
+				e_flags[id] |= F_GATE
+				gate_tiles[k] = player
+				map.terrain[k] = SimMap.T_GATE
+			elif not on and gate_tiles.has(k):
+				e_flags[id] &= ~F_GATE
+				gate_tiles.erase(k)
+				map.terrain[k] = SimMap.T_BUILDING
+				_eject_units(e_tx[id], e_ty[id], 1)
+	map.version += 1
+	events.append(["gate", e, 1 if on else 0])
+
+
+## The wall tiles of the segment `e` belongs to (just `e` for a post).
+func wall_segment(e: int) -> Array[int]:
+	var out: Array[int] = []
+	if not wall_seg.has(e):
+		out.append(e)
+		return out
+	var seg: int = wall_seg[e]
+	for id: int in wall_seg:
+		if wall_seg[id] == seg and e_alive[id] == 1:
+			out.append(id)
+	out.sort()
+	return out
+
+
+func _has_gates(p: int) -> bool:
+	if gate_tiles.is_empty():
+		return false
+	for k in gate_tiles:
+		if int(gate_tiles[k]) == p:
+			return true
+	return false
+
+
+## Walkable for player p: open ground, or p's own gates.
+func _pass_m(p: int, px: int, py: int) -> bool:
+	if px < 0 or py < 0:
+		return false
+	var tx := px / Fx.ONE
+	var ty := py / Fx.ONE
+	if map.passable(tx, ty):
+		return true
+	if gate_tiles.is_empty() or not map.in_bounds(tx, ty):
+		return false
+	return int(gate_tiles.get(map.idx(tx, ty), -1)) == p
+
+
+## Neighbor mask for player p: their gates open, and with `breach` every
+## enemy wall too (soldiers path through walls they will knock down).
+func mask_for(p: int, breach: bool) -> PackedByteArray:
+	var key := map.version * 16 + p * 2 + (1 if breach else 0)
+	if _mask_cache.has(key):
+		return _mask_cache[key]
+	var open := {}
+	for k in gate_tiles:
+		if int(gate_tiles[k]) == p:
+			open[k] = true
+	if breach:
+		for k in wall_tiles:
+			if is_enemy(p, e_owner[wall_tiles[k]]):
+				open[k] = true
+	var m := map.nbr_mask
+	if not open.is_empty():
+		m = m.duplicate()
+		var w := map.width
+		var h := map.height
+		var walkable := func(x: int, y: int) -> bool:
+			return map.passable(x, y) or (map.in_bounds(x, y) and open.has(y * w + x))
+		var todo := {}
+		for k in open:
+			var ox: int = k % w
+			var oy: int = k / w
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var x := ox + dx
+					var y := oy + dy
+					if x >= 0 and y >= 0 and x < w and y < h:
+						todo[y * w + x] = true
+		for t: int in todo:
+			var x: int = t % w
+			var y: int = t / w
+			var mask := 0
+			if walkable.call(x, y):
+				for d in 8:
+					var nx := x + FlowField.DX[d]
+					var ny := y + FlowField.DY[d]
+					if not walkable.call(nx, ny):
+						continue
+					if (d & 1) == 1 and (not walkable.call(nx, y) or not walkable.call(x, ny)):
+						continue
+					mask |= 1 << d
+			m[t] = mask
+	if _mask_cache.size() > 16:
+		_mask_cache.clear()
+	_mask_cache[key] = m
+	return m
+
+
+## A soldier routed through enemy walls attacks the wall in its way.
+func _breach_wall(i: int) -> bool:
+	if not breaching.has(i):
+		return false
+	var tx := e_x[i] / Fx.ONE
+	var ty := e_y[i] / Fx.ONE
+	var best := NO_ID
+	var best_d := 0x7FFFFFFF
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			if not map.in_bounds(tx + dx, ty + dy):
+				continue
+			var k := map.idx(tx + dx, ty + dy)
+			if wall_tiles.has(k):
+				var wid: int = wall_tiles[k]
+				if is_enemy(e_owner[i], e_owner[wid]) and e_hp[wid] > 0:
+					var d := dist_to(wid, e_x[i], e_y[i])
+					if d < best_d:
+						best_d = d
+						best = wid
+	if best == NO_ID or best_d > e_radius[i] + 700:
+		return false
+	e_task[i] = TK_ATTACK
+	e_target[i] = best
+	e_flags[i] = F_RESUME_AMOVE
+	e_mv[i] = MV_NONE
+	return true
 
 
 # --- Deaths & victory ---------------------------------------------------------
@@ -2227,6 +2473,11 @@ func _kill(i: int) -> void:
 		Defs.K_BUILDING:
 			var sz: int = Defs.BUILDINGS[e_type[i]]["size"]
 			map.set_rect(e_tx[i], e_ty[i], e_tx[i] + sz - 1, e_ty[i] + sz - 1, SimMap.T_GRASS)
+			if e_type[i] == Defs.B_WALL:
+				var wk := map.idx(e_tx[i], e_ty[i])
+				wall_tiles.erase(wk)
+				gate_tiles.erase(wk)
+				wall_seg.erase(i)
 			queues[i] = []
 			if garrison.has(i):
 				_eject_garrison(i)
@@ -2295,6 +2546,7 @@ func restore_runtime() -> void:
 	flow_cache.clear()
 	flow_cache_fifo.clear()
 	_inflight.clear()
+	_mask_cache.clear()
 	events.clear()
 	_setup_rail()
 	_rebuild_spatial()

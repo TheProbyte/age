@@ -381,6 +381,9 @@ const B_VILLAGE := 10
 const B_ARSENAL := 11
 const B_MARKET := 12
 const B_WELL_TOWER := 13
+const B_WALL := 14
+## Longest wall a single order can lay (tiles).
+const WALL_MAX := 40
 
 const BUILDINGS: Array[Dictionary] = [
 	{
@@ -445,9 +448,14 @@ const BUILDINGS: Array[Dictionary] = [
 		"age": 3, "trains": [], "socket": "well", "rr": 40,
 		"desc": "Draws Aether from a well. Aether powers special units and the Aether Surge.",
 	},
+	{
+		"name": "Palisade", "size": 1, "hp": 700, "cost": [0, 8, 0], "time": 30, "pop": 0,
+		"age": 1, "trains": [], "rr": 50, "wall": true,
+		"desc": "Wall, laid as a line (8 wood per tile). Select a stretch between two posts to turn it into a gate.",
+	},
 ]
 ## Buildings a Settler can construct, in command-card order.
-const BUILD_MENU: Array[int] = [B_HOUSE, B_MILL, B_BARRACKS, B_MARKET, B_OUTPOST, B_LODGE, B_STATION,
+const BUILD_MENU: Array[int] = [B_HOUSE, B_MILL, B_BARRACKS, B_MARKET, B_OUTPOST, B_WALL, B_LODGE, B_STATION,
 	B_PLANTATION, B_STABLE, B_ARSENAL, B_FOUNDRY, B_WELL_TOWER]
 
 # --- Technologies ---------------------------------------------------------------
@@ -557,6 +565,8 @@ const TECHS: Array[Dictionary] = [
 		"buff": {"tags": 0, "unit": U_K_OX_GUN, "hp": 20, "atk": 20}, "desc": "War-Ox Guns +20% HP and attack"},
 	{"name": "Guard War-Ox Guns", "at": B_FOUNDRY, "unit": U_K_OX_GUN, "age": 3, "requires": 50, "cost": [0, 300, 400], "time": 300,
 		"buff": {"tags": 0, "unit": U_K_OX_GUN, "hp": 25, "atk": 25}, "desc": "War-Ox Guns +25% HP and attack"},
+	{"name": "Stone Walls", "at": B_TOWN_HALL, "age": 2, "cost": [0, 200, 200], "time": 300,
+		"bstat": {"types": [B_WALL], "hp": 150, "atk": 0}, "walls": true, "desc": "Palisades become stone walls: +150% HP"},
 ]
 ## Tech indices that make a unit line "Veteran" / "Guard" (for visuals).
 const TECH_VET_INF := 0

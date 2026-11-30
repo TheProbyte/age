@@ -12,7 +12,7 @@ const WORLD_FIELDS: Array[String] = [
 	"e_alive", "e_kind", "e_owner", "e_type", "e_x", "e_y", "e_hp", "e_maxhp", "e_task", "e_mv",
 	"e_state", "e_flags", "e_target", "e_tx", "e_ty", "e_cd", "e_order", "e_gx", "e_gy", "e_reach",
 	"e_ax", "e_ay", "e_prog", "e_repath", "e_radius", "e_stance",
-	"paths", "path_i", "queues", "rally", "repeat", "town_halls", "node_ids", "building_ids", "treasure_ids",
+	"paths", "path_i", "queues", "rally", "repeat", "wall_tiles", "gate_tiles", "wall_seg", "next_wall_line", "breaching", "town_halls", "node_ids", "building_ids", "treasure_ids",
 	"socket_ids", "treasure_guards", "lodge_tribe", "village_tribe", "garrison", "garrison_prev",
 	"rail_level", "next_order_id", "pending", "_seq", "_deferred", "_snap_mask", "_snap_ver", "_snap_tick",
 	"vis", "explored", "seen_buildings",
@@ -56,7 +56,10 @@ static func capture(w: SimWorld, ais: Array, extra: Dictionary = {}) -> Dictiona
 	var orders := {}
 	for oid in w.orders:
 		var o: SimWorld.MoveOrder = w.orders[oid]
-		orders[oid] = [o.goal_x, o.goal_y, o.arrive_r, o.refs, o.field.goal, o.field.dir, o.field.version]
+		var od := [o.goal_x, o.goal_y, o.arrive_r, o.refs, o.field.goal, o.field.dir, o.field.version, o.player]
+		if o.breach != null:
+			od.append_array([o.breach.goal, o.breach.dir, o.breach.version])
+		orders[oid] = od
 	wd["orders"] = orders
 	d["world"] = wd
 	var pls: Array = []
@@ -113,6 +116,17 @@ static func restore(d: Dictionary) -> Dictionary:
 		f.height = m.height
 		f.ready = true
 		o.field = f
+		if od.size() > 7:
+			o.player = int(od[7])
+		if od.size() > 10:
+			var bf := FlowField.new()
+			bf.goal = od[8]
+			bf.dir = od[9]
+			bf.version = od[10]
+			bf.width = m.width
+			bf.height = m.height
+			bf.ready = true
+			o.breach = bf
 		w.orders[o.id] = o
 	w.restore_runtime()
 	var ais: Array = []

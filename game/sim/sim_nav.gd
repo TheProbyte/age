@@ -66,10 +66,10 @@ static func _heap_pop(h: Array[int]) -> int:
 ## the first step to the goal, or an empty array if not found within
 ## `max_exp` expansions.
 static func astar(map: SimMap, sx: int, sy: int, rx0: int, ry0: int, rx1: int, ry1: int,
-		max_exp: int = 2500) -> PackedInt32Array:
+		max_exp: int = 2500, p_mask: PackedByteArray = PackedByteArray()) -> PackedInt32Array:
 	var w := map.width
 	var n := w * map.height
-	var mask := map.nbr_mask
+	var mask := map.nbr_mask if p_mask.is_empty() else p_mask
 	var g := PackedInt32Array()
 	g.resize(n)
 	g.fill(0x7FFFFFFF)

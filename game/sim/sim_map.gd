@@ -9,6 +9,7 @@ const T_ROCK := 2
 const T_BUILDING := 3
 const T_NODE := 4 ## blocked by a resource node (berry bush, mine)
 const T_WATER := 5
+const T_GATE := 6 ## a gate: open to its owner only (see SimWorld.gate_tiles)
 
 const BIOME_VERDANT := 0
 const BIOME_PRAIRIE := 1

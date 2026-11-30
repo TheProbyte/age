@@ -29,6 +29,7 @@ func _init() -> void:
 	_test_kossar()
 	_test_systems()
 	_test_hunting()
+	_test_walls()
 	_test_save_load()
 	_test_determinism()
 	if not _quick:
@@ -709,3 +710,135 @@ func _count_units(w: SimWorld, p: int, ut: int) -> int:
 		if w.e_alive[i] == 1 and w.e_kind[i] == Defs.K_UNIT and w.e_owner[i] == p and w.e_type[i] == ut:
 			n += 1
 	return n
+
+
+## A clear square of side n (all grass), searched outward from (cx, cy).
+func _open_square(w: SimWorld, cx: int, cy: int, n: int) -> Vector2i:
+	for r in range(0, 40):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				var ok := true
+				for y in range(cy + dy, cy + dy + n):
+					for x in range(cx + dx, cx + dx + n):
+						if not w.map.passable(x, y):
+							ok = false
+							break
+					if not ok:
+						break
+				if ok:
+					return Vector2i(cx + dx, cy + dy)
+	return Vector2i(-1, -1)
+
+
+func _ring_tiles(o: Vector2i, n: int) -> Array:
+	# Perimeter of an n x n square, in walking order.
+	var t: Array = []
+	for x in range(o.x, o.x + n):
+		t.append([x, o.y])
+	for y in range(o.y + 1, o.y + n):
+		t.append([o.x + n - 1, y])
+	for x in range(o.x + n - 2, o.x - 1, -1):
+		t.append([x, o.y + n - 1])
+	for y in range(o.y + n - 2, o.y, -1):
+		t.append([o.x, y])
+	return t
+
+
+func _test_walls() -> void:
+	print("Walls and gates")
+	var w := _world(7)
+	var pl := w.players[0]
+	pl.res = [5000 * Fx.ONE, 5000 * Fx.ONE, 5000 * Fx.ONE]
+	var vills := _units_of(w, 0, Defs.U_VILLAGER)
+	var mid := Vector2i(w.map.width / 2, w.map.height / 2)
+	var o := _open_square(w, mid.x - 6, mid.y - 6, 13)
+	check(o.x >= 0, "found open ground for a walled square")
+	# Lay a straight wall first: posts and segments.
+	var line: Array = []
+	for x in range(o.x + 2, o.x + 11):
+		line.append([x, o.y + 1])
+	var w0 := pl.res[1]
+	w.queue_command({"t": "wall", "p": 0, "u": [vills[0]], "tiles": line}, w.tick)
+	_run(w, 2)
+	var placed: Array[int] = []
+	for t: Array in line:
+		var k := w.map.idx(int(t[0]), int(t[1]))
+		if w.wall_tiles.has(k):
+			placed.append(w.wall_tiles[k])
+	check(placed.size() == 9, "a 9-tile wall line is laid (%d)" % placed.size())
+	check((w0 - pl.res[1]) / Fx.ONE == 9 * 8, "walls cost 8 wood a tile")
+	var posts := 0
+	for b in placed:
+		if w.e_flags[b] & SimWorld.F_POST:
+			posts += 1
+	check(posts == 3, "posts at both ends and every 4th tile (%d)" % posts)
+	check(w.wall_segment(placed[1]).size() == 3, "the stretch between two posts is one segment")
+	_run(w, 9 * 32 + 500)
+	var built := 0
+	for b in placed:
+		if w.e_alive[b] == 1 and w.e_state[b] == SimWorld.BS_ACTIVE:
+			built += 1
+	check(built == 9, "one Settler builds the whole line, tile after tile (%d)" % built)
+	for b in placed:
+		w._kill(b)
+	w._cleanup_dead()
+	# A finished ring of wall around a pen, with one unit of each side.
+	var ring := _ring_tiles(Vector2i(o.x + 2, o.y + 2), 9)
+	w.queue_command({"t": "wall", "p": 0, "u": [vills[0]], "tiles": ring}, w.tick)
+	_run(w, 2)
+	var ring_ids: Array[int] = []
+	for t: Array in ring:
+		var k := w.map.idx(int(t[0]), int(t[1]))
+		if w.wall_tiles.has(k):
+			var b: int = w.wall_tiles[k]
+			ring_ids.append(b)
+			w.e_state[b] = SimWorld.BS_ACTIVE
+			w.e_hp[b] = w.e_maxhp[b]
+	check(ring_ids.size() == ring.size(), "the ring is complete (%d tiles)" % ring_ids.size())
+	var inside := Vector2i(o.x + 6, o.y + 6)
+	var outside := Vector2i(o.x + 6, o.y + 14)
+	var mine := w.add_unit(0, Defs.U_FUSILIER, inside.x * Fx.ONE + Fx.HALF, inside.y * Fx.ONE + Fx.HALF)
+	w.queue_command({"t": "move", "p": 0, "u": [mine], "x": outside.x * Fx.ONE, "y": outside.y * Fx.ONE}, w.tick)
+	_run(w, 120)
+	check(w.e_y[mine] / Fx.ONE < o.y + 11, "a closed wall keeps units in")
+	# Make a gate on the south side and walk out through it.
+	var south := w.wall_tiles[w.map.idx(o.x + 5, o.y + 10)] as int
+	w.queue_command({"t": "gate", "p": 0, "e": south}, w.tick)
+	_run(w, 2)
+	check(w.e_flags[south] & SimWorld.F_GATE and w.wall_segment(south).size() == 3, "the stretch between posts became a gate")
+	w.queue_command({"t": "move", "p": 0, "u": [mine], "x": outside.x * Fx.ONE, "y": outside.y * Fx.ONE}, w.tick)
+	_run(w, 160)
+	check(w.e_y[mine] / Fx.ONE >= o.y + 11, "your units walk through your gate (y=%d)" % (w.e_y[mine] / Fx.ONE))
+	# The enemy can't use it: a plain move stops outside.
+	var foe := w.add_unit(1, Defs.U_FUSILIER, outside.x * Fx.ONE + Fx.HALF, (outside.y + 2) * Fx.ONE + Fx.HALF)
+	w.e_stance[foe] = Defs.ST_STAND
+	w.queue_command({"t": "move", "p": 1, "u": [foe], "x": inside.x * Fx.ONE, "y": inside.y * Fx.ONE}, w.tick)
+	_run(w, 160)
+	check(w.e_y[foe] / Fx.ONE > o.y + 10, "enemies can't walk through your gate")
+	# Close it again; then an enemy attack-move breaks through the wall.
+	w.queue_command({"t": "gate", "p": 0, "e": south, "on": 0}, w.tick)
+	_run(w, 2)
+	check(not (w.e_flags[south] & SimWorld.F_GATE) and not w.gate_tiles.has(w.map.idx(o.x + 5, o.y + 10)), "the gate turns back into wall")
+	w._kill(mine)
+	var army: Array[int] = []
+	for k in 4:
+		army.append(w.add_unit(1, Defs.U_PIKEGUARD, (outside.x + k - 2) * Fx.ONE + Fx.HALF, (outside.y + 3) * Fx.ONE + Fx.HALF))
+	w.queue_command({"t": "move", "p": 1, "u": army, "x": inside.x * Fx.ONE + Fx.HALF, "y": inside.y * Fx.ONE + Fx.HALF, "am": 1}, w.tick)
+	var walls0 := ring_ids.size()
+	var got_in := false
+	for _s in 60:
+		_run(w, 20)
+		for a in army:
+			if w.e_alive[a] == 1 and absi(w.e_x[a] / Fx.ONE - inside.x) <= 3 and absi(w.e_y[a] / Fx.ONE - inside.y) <= 3:
+				got_in = true
+		if got_in:
+			break
+	var left := 0
+	for b in ring_ids:
+		if w.e_alive[b] == 1:
+			left += 1
+	check(left < walls0, "attackers knock down part of the wall (%d of %d left)" % [left, walls0])
+	check(got_in, "and get inside")
+	# Units on auto-attack ignore walls.
+	check(w.find_enemy(1, w.e_x[ring_ids[0]], w.e_y[ring_ids[0]], 2000) == SimWorld.NO_ID or w.e_type[w.find_enemy(1, w.e_x[ring_ids[0]], w.e_y[ring_ids[0]], 2000)] != Defs.B_WALL,
+		"idle units don't auto-target walls")
