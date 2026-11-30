@@ -1,6 +1,6 @@
 # Godot
 game/.godot/
-*.import
+# Import settings (*.import) are committed: they hold mipmaps, SVG scale etc.
 export_credentials.cfg
 # Builds & signing
 build/
