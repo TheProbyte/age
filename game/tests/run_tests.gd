@@ -84,8 +84,8 @@ func _test_fx() -> void:
 	check(ok, "isqrt exact floor")
 	check(Fx.length(3000, 4000) == 5000, "length 3-4-5")
 	check(Fx.hash_mix(0, -1) == Fx.hash_mix(0, 0xFFFFFFFF), "hash masks negatives")
-	check(Defs.mult_vs(Defs.UNITS[Defs.U_FUSILIER]["mult"], Defs.UNITS[Defs.U_CUIRASSIER]["tags"]) == 200,
-		"Fusilier x2 vs Cuirassier")
+	check(Defs.mult_vs(Defs.UNITS[Defs.U_FUSILIER]["mult"], Defs.UNITS[Defs.U_CUIRASSIER]["tags"]) == 250,
+		"Fusilier x2.5 vs Cuirassier")
 	check(Defs.mult_vs(Defs.UNITS[Defs.U_CHASSEUR]["mult"], Defs.UNITS[Defs.U_DRAGOON]["tags"]) == 60,
 		"Chasseur x0.6 vs cavalry")
 
@@ -925,6 +925,34 @@ func _test_work_spots() -> void:
 	_run(w, 20)
 	check(w.players[0].res[Defs.R_GOLD] - g0 >= vills.size() * 20 * 40, "all of them are mining")
 
+	# Ten Settlers sent to one deer don't all crowd it: once its spots are
+	# taken, the rest move on to other deer nearby.
+	var wd := _world(7)
+	var deer := -1
+	var hall_d := wd._first_hall(0)
+	var dd := 1 << 30
+	for n in wd.node_ids:
+		if wd.e_type[n] == Defs.N_DEER and wd.dist_to(n, wd.e_x[hall_d], wd.e_y[hall_d]) < dd:
+			dd = wd.dist_to(n, wd.e_x[hall_d], wd.e_y[hall_d])
+			deer = n
+	var hunters: Array[int] = []
+	for k in 10:
+		hunters.append(wd.add_unit(0, Defs.U_VILLAGER, wd.e_x[deer] + (k % 5 - 2) * 500, wd.e_y[deer] + 2500 + (k / 5) * 500))
+	wd.queue_command({"t": "gather", "p": 0, "u": hunters, "e": deer}, wd.tick)
+	_run(wd, 500)
+	var on_first := 0
+	var targets := {}
+	var food0 := wd.players[0].res[Defs.R_FOOD]
+	for hid in hunters:
+		if wd.e_target[hid] == deer:
+			on_first += 1
+		if wd.e_task[hid] == SimWorld.TK_GATHER:
+			targets[wd.e_target[hid]] = true
+	check(on_first <= 5, "at most 5 Settlers on one deer (%d)" % on_first)
+	check(targets.size() >= 2, "the rest spread to other deer (%d sources)" % targets.size())
+	_run(wd, 100)
+	check(wd.players[0].res[Defs.R_FOOD] - food0 > 10 * 1000 * 3, "and they all bring in food (+%d)" % ((wd.players[0].res[Defs.R_FOOD] - food0) / Fx.ONE))
+
 	# Fields: ten farmers per Mill; the rest move on to a second Mill.
 	var hall2 := w._first_hall(0)
 	var s0 := w.map.starts[0]
@@ -971,6 +999,16 @@ func _test_formations() -> void:
 	_run(w, 40)
 	var lead := Fx.length(w.e_x[army[6]] - w.e_x[army[0]], w.e_y[army[6]] - w.e_y[army[0]])
 	check(lead < 3000, "cavalry keeps pace with the infantry (%d apart)" % lead)
+	# On the way they hold the formation's shape around the marching point.
+	check(od.marching, "the group marches as one (formed up first)")
+	var in_place := 0
+	for id in army:
+		var sp2: Vector2i = od.slots[id]
+		if Fx.length(od.ax + sp2.x - od.goal_x - w.e_x[id], od.ay + sp2.y - od.goal_y - w.e_y[id]) < 1500:
+			in_place += 1
+	check(in_place * 10 >= army.size() * 7, "most keep their place in the formation while marching (%d of %d)" % [in_place, army.size()])
+	var travelled := Fx.length(od.ax - base.x, od.ay - base.y)
+	check(travelled > 2 * Fx.ONE, "and the formation is on its way (%d milli-tiles)" % travelled)
 	_run(w, 400)
 	var at_slot := 0
 	for id in army:

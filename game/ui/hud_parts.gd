@@ -445,3 +445,39 @@ class _Link:
 		var w := f.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var y := size.y * 0.5 + f.get_descent(fs) + k
 		draw_line(Vector2((size.x - w) * 0.5, y), Vector2((size.x + w) * 0.5, y), Color("5a3a1a"), maxf(1.0, k * 0.7))
+
+
+## A health / progress bar with its numbers centred in it exactly.
+class HpBar:
+	extends Control
+	var frac := 1.0
+	var text := ""
+	var fill := Color("6f9a4a")
+	var font_size := 14
+
+	func _init(p_font: int = 14) -> void:
+		font_size = p_font
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func set_bar(p_frac: float, p_text: String, p_fill: Color) -> void:
+		if is_equal_approx(p_frac, frac) and p_text == text and p_fill == fill:
+			return
+		frac = clampf(p_frac, 0.0, 1.0)
+		text = p_text
+		fill = p_fill
+		queue_redraw()
+
+	func _draw() -> void:
+		var r := Rect2(Vector2.ZERO, size)
+		var rad := minf(4.0, r.size.y * 0.3)
+		FrontEnd.fill(self, r, rad, Color("120c08"), Color("3a2c1c"), 1.0)
+		if frac > 0.0:
+			FrontEnd.fill(self, Rect2(Vector2(1, 1), Vector2((r.size.x - 2) * frac, r.size.y - 2)), rad, fill)
+		if text != "":
+			var f := T.bold_font()
+			# Outline first so the numbers read on any fill colour.
+			var asc := f.get_ascent(font_size)
+			var desc := f.get_descent(font_size)
+			var y := (r.size.y - (asc + desc)) * 0.5 + asc
+			draw_string_outline(f, Vector2(0, y), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, font_size, 4, Color(0, 0, 0, 0.75))
+			draw_string(f, Vector2(0, y), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, font_size, T.CREAM)

@@ -25,6 +25,8 @@ var _bufs: Array[PackedFloat32Array] = []
 var _caps: PackedInt32Array = PackedInt32Array()
 var _counts: PackedInt32Array = PackedInt32Array()
 var _ring_mm: MultiMesh
+var _mark_mm: MultiMesh ## chevrons over selected units
+var _brk_mm: MultiMesh ## corner brackets round selected buildings / resources
 var _disc_mm: MultiMesh ## soft team-colored disc under every unit
 var _bar_mm: MultiMesh
 var _prev_x := PackedInt32Array()
@@ -149,6 +151,34 @@ func setup(p_world: SimWorld) -> void:
 	rmi.multimesh = _ring_mm
 	rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(rmi)
+
+	var mark := QuadMesh.new()
+	mark.size = Vector2(1.0, 1.0)
+	var mark_mat := ShaderMaterial.new()
+	mark_mat.shader = load("res://view/sel_marker.gdshader")
+	mark.surface_set_material(0, mark_mat)
+	_mark_mm = MultiMesh.new()
+	_mark_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_mark_mm.use_colors = true
+	_mark_mm.mesh = mark
+	var mkmi := MultiMeshInstance3D.new()
+	mkmi.multimesh = _mark_mm
+	mkmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mkmi.sorting_offset = 101.0
+	add_child(mkmi)
+	var brk := PlaneMesh.new()
+	brk.size = Vector2(1.0, 1.0)
+	var brk_mat := ShaderMaterial.new()
+	brk_mat.shader = load("res://view/sel_brackets.gdshader")
+	brk.surface_set_material(0, brk_mat)
+	_brk_mm = MultiMesh.new()
+	_brk_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_brk_mm.use_colors = true
+	_brk_mm.mesh = brk
+	var bkmi := MultiMeshInstance3D.new()
+	bkmi.multimesh = _brk_mm
+	bkmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(bkmi)
 
 	var disc_mat := StandardMaterial3D.new()
 	disc_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -282,6 +312,10 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 	_counts.fill(0)
 
 	var ring_buf := PackedFloat32Array()
+	var mark_buf := PackedFloat32Array()
+	var brk_buf := PackedFloat32Array()
+	var marks := 0
+	var brks := 0
 	var disc_buf := PackedFloat32Array()
 	var discs := 0
 	var bar_buf := PackedFloat32Array()
@@ -383,8 +417,9 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 				_append_ring(disc_buf, p * Vector3(1, 0, 1) + Vector3(0, 0.02, 0), rad * 0.95, tc)
 				discs += 1
 			if sel:
-				_append_ring(ring_buf, p + Vector3(0, 0.03, 0), rad, _team_ring(w.e_owner[i]))
-				rings += 1
+				# A chevron above the health bar, not a ring on the ground.
+				_append_ring(mark_buf, p + Vector3(0, 2.0 if rad > 0.4 else 1.75, 0), 0.62 if rad > 0.4 else 0.52, _team_ring(w.e_owner[i]))
+				marks += 1
 			if sel or w.e_hp[i] < w.e_maxhp[i]:
 				_append_bar(bar_buf, p + Vector3(0, 1.45 if rad > 0.4 else 1.25, 0), 0.7 if rad > 0.4 else 0.55,
 					float(w.e_hp[i]) / float(w.e_maxhp[i]), 0.0)
@@ -398,8 +433,10 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 			var sz: float = float(Defs.BUILDINGS[w.e_type[i]]["size"])
 			var bp := Vector3(w.e_x[i] / 1000.0, 0, w.e_y[i] / 1000.0)
 			if sel_b:
-				_append_ring(ring_buf, bp + Vector3(0, 0.04, 0), sz * 0.75, _team_ring(w.e_owner[i]))
-				rings += 1
+				_append_ring(brk_buf, bp + Vector3(0, 0.05, 0), sz + 0.9, _team_ring(w.e_owner[i]))
+				brks += 1
+				_append_ring(mark_buf, bp + Vector3(0, sz * 0.55 + 3.1, 0), 0.8, _team_ring(w.e_owner[i]))
+				marks += 1
 			var found := w.e_state[i] == SimWorld.BS_FOUNDATION
 			if sel_b or found or w.e_hp[i] < w.e_maxhp[i]:
 				var frac := float(w.e_hp[i]) / float(w.e_maxhp[i])
@@ -409,8 +446,8 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 				bars += 1
 		elif (kind == Defs.K_RESOURCE or kind == Defs.K_TREASURE) and selected.has(i):
 			var rp := Vector3(w.e_x[i] / 1000.0, 0.04, w.e_y[i] / 1000.0)
-			_append_ring(ring_buf, rp, w.e_radius[i] / 1000.0 * 1.3 + 0.3, Color(1, 1, 1))
-			rings += 1
+			_append_ring(brk_buf, rp, w.e_radius[i] / 1000.0 * 2.6 + 0.6, Color(1, 0.95, 0.8))
+			brks += 1
 
 	# Fallen units tip over and sink into the ground.
 	var keep: Array = []
@@ -443,6 +480,8 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 		_mm[t].buffer = _bufs[t]
 		_mm[t].visible_instance_count = _counts[t]
 	_set_mm(_ring_mm, ring_buf, rings)
+	_set_mm(_mark_mm, mark_buf, marks)
+	_set_mm(_brk_mm, brk_buf, brks)
 	_set_mm(_disc_mm, disc_buf, discs)
 	_set_mm(_bar_mm, bar_buf, bars)
 
@@ -459,8 +498,8 @@ func _set_mm(mm: MultiMesh, buf: PackedFloat32Array, n: int) -> void:
 
 func _team_ring(owner: int) -> Color:
 	if owner == 0:
-		return Color(1.0, 0.92, 0.45)
-	return Color(1.0, 0.45, 0.35)
+		return Color(1.0, 0.72, 0.18)
+	return Color(0.95, 0.25, 0.18)
 
 
 func _append_ring(buf: PackedFloat32Array, p: Vector3, r: float, col: Color) -> void:

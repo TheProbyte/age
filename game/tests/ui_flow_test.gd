@@ -303,6 +303,26 @@ func _run() -> void:
 	m.hud.show_settings(false)
 	check(m.hud.dialog_open() and m.hud.game_paused(), "settings dialog opens paused")
 	m.hud.close_dialog()
+	# Dragging the pause sheet down resumes (touch layouts use sheets).
+	if not m.hud._desktop:
+		m.hud.show_pause_menu()
+		await _frames(3)
+		var sheet: Control = m.hud._sheet_slide.get_child(0)
+		var press := InputEventMouseButton.new()
+		press.button_index = MOUSE_BUTTON_LEFT
+		press.pressed = true
+		press.global_position = Vector2(300, 600)
+		m.hud._sheet_drag(press, m.hud._sheet_slide, sheet)
+		var drag := InputEventMouseMotion.new()
+		drag.button_mask = MOUSE_BUTTON_MASK_LEFT
+		drag.global_position = Vector2(300, 600 + sheet.size.y * 0.6)
+		m.hud._sheet_drag(drag, m.hud._sheet_slide, sheet)
+		var rel := press.duplicate()
+		rel.pressed = false
+		rel.global_position = drag.global_position
+		m.hud._sheet_drag(rel, m.hud._sheet_slide, sheet)
+		await _frames(30)
+		check(not m.hud.dialog_open() and not m.hud.game_paused(), "dragging the pause sheet down resumes")
 	# The end screen and the war-table front end.
 	m.hud.show_game_over(true, {"time": "1:00", "kills": 3, "losses": 1, "gathered": 1200, "enemy": "Kossar Hosts"})
 	check(m.hud.dialog_open(), "the end screen opens")
@@ -321,6 +341,7 @@ func _run() -> void:
 	await _frames(2)
 	check(began[0] and not m.hud.front_end_open(), "Begin Campaign starts the match and leaves the table")
 	m.hud.start_game.connect(m._start)
+	check(AudioManager.inst != null and AudioManager.inst._music.size() == 6, "all six music pieces load")
 	# Autosave round-trips through the scene's own save path.
 	var data: Dictionary = SaveGame.capture(w, [m.ai])
 	var r: Dictionary = SaveGame.restore(bytes_to_var(var_to_bytes(data)))

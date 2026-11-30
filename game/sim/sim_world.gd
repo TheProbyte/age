@@ -64,6 +64,13 @@ class MoveOrder:
 	var speed := 0 ## march speed (slowest member), 0 = everyone at their own pace
 	var front_d := 0 ## distance to goal of the leading member last tick
 	var front_next := 0x7FFFFFFF
+	## Marching together: a point that walks the path at the group's pace;
+	## each member keeps its formation offset from it (slot - goal).
+	var marching := false
+	var ax := 0
+	var ay := 0
+	var mspeed := 0
+	var wait := 0 ## ticks the march has waited for stragglers
 
 
 class Player:
@@ -2015,6 +2022,18 @@ func _think_gather(i: int) -> void:
 			_set_idle(i)
 			return
 		e_target[i] = other
+	var tgt2 := e_target[i]
+	if tgt2 != NO_ID and e_kind[tgt2] == Defs.K_RESOURCE \
+			and not (work_spot.has(i) and int((work_spot[i] as Array)[0]) == tgt2) \
+			and workers_on(tgt2) >= _spot_count(tgt2):
+		# Every spot here is taken: move on to the nearest source of the
+		# same kind with room, rather than crowding in.
+		var other := _node_with_room(i, src, tgt2)
+		if other != NO_ID:
+			e_target[i] = other
+			work_spot.erase(i)
+			e_mv[i] = MV_NONE
+			return
 	if e_target[i] != NO_ID and _go_to_spot(i, e_target[i]):
 		return
 	if dist > reach:
@@ -2123,6 +2142,22 @@ func _field_with_room(i: int, src: int, skip: int) -> int:
 			if d < best_d:
 				best_d = d
 				best = b
+	return best
+
+
+## The nearest node of the same kind (within 14 tiles) with a free work spot.
+func _node_with_room(i: int, src: int, skip: int) -> int:
+	var best := NO_ID
+	var best_d := 14 * Fx.ONE
+	for n in node_ids:
+		if n == skip or e_alive[n] == 0 or e_prog[n] <= 0:
+			continue
+		if int(Defs.NODES[e_type[n]]["src"]) != src:
+			continue
+		var d := dist_to(n, e_x[i], e_y[i])
+		if d < best_d and workers_on(n) < _spot_count(n):
+			best_d = d
+			best = n
 	return best
 
 
@@ -2364,7 +2399,19 @@ func _move_units() -> void:
 						speed = mini(speed, o.speed)
 					var aim_x := slot.x
 					var aim_y := slot.y
-					if goal_d > 2200:
+					var follow := false
+					if o.marching and slotted:
+						# Keep station on the marching point.
+						var px := o.ax + slot.x - o.goal_x
+						var py := o.ay + slot.y - o.goal_y
+						var pd := Fx.length(px - x, py - y)
+						if pd < 4 * Fx.ONE and map.passable_milli(px, py):
+							follow = true
+							aim_x = px
+							aim_y = py
+							speed = Defs.UNITS[e_type[i]]["speed"]
+							goal_d = pd
+					if goal_d > 2200 and not follow:
 						var d1 := o.field.dir_at(tx, ty)
 						if d1 == FlowField.DIR_NONE and o.player >= 0 and not wall_tiles.is_empty() \
 								and not Defs.is_villager(e_type[i]) and Vector2i(tx, ty) != o.field.goal:
@@ -2513,6 +2560,64 @@ func _move_units() -> void:
 		var oo: MoveOrder = orders[oid]
 		oo.front_d = oo.front_next
 		oo.front_next = 0x7FFFFFFF
+		if oo.marching:
+			_advance_march(oid, oo)
+
+
+## Moves a formation's marching point one tick along the path. It waits
+## (up to 4 s) while too many members are out of place, so the group forms
+## up first and stays together on the way.
+func _advance_march(oid: int, o: MoveOrder) -> void:
+	var n := 0
+	var lag := 0
+	for id: int in o.slots:
+		if e_alive[id] == 0 or e_order[id] != oid:
+			continue
+		if e_task[id] == TK_ATTACK and e_flags[id] & F_RESUME_AMOVE:
+			# Contact: the formation breaks up to fight, as in AoE.
+			o.marching = false
+			return
+		if e_mv[id] != MV_ORDER:
+			continue
+		n += 1
+		var s: Vector2i = o.slots[id]
+		if Fx.length(o.ax + s.x - o.goal_x - e_x[id], o.ay + s.y - o.goal_y - e_y[id]) > 1500:
+			lag += 1
+	if n == 0:
+		o.marching = false
+		return
+	var step := o.mspeed
+	if lag * 3 > n and o.wait < 40:
+		o.wait += 1
+		step = o.mspeed / 4
+	elif o.wait > 0 and lag * 3 <= n:
+		o.wait -= 1
+	var gd := Fx.length(o.goal_x - o.ax, o.goal_y - o.ay)
+	if gd <= step:
+		o.ax = o.goal_x
+		o.ay = o.goal_y
+		o.marching = false
+		return
+	var tx := o.ax / Fx.ONE
+	var ty := o.ay / Fx.ONE
+	var aim_x := o.goal_x
+	var aim_y := o.goal_y
+	var d1 := o.field.dir_at(tx, ty)
+	if d1 != FlowField.DIR_NONE:
+		var ax_t := tx + FlowField.DX[d1]
+		var ay_t := ty + FlowField.DY[d1]
+		var d2 := o.field.dir_at(ax_t, ay_t)
+		if d2 == d1:
+			ax_t += FlowField.DX[d2]
+			ay_t += FlowField.DY[d2]
+		aim_x = ax_t * Fx.ONE + Fx.HALF
+		aim_y = ay_t * Fx.ONE + Fx.HALF
+	var dx := aim_x - o.ax
+	var dy := aim_y - o.ay
+	var dl := Fx.length(dx, dy)
+	if dl > 0:
+		o.ax += dx * mini(step, dl) / dl
+		o.ay += dy * mini(step, dl) / dl
 
 
 func _compute_path(i: int) -> PackedInt32Array:
@@ -2646,6 +2751,13 @@ func _form_up(o: MoveOrder, player: int, members: Array[int]) -> void:
 			wx = t.x * Fx.ONE + Fx.HALF
 			wy = t.y * Fx.ONE + Fx.HALF
 		o.slots[id] = Vector2i(wx, wy)
+	# Long moves: form up where the group stands, then march as one.
+	if o.slots.size() >= 2 and Fx.length(o.goal_x - cx, o.goal_y - cy) > 6 * Fx.ONE:
+		o.marching = true
+		o.ax = cx
+		o.ay = cy
+		o.mspeed = slow
+		o.wait = 0
 
 
 # --- Walls and gates ------------------------------------------------------------

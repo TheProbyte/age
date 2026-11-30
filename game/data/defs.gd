@@ -75,8 +75,13 @@ static func batch_size(ut: int) -> int:
 
 
 ## Training time for a batch: a full batch is quicker per head.
+## Training time for a group of n. A unit with "group_time" trains its whole
+## usual group in that time (Settlers: three in 25 s).
 static func batch_time(ut: int, n: int) -> int:
-	var t := int(UNITS[ut]["time"])
+	var d: Dictionary = UNITS[ut]
+	if d.has("group_time") and n == batch_size(ut):
+		return int(d["group_time"])
+	var t := int(d["time"])
 	return t if n <= 1 else t * n * 4 / 5
 
 const GAIA := 255 ## neutral: resources, native villages
@@ -180,7 +185,7 @@ const U_STORM_RIDER := 24
 const UNITS: Array[Dictionary] = [
 	{
 		"name": "Settler", "short": "Settler", "tags": T_VILLAGER, "hp": 150,
-		"speed": 185, "radius": 260, "cost": [100, 0, 0], "pop": 1, "time": 250,
+		"speed": 185, "radius": 260, "cost": [100, 0, 0], "pop": 1, "time": 105, "group_time": 250,
 		"atk": 6, "rng": 0, "cd": 15, "mdmg": 6, "mult": {T_BUILDING: 50},
 		"rr": 0, "mr": 0, "los": 7000, "age": 1,
 		"desc": "Gathers resources and constructs buildings.",
@@ -188,7 +193,7 @@ const UNITS: Array[Dictionary] = [
 	{
 		"name": "Fusilier", "short": "Fusilier", "tags": T_LINE | T_INFANTRY | T_MILITARY,
 		"hp": 160, "speed": 170, "radius": 260, "cost": [75, 0, 25], "pop": 1, "time": 250,
-		"atk": 21, "rng": 6000, "cd": 30, "mdmg": 15, "mult": {T_HCAV: 200, T_RCAV: 150, T_LCAV: 150, T_BUILDING: 55},
+		"atk": 21, "rng": 6000, "cd": 30, "mdmg": 15, "mult": {T_HCAV: 250, T_RCAV: 150, T_LCAV: 150, T_BUILDING: 55},
 		"rr": 20, "mr": 0, "los": 9000, "age": 2,
 		"desc": "Line infantry. Strong vs cavalry. Weak vs skirmishers and artillery.",
 	},
@@ -283,7 +288,7 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Herder", "short": "Herder", "tags": T_VILLAGER, "hp": 150,
-		"speed": 185, "radius": 260, "cost": [100, 0, 0], "pop": 1, "time": 250,
+		"speed": 185, "radius": 260, "cost": [100, 0, 0], "pop": 1, "time": 105, "group_time": 250,
 		"atk": 6, "rng": 0, "cd": 15, "mdmg": 6, "mult": {T_BUILDING: 50},
 		"rr": 0, "mr": 0, "los": 7000, "age": 1,
 		"desc": "Kossar worker. Gathers resources and raises yurts.",

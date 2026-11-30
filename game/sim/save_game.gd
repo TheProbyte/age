@@ -56,7 +56,8 @@ static func capture(w: SimWorld, ais: Array, extra: Dictionary = {}) -> Dictiona
 	var orders := {}
 	for oid in w.orders:
 		var o: SimWorld.MoveOrder = w.orders[oid]
-		var ox := {"slots": o.slots, "face": o.face, "speed": o.speed, "front": o.front_d}
+		var ox := {"slots": o.slots, "face": o.face, "speed": o.speed, "front": o.front_d,
+			"march": [o.marching, o.ax, o.ay, o.mspeed, o.wait]}
 		if o.breach != null:
 			ox["breach"] = [o.breach.goal, o.breach.dir, o.breach.version]
 		var od := [o.goal_x, o.goal_y, o.arrive_r, o.refs, o.field.goal, o.field.dir, o.field.version, o.player, ox]
@@ -123,6 +124,13 @@ static func restore(d: Dictionary) -> Dictionary:
 		o.face = ex["face"]
 		o.speed = int(ex["speed"])
 		o.front_d = int(ex["front"])
+		if ex.has("march"):
+			var mr: Array = ex["march"]
+			o.marching = bool(mr[0])
+			o.ax = int(mr[1])
+			o.ay = int(mr[2])
+			o.mspeed = int(mr[3])
+			o.wait = int(mr[4])
 		if ex.has("breach"):
 			var bd: Array = ex["breach"]
 			var bf := FlowField.new()

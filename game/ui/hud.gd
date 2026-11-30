@@ -153,6 +153,8 @@ var _chips_flow: HFlowContainer
 var _extra_sig := ""
 var _econ: Dictionary = {}
 var _res_pop: PanelContainer = null
+var _strip_bar: HudParts.HpBar
+var _sel_bar: HudParts.HpBar
 
 
 func _ready() -> void:
@@ -219,15 +221,22 @@ func _apply_safe_area() -> void:
 	var old_gap := _cutout_gap
 	_cutout_gap = 0.0
 	var cut := _top_cutout(win)
+	var corner_l := 0.0
 	if cut.size.x > 0 and vp.y > vp.x:
 		var sx2 := vp.x / win.x
 		_cutout_gap = cut.size.x * sx2 + 28.0
-		t = vp.y * 0.006
+		# Sit level with the camera hole, a little below its top edge, and far
+		# enough in from the sides that the outer buttons clear the screen's
+		# rounded corners (which Android doesn't report: estimated from DPI).
+		t = (cut.position.y + cut.size.y * 0.3) * sx2
+		var rr := _corner_radius(win) * sx2
+		if rr > t:
+			corner_l = rr - sqrt(rr * rr - (rr - t) * (rr - t)) + 8.0
 	if old_gap != _cutout_gap:
 		_layout_mode = -1
 	var inset := 0.006 if _desktop else 1.0
-	l = maxf(l, vp.x * 0.035 * inset)
-	r = maxf(r, vp.x * 0.035 * inset)
+	l = maxf(maxf(l, vp.x * 0.035 * inset), corner_l)
+	r = maxf(maxf(r, vp.x * 0.035 * inset), corner_l)
 	t = maxf(t, vp.y * (0.004 if _cutout_gap > 0.0 else 0.025) * inset)
 	b = maxf(b, vp.y * 0.025 * inset)
 	_safe.offset_left = l
@@ -237,6 +246,23 @@ func _apply_safe_area() -> void:
 
 
 var _cutout_gap := 0.0 ## width of the camera-hole gap in the top bar (UI units), 0 if none
+
+
+## Rounded screen-corner radius in window pixels. Phones don't report it, so
+## use a generous physical size (about 10.5 mm, like recent Pixels); none on
+## desktop unless a cutout is being simulated for screenshots.
+func _corner_radius(win: Vector2) -> float:
+	var sim := false
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--cutout="):
+			sim = true
+	if not OS.has_feature("mobile") and not sim:
+		return 0.0
+	var dpi := float(DisplayServer.screen_get_dpi())
+	if dpi < 100.0 or sim and not OS.has_feature("mobile"):
+		# Simulated on desktop: assume a Pixel 10 Pro XL (about 486 dpi, 1344 px wide).
+		return 10.5 / 25.4 * 486.0 * win.x / 1344.0
+	return 10.5 / 25.4 * dpi
 
 
 ## The display cutout if it's a small hole near the top centre, in window
@@ -490,16 +516,16 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 		for g in _group_btns:
 			_groups_row.add_child(g)
 	# Resource readout size per layout.
-	var res_font: int = {"portrait": 27, "phone": 25, "desktop": 22}[mode]
-	var res_icon: float = {"portrait": 36.0, "phone": 34.0, "desktop": 30.0}[mode]
+	var res_font: int = {"portrait": 24 if _cutout_gap > 0.0 else 27, "phone": 25, "desktop": 22}[mode]
+	var res_icon: float = {"portrait": 32.0 if _cutout_gap > 0.0 else 36.0, "phone": 34.0, "desktop": 30.0}[mode]
 	for l in _res_labels:
 		l.add_theme_font_size_override("font_size", res_font)
-		l.custom_minimum_size.x = res_font * 2.2
+		l.custom_minimum_size.x = res_font * (2.0 if mode == "portrait" else 2.2)
 	for l in _res_subs:
 		l.add_theme_font_size_override("font_size", roundi(res_font * 0.62))
 	_pop_label.add_theme_font_size_override("font_size", res_font)
-	_pop_label.custom_minimum_size.x = res_font * 2.7
-	(_res_icons[0].get_parent() as HBoxContainer).add_theme_constant_override("separation", 6 if mode != "desktop" else 8)
+	_pop_label.custom_minimum_size.x = res_font * (2.4 if mode == "portrait" else 2.7)
+	(_res_icons[0].get_parent() as HBoxContainer).add_theme_constant_override("separation", (4 if _cutout_gap > 0.0 else 6) if mode != "desktop" else 8)
 	for ic in _res_icons:
 		ic.custom_minimum_size = Vector2(res_icon, res_icon)
 	for holder: Node in [_top_row, _lbar_row, _dpanel_row, _dright, _upill, _ubar]:
@@ -530,11 +556,11 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 				_detach(_pop_label)
 				_top_row.add_child(pop_icon)
 				_top_row.add_child(_pop_label)
-				tb = 64.0
+				tb = 54.0
 			_top_row.add_child(_age_ring)
 			_top_row.add_child(_ship_chip)
 			_top_row.add_child(_menu_btn)
-			_top_row.add_theme_constant_override("separation", 8 if _cutout_gap > 0.0 else 12)
+			_top_row.add_theme_constant_override("separation", 6 if _cutout_gap > 0.0 else 12)
 			_resize_round(_sound_btn, tb)
 			_resize_round(_menu_btn, tb)
 			_age_ring.custom_minimum_size = Vector2(tb, tb)
@@ -560,9 +586,9 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 			_cmd_cap = 999
 			_cmd_grid.add_theme_constant_override("h_separation", 8)
 			var clip_w := S.x - 2 * 10 - 8
-			var w := floorf((clip_w - 4 * 8) / 4.35)
-			_tile_size = Vector2(w, 120)
-			_cmd_clip.custom_minimum_size = Vector2(clip_w, _tile_size.y)
+			var w := floorf((clip_w - 3 * 8) / 3.6)
+			_tile_size = Vector2(w, 150)
+			_cmd_clip.custom_minimum_size = Vector2(clip_w, _tile_size.y * 2 + 8)
 		"phone":
 			_res_bar.add_theme_stylebox_override("panel", _res_style)
 			_safe.add_child(_res_bar)
@@ -728,7 +754,8 @@ func _drag_end() -> void:
 func _scroll_max() -> float:
 	if _cmd_clip == null:
 		return 0.0
-	var n := _cmd_grid.get_child_count()
+	var n := _cmd_grid.columns if layout == "portrait" else _cmd_grid.get_child_count()
+	n = mini(n, _cmd_grid.get_child_count())
 	var content := n * _tile_size.x + maxf(n - 1, 0) * 8.0
 	return maxf(content - _cmd_clip.size.x, 0.0)
 
@@ -1036,8 +1063,8 @@ func round_button(icon: String, size: float, cb: Callable, wood: bool = true) ->
 	b.focus_mode = Control.FOCUS_NONE
 	var r := T.R_SM
 	if wood:
-		b.add_theme_stylebox_override("normal", T.box(T.WOOD, T.LINE, 1, r, 3, 0))
-		b.add_theme_stylebox_override("hover", T.box(T.WOOD_LIGHT, T.BRASS, 1, r, 3, 0))
+		b.add_theme_stylebox_override("normal", T.box(Color("2a1712"), T.BRASS_DARK, 2, r, 3, 0))
+		b.add_theme_stylebox_override("hover", T.box(T.WOOD_LIGHT, T.BRASS, 2, r, 3, 0))
 		b.add_theme_stylebox_override("pressed", T.box(T.BRASS_DARK, T.BRASS, 1, r, 1, 0))
 		b.add_theme_stylebox_override("hover_pressed", T.box(T.BRASS_DARK, T.BRASS, 1, r, 1, 0))
 	else:
@@ -1605,8 +1632,11 @@ func _build_bottom_left() -> void:
 	_sel_title = T.label("", 21, T.INK, T.bold_font())
 	v.add_child(_sel_title)
 	var hp_holder := Control.new()
-	hp_holder.custom_minimum_size = Vector2(230, 18)
+	hp_holder.custom_minimum_size = Vector2(230, 20)
 	v.add_child(hp_holder)
+	_sel_bar = HudParts.HpBar.new(13)
+	_sel_bar.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hp_holder.add_child(_sel_bar)
 	_sel_hp = ProgressBar.new()
 	_sel_hp.show_percentage = false
 	_sel_hp.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1616,6 +1646,8 @@ func _build_bottom_left() -> void:
 	_sel_hp_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_sel_hp_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hp_holder.add_child(_sel_hp_text)
+	_sel_hp.visible = false
+	_sel_hp_text.visible = false
 	_sel_info = T.label("", 15, T.INK_SOFT)
 	_sel_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_sel_info.custom_minimum_size = Vector2(240, 0)
@@ -1660,6 +1692,7 @@ func show_selection(data: Dictionary) -> void:
 		fill = T.BRASS
 	_sel_hp.add_theme_stylebox_override("fill", T.box(fill, Color(0, 0, 0, 0), 0, 6, 0, 0))
 	_sel_hp_text.text = data.get("hp_text", "")
+	_sel_bar.set_bar(hp, data.get("hp_text", ""), fill)
 	_sel_info.text = data.get("info", "")
 	var gsig := str(data.get("groups", [])) + str(Portraits.ready)
 	if gsig == _groups_sig:
@@ -1779,6 +1812,11 @@ func set_commands(commands: Array) -> void:
 		_scroll_v = 0.0
 	if layout != "desktop":
 		_cmd_grid.columns = maxi(commands.size(), 1)
+		if layout == "portrait" and commands.size() > 3:
+			_cmd_grid.columns = (commands.size() + 1) / 2
+		if layout == "portrait":
+			var rows := 2 if commands.size() > 3 else 1
+			_cmd_clip.custom_minimum_size.y = _tile_size.y * rows + 8 * (rows - 1)
 	var cap := _cmd_cap
 	_cmd_pages = 1
 	if commands.size() > cap:
@@ -1923,8 +1961,11 @@ func _build_dock() -> void:
 	_strip_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	v.add_child(_strip_title)
 	var hp_holder := Control.new()
-	hp_holder.custom_minimum_size = Vector2(0, 16)
+	hp_holder.custom_minimum_size = Vector2(0, 20)
 	v.add_child(hp_holder)
+	_strip_bar = HudParts.HpBar.new(14)
+	_strip_bar.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hp_holder.add_child(_strip_bar)
 	_strip_hp = ProgressBar.new()
 	_strip_hp.show_percentage = false
 	_strip_hp.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1934,6 +1975,8 @@ func _build_dock() -> void:
 	_strip_hp_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_strip_hp_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hp_holder.add_child(_strip_hp_text)
+	_strip_hp.visible = false
+	_strip_hp_text.visible = false
 	_strip_status = T.label("", 16, T.INK_SOFT)
 	_strip_status.clip_text = true
 	_strip_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -1978,6 +2021,7 @@ func _update_strip(data: Dictionary) -> void:
 		fill = T.BRASS
 	_strip_hp.add_theme_stylebox_override("fill", T.box(fill, Color(0, 0, 0, 0), 0, 6, 0, 0))
 	_strip_hp_text.text = data.get("hp_text", "")
+	_strip_bar.set_bar(hp, data.get("hp_text", ""), fill)
 	# One line of status: the first line of the info text.
 	var info: String = data.get("info", "")
 	_strip_status.text = data.get("status", info.split("\n")[0] if info != "" else "")
@@ -2082,12 +2126,17 @@ func set_group_counts(counts: Array) -> void:
 func close_dialog() -> void:
 	_dialog_pauses = false
 	_dialog_head = null
+	_sheet_dismiss = Callable()
+	_sheet_slide = null
 	if _dialog != null:
 		_dialog.queue_free()
 		_dialog = null
 
 
 var _dialog_head: HBoxContainer = null ## the open dialog's title row
+var _sheet_dismiss := Callable() ## what dragging the open sheet down does
+var _sheet_drag0 := INF
+var _sheet_slide: Control = null
 
 
 ## Size factor for the sheet widgets (UI units per mockup pixel).
@@ -2143,6 +2192,10 @@ func _open_dialog(title: String, subtitle: String = "", closable: bool = true) -
 	sb.content_margin_bottom = 20 * k + bottom_inset
 	sheet.add_theme_stylebox_override("panel", sb)
 	slide.add_child(sheet)
+	_sheet_slide = slide
+	_sheet_dismiss = close_dialog if closable else Callable()
+	_sheet_drag0 = INF
+	sheet.gui_input.connect(func(e: InputEvent) -> void: _sheet_drag(e, slide, sheet))
 	if closable:
 		dim.gui_input.connect(func(e: InputEvent) -> void:
 			if e is InputEventMouseButton and not e.pressed and not sheet.get_global_rect().has_point((e as InputEventMouseButton).global_position):
@@ -2192,6 +2245,36 @@ func _open_dialog(title: String, subtitle: String = "", closable: bool = true) -
 	tw.tween_property(slide, "position:y", 0.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(dim, "modulate:a", 1.0, 0.15)
 	return v
+
+
+## Drag a sheet down by its handle, title or background: past a third of
+## its height (or a quick flick) it closes, otherwise it springs back.
+func _sheet_drag(e: InputEvent, slide: Control, sheet: Control) -> void:
+	if not _sheet_dismiss.is_valid():
+		return
+	if e is InputEventMouseButton and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		var mb := e as InputEventMouseButton
+		if mb.pressed:
+			_sheet_drag0 = mb.global_position.y
+			slide.set_meta("t0", Time.get_ticks_msec())
+		elif _sheet_drag0 != INF:
+			var dy := mb.global_position.y - _sheet_drag0
+			_sheet_drag0 = INF
+			var dt := maxf(float(Time.get_ticks_msec() - int(slide.get_meta("t0", 0))) / 1000.0, 0.01)
+			var flick := dy > 40.0 and dy / dt > 900.0
+			if dy > sheet.size.y * 0.3 or flick:
+				var cb := _sheet_dismiss
+				var tw := slide.create_tween()
+				tw.tween_property(slide, "position:y", sheet.size.y + 40.0, 0.16).set_ease(Tween.EASE_IN)
+				tw.tween_callback(func() -> void:
+					if is_instance_valid(slide) and slide == _sheet_slide:
+						cb.call())
+			else:
+				slide.create_tween().tween_property(slide, "position:y", 0.0, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	elif e is InputEventMouseMotion and _sheet_drag0 != INF and ((e as InputEventMouseMotion).button_mask & MOUSE_BUTTON_MASK_LEFT):
+		var dy2 := (e as InputEventMouseMotion).global_position.y - _sheet_drag0
+		# Follows the finger down; resists going up.
+		slide.position.y = dy2 if dy2 > 0.0 else dy2 * 0.2
 
 
 func _fit_sheet(sc: ScrollContainer, v: Control, cap: float) -> void:
@@ -2295,6 +2378,7 @@ func show_start_menu(faction: int = 0, page: String = "") -> void:
 			_front.show_page(page)
 		return
 	_menu_faction = faction
+	AudioManager.set_mode("menu")
 	_front = FrontEnd.new()
 	_front.safe_src = _safe
 	if page != "":
@@ -2303,6 +2387,7 @@ func show_start_menu(faction: int = 0, page: String = "") -> void:
 	_root.move_child(_front, _safe.get_index() + 1)
 	_front.begin.connect(func(d: int, f: int) -> void:
 		_menu_faction = f
+		AudioManager.set_mode("match")
 		_front.leave()
 		_front = null
 		start_game.emit(d, f))
@@ -2322,6 +2407,7 @@ func show_pause_menu(clock: String = "") -> void:
 	var k := ui_k()
 	var v := _open_dialog("Paused", "", _desktop)
 	_dialog_pauses = true
+	_sheet_dismiss = close_dialog # drag the sheet down to resume
 	if clock != "" and _dialog_head != null:
 		var c := T.label(clock, roundi(15 * k), T.INK_SOFT, T.bold_font())
 		c.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -2403,6 +2489,7 @@ func show_settings(from_menu: bool) -> void:
 			for cn in (x as BaseButton).pressed.get_connections():
 				(x as BaseButton).pressed.disconnect(cn["callable"])
 			(x as BaseButton).pressed.connect(back)
+	_sheet_dismiss = back
 	var changed := func() -> void:
 		GameConfig.save_settings()
 		settings_changed.emit()
@@ -2828,6 +2915,10 @@ class CommandTile:
 	const TT := preload("res://ui/ui_theme.gd")
 	var batch_btn: Button = null
 	var _style := "ok"
+	var _prog := -1.0 ## training / research progress of this tile's item, -1 if none
+	var _busy := "" ## time left, drawn beside the progress bar
+	var _busy_fs := 14
+	var _badge_w := 0.0 ## room the queue-count badge takes at the top right
 
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
@@ -2855,6 +2946,21 @@ class CommandTile:
 				FrontEnd.outline(self, body, rad, TT.BRASS, 1.5 * k)
 		if _style != "lock" and _style != "age":
 			draw_line(body.position + Vector2(rad, 1.5 * k), Vector2(body.end.x - rad, body.position.y + 1.5 * k), Color(1, 0.9, 0.7, 0.16), maxf(1.0, k * 0.75))
+		if _prog >= 0.0:
+			# In production: a blue bar along the bottom and a blue edge.
+			var bh := 6.0 * k
+			var tw := 0.0
+			if _busy != "":
+				tw = TT.bold_font().get_string_size(_busy, HORIZONTAL_ALIGNMENT_LEFT, -1, _busy_fs).x + 6 * k
+			var br := Rect2(body.position + Vector2(8 * k, 6 * k), Vector2(body.size.x - 16 * k - tw - _badge_w, bh))
+			if _busy != "":
+				var f := TT.bold_font()
+				var y := br.get_center().y + (f.get_ascent(_busy_fs) - f.get_descent(_busy_fs)) * 0.5
+				draw_string_outline(f, Vector2(br.end.x + 6 * k, y), _busy, HORIZONTAL_ALIGNMENT_LEFT, -1, _busy_fs, 3, Color(0, 0, 0, 0.7))
+				draw_string(f, Vector2(br.end.x + 6 * k, y), _busy, HORIZONTAL_ALIGNMENT_LEFT, -1, _busy_fs, Color("9fd0ea"))
+			FrontEnd.fill(self, br, bh * 0.5, Color("120c08"))
+			FrontEnd.fill(self, Rect2(br.position, Vector2(br.size.x * clampf(_prog, 0.0, 1.0), bh)), bh * 0.5, Color("6fa8c8"))
+			FrontEnd.outline(self, body, rad, Color("6fa8c8"), 2.0 * k)
 
 	func _init(c: Dictionary, tile: Vector2 = Vector2(98, 104)) -> void:
 		custom_minimum_size = tile
@@ -2928,9 +3034,9 @@ class CommandTile:
 			art.add_child(tr)
 		else:
 			art.add_child(Icons.IconRect.new(c.get("icon", "flag"), 52 if huge else (30 if compact else 40)))
-		var fs := 17 if huge else (15 if big else (12 if compact else 13))
-		var cs := 14 if huge else 12
-		var ci := 19.0 if huge else 14.0
+		var fs := 18 if huge else (15 if big else (12 if compact else 13))
+		var cs := 19 if huge else (15 if big else 12)
+		var ci := 24.0 if huge else (18.0 if big else 14.0)
 		var ink := Color("2a1a0c") if _style == "age" else (Color("a89c86") if _style == "lock" else TT.INK)
 		var short_col := Color("8e2318") if _style == "age" else Color("ff9d8c")
 		var name_l := TT.label(c.get("label", ""), fs, ink, TT.title_font())
@@ -2947,6 +3053,10 @@ class CommandTile:
 		v.add_child(name_l)
 		var cost: Array = c.get("cost", [])
 		var lock: String = c.get("lock", "")
+		_prog = float(c.get("prog", -1.0))
+		var busy: String = c.get("busy", "")
+		if busy != "" and c.get("action", "") == "research":
+			cost = []
 		var row := HBoxContainer.new()
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
 		row.add_theme_constant_override("separation", 2)
@@ -2969,8 +3079,24 @@ class CommandTile:
 				row.add_child(TT.label(str(c["aether"]), cs, ink if c.get("aether_ok", true) else short_col, TT.bold_font()))
 		elif c.get("sub", "") != "":
 			row.add_child(TT.label(c["sub"], cs, TT.INK_SOFT))
+		if busy != "" and c.get("action", "") == "train":
+			# Drawn beside the progress bar (see _draw): no extra line.
+			_busy = busy.trim_prefix("Training ")
+			_busy_fs = cs - 2
+			busy = ""
+		if busy != "":
+			var bl2 := TT.label(busy, cs - 1, Color("9fd0ea"), TT.bold_font())
+			bl2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			bl2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			if cost.is_empty() and lock == "":
+				for ch in row.get_children():
+					ch.queue_free()
+				row.add_child(bl2)
+			else:
+				v.add_child(bl2)
 		var badge: int = c.get("badge", 0)
 		if badge > 0:
+			_badge_w = 22.0
 			var bl := TT.label(str(badge), 13, TT.CREAM, TT.bold_font())
 			bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			bl.custom_minimum_size = Vector2(24, 24)

@@ -1,14 +1,18 @@
 class_name AudioManager
 extends Node
 ## Plays synthesized effects (pooled, attenuated by distance from the camera,
-## rate-limited per sound) and crossfades calm and battle music.
+## rate-limited per sound) and the music: the title theme on the menus, a
+## rotation of calm pieces in a match, and a battle piece that fades in while
+## fighting is on screen. The music is composed by tools/compose_music.py.
 ##
 ## Call sites use the static helpers (Sfx-style): AudioManager.play("musket", pos).
 
 static var inst: AudioManager = null
 
 const VOICES := 14
-const CACHE_DIR := "user://audio_cache_v1"
+const CACHE_DIR := "user://audio_cache_v2"
+const CALM := ["morning", "road", "campfire"]
+const BATTLE := ["muskets", "charge"]
 
 var listener := Vector3.ZERO ## camera focus, for distance attenuation
 var sfx_volume := 0.8
@@ -25,6 +29,11 @@ var _intensity := 0.0
 var _ready_streams := false
 var _task := -1
 var _gen: Dictionary = {}
+var _music: Dictionary = {} ## name -> AudioStream
+var _mode := "match" ## "menu" (title theme) or "match"
+var _calm_i := 0
+var _battle_i := 0
+var _was_quiet := true
 
 
 static func play(name: String, pos: Variant = null, volume_db: float = 0.0, min_gap_ms: int = 40) -> void:
@@ -60,6 +69,15 @@ func _ready() -> void:
 	_battle.volume_db = -80.0
 	add_child(_battle)
 	apply_volumes()
+	for n in CALM + BATTLE + ["title"]:
+		var path := "res://audio/music/%s.ogg" % n
+		if ResourceLoader.exists(path):
+			var st: AudioStream = load(path)
+			if st is AudioStreamOggVorbis:
+				(st as AudioStreamOggVorbis).loop = n in BATTLE or n == "title"
+			_music[n] = st
+	_calm_i = randi() % CALM.size()
+	_calm.finished.connect(_next_calm)
 	if not _load_cache():
 		# Synthesizing takes a moment; do it off the main thread.
 		_task = WorkerThreadPool.add_task(_generate, false, "synth_audio")
@@ -89,10 +107,7 @@ func apply_volumes() -> void:
 
 
 func _generate() -> void:
-	var fx := Synth.effects()
-	fx["music_calm"] = Synth.music_calm()
-	fx["music_battle"] = Synth.music_battle()
-	_gen = fx
+	_gen = Synth.effects()
 
 
 func _load_cache() -> bool:
@@ -106,7 +121,7 @@ func _load_cache() -> bool:
 			var s: Resource = ResourceLoader.load(CACHE_DIR + "/" + f)
 			if s is AudioStreamWAV:
 				_streams[f.get_basename()] = s
-	if not _streams.has("music_calm") or not _streams.has("musket"):
+	if not _streams.has("musket"):
 		_streams.clear()
 		return false
 	_finish_setup()
@@ -115,12 +130,43 @@ func _load_cache() -> bool:
 
 func _finish_setup() -> void:
 	_ready_streams = true
-	if _streams.has("music_calm"):
-		_calm.stream = _streams["music_calm"]
+	_start_music()
+
+
+## "menu": the title theme. "match": calm pieces in turn, battle on top.
+static func set_mode(mode: String) -> void:
+	if inst != null and inst._mode != mode:
+		inst._mode = mode
+		inst._start_music()
+
+
+func _start_music() -> void:
+	if not _ready_streams:
+		return
+	if _mode == "menu":
+		_battle.stop()
+		_calm.stream = _music.get("title", null)
+		if _calm.stream != null:
+			_calm.play()
+		return
+	_calm.stream = _music.get(CALM[_calm_i % CALM.size()], null)
+	if _calm.stream != null:
 		_calm.play()
-	if _streams.has("music_battle"):
-		_battle.stream = _streams["music_battle"]
+	_battle.stream = _music.get(BATTLE[_battle_i % BATTLE.size()], null)
+	if _battle.stream != null:
 		_battle.play()
+
+
+## The next calm piece, after a short breath.
+func _next_calm() -> void:
+	if _mode != "match":
+		return
+	_calm_i += 1
+	await get_tree().create_timer(3.0).timeout
+	if _mode == "match" and not _calm.playing:
+		_calm.stream = _music.get(CALM[_calm_i % CALM.size()], null)
+		if _calm.stream != null:
+			_calm.play()
 
 
 func _process(delta: float) -> void:
@@ -137,6 +183,18 @@ func _process(delta: float) -> void:
 	# Crossfade to the battle track while fighting is on screen.
 	_intensity = maxf(_intensity - delta * 0.06, 0.0)
 	var target := clampf((_intensity - 0.15) * 2.0, 0.0, 1.0)
+	if _mode == "menu":
+		target = 0.0
+	if _ready_streams and _mode == "match":
+		# A new fight after a quiet spell gets the other battle piece.
+		if target <= 0.001 and not _was_quiet:
+			_was_quiet = true
+		elif target > 0.05 and _was_quiet:
+			_was_quiet = false
+			_battle_i += 1
+			_battle.stream = _music.get(BATTLE[_battle_i % BATTLE.size()], null)
+			if _battle.stream != null:
+				_battle.play()
 	if _ready_streams:
 		_battle.volume_db = linear_to_db(maxf(target, 0.0001))
 		_calm.volume_db = linear_to_db(maxf(1.0 - target * 0.85, 0.0001))

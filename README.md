@@ -6,7 +6,28 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.11.0, ready for playtesting
+## Status: v0.12.0, ready for playtesting
+
+**v0.12.0**
+- **Groups march together:** a selected army first forms up where it stands, then the
+  whole formation moves along the path at the slowest unit's pace, waiting for
+  stragglers, and keeps its shape on the way. On contact it breaks up to fight.
+- **Settlers:** a group of three now takes 25 seconds in total.
+- **Hunting:** when every spot round a deer or bush is taken, the extra Settlers go to
+  the next one nearby instead of jostling on the spot. "Send idle Settlers" spreads
+  them over several sources.
+- **New music:** six pieces composed for the game. A waltz, a jig and a slow campfire
+  piece rotate during a match; two battle pieces fade in when fighting starts; and
+  there's a title theme on the menus. They are made by `game/tools/compose_music.py`.
+- **Selection:** a gold chevron floats over selected units, and selected buildings get
+  gold corner marks, instead of a circle on the ground.
+- **Town Hall tray:** two rows of bigger tiles with larger cost numbers. Whatever is
+  training or researching shows a blue progress bar and time left on its tile.
+- **Pause:** drag the pause sheet down to resume (any sheet closes the same way).
+- **Phones:** the top bar keeps clear of rounded screen corners; the bottom buttons
+  and every grey panel are now walnut and brass; health-bar numbers are centred.
+- **Balance:** Fusiliers deal ×2.5 to heavy cavalry (was ×2), so they stay the
+  counter to Cuirassiers now that both march in formation.
 
 **v0.11.0**
 - **Economy closer to Age of Empires III:**

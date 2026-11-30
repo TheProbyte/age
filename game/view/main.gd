@@ -174,6 +174,7 @@ func _ready() -> void:
 		running = true
 		GameConfig.difficulty = ai.difficulty
 		hud.toast("Welcome back - your game was restored", 3.0)
+		AudioManager.set_mode("match")
 	elif GameConfig.skip_menu or _args.has("autostart"):
 		_begin(GameConfig.difficulty)
 	else:
@@ -330,6 +331,7 @@ func _start(difficulty: int, faction: int = -1) -> void:
 
 func _begin(difficulty: int) -> void:
 	GameConfig.difficulty = difficulty
+	AudioManager.set_mode("match")
 	ai = SkirmishAI.new(1, world.rng.state ^ 0x5bd1e995, difficulty)
 	running = true
 	SaveGame.delete()
@@ -1902,8 +1904,8 @@ func _idle_to(r: int) -> void:
 			_send({"t": "gather", "u": idle, "tx": t.x, "ty": t.y})
 			hud.toast("%d Settlers off to chop wood" % idle.size())
 		return
-	var best := -1
-	var bd := 1 << 62
+	# Nearest sources first, a few Settlers each so nobody crowds one deer.
+	var cands: Array = []
 	for i in world.entity_count:
 		if world.e_alive[i] != 1:
 			continue
@@ -1916,15 +1918,23 @@ func _idle_to(r: int) -> void:
 			continue
 		var dx := (world.e_x[i] - cx) / 100
 		var dy := (world.e_y[i] - cy) / 100
-		var d := dx * dx + dy * dy
-		if d < bd:
-			bd = d
-			best = i
-	if best >= 0:
-		_send({"t": "gather", "u": idle, "e": best})
-		hud.toast("%d Settlers off to gather %s" % [idle.size(), Defs.RES_NAMES[r].to_lower()])
-	else:
+		var room := 3 if src == Defs.SRC_HUNT else world._spot_count(i) - world.workers_on(i)
+		if room > 0:
+			cands.append([dx * dx + dy * dy, i, room])
+	if cands.is_empty():
 		hud.toast("No %s source nearby" % Defs.RES_NAMES[r].to_lower())
+		return
+	cands.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0] if a[0] != b[0] else a[1] < b[1])
+	var left: Array = idle.duplicate()
+	var k := 0
+	while not left.is_empty() and k < cands.size():
+		var n: int = mini(int(cands[k][2]), left.size())
+		_send({"t": "gather", "u": left.slice(0, n), "e": cands[k][1]})
+		left = left.slice(n)
+		k += 1
+	if not left.is_empty():
+		_send({"t": "gather", "u": left, "e": cands[0][1]})
+	hud.toast("%d Settlers off to gather %s" % [idle.size(), Defs.RES_NAMES[r].to_lower()])
 
 
 func _nearest_tree(x: int, y: int) -> Vector2i:
@@ -2293,6 +2303,27 @@ func _refresh_selection_ui() -> void:
 		if own and world.e_state[b] == SimWorld.BS_ACTIVE:
 			var q: Array = world.queues.get(b, [])
 			var badge := {}
+			# What this building is making right now, for the tiles.
+			var cur_unit := -1
+			var cur_tech := -1
+			var cur_prog := 0.0
+			var cur_left := 0
+			var queued_techs := {}
+			if not q.is_empty():
+				var e0: int = q[0]
+				if e0 >= Defs.TECH_BASE:
+					cur_tech = e0 - Defs.TECH_BASE
+					var tt0 := int(Defs.TECHS[cur_tech]["time"])
+					cur_prog = float(world.e_prog[b]) / tt0
+					cur_left = (tt0 - world.e_prog[b]) / 10
+				else:
+					cur_unit = Defs.q_unit(e0)
+					var bt0 := Defs.batch_time(cur_unit, Defs.q_count(e0))
+					cur_prog = float(world.e_prog[b]) / bt0
+					cur_left = (bt0 - world.e_prog[b]) / 10
+				for e2: int in q:
+					if e2 >= Defs.TECH_BASE:
+						queued_techs[e2 - Defs.TECH_BASE] = true
 			for id in ids:
 				for e: int in world.queues.get(id, []):
 					if e < Defs.TECH_BASE:
@@ -2309,12 +2340,20 @@ func _refresh_selection_ui() -> void:
 					"repeat": int(world.repeat.get(b, -1)) == ut,
 					"aether": ae * gn, "aether_ok": pl.aether >= ae * gn * Fx.ONE,
 					"lock": "" if age_ok else "Age " + ["", "I", "II", "III"][ud["age"]]})
+				if ut == cur_unit:
+					cmds[-1]["prog"] = cur_prog
+					cmds[-1]["busy"] = "Training %d:%02d" % [cur_left / 60, cur_left % 60]
 			for k in world.techs_of(b):
 				var td: Dictionary = Defs.TECHS[k]
 				var age_ok := int(td["age"]) <= pl.age
 				cmds.append({"label": td["name"], "icon": _tech_icon(td), "cost": td["cost"], "afford": _afford(td["cost"]),
 					"action": "research", "arg": k, "enabled": age_ok,
 					"lock": "" if age_ok else "Age " + ["", "I", "II", "III"][td["age"]]})
+				if k == cur_tech:
+					cmds[-1]["prog"] = cur_prog
+					cmds[-1]["busy"] = "Researching %d:%02d" % [cur_left / 60, cur_left % 60]
+				elif queued_techs.has(k):
+					cmds[-1]["busy"] = "Queued"
 			if world.e_type[b] == Defs.B_MARKET:
 				for r in 2:
 					var nm: String = Defs.RES_NAMES[r]
