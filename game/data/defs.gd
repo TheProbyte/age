@@ -97,7 +97,10 @@ const SRC_MINE := 4
 const SRC_PLANT := 5
 const SRC_COUNT := 6
 const SRC_RES: Array[int] = [R_FOOD, R_FOOD, R_FOOD, R_WOOD, R_GOLD, R_GOLD]
-const SRC_RATE: Array[int] = [67, 84, 52, 55, 62, 52]
+## Per Settler, like Age of Empires III: hunting is the fastest food, berries
+## and Mill fields 0.67/s, trees 0.5/s, mines 0.6/s, Plantations a bit slower
+## than mines but never run out.
+const SRC_RATE: Array[int] = [67, 100, 67, 50, 60, 55]
 
 const TREE_WOOD := 300
 const START_RES: Array[int] = [300, 250, 100]
@@ -115,8 +118,8 @@ const SHIP_DELAY := 120           ## ticks from choosing a card to arrival
 # --- Ages ---------------------------------------------------------------------
 const AGE_NAMES: Array[String] = ["", "Expedition", "Colony", "Citadel"]
 const MAX_AGE := 3
-const AGE_COST: Array = [[0, 0, 0], [0, 0, 0], [700, 0, 0], [1100, 0, 800]]
-const AGE_TIME: Array[int] = [0, 0, 350, 500]
+const AGE_COST: Array = [[0, 0, 0], [0, 0, 0], [800, 0, 0], [1200, 0, 1000]]
+const AGE_TIME: Array[int] = [0, 0, 400, 600]
 
 # --- Class tags (bitmask) -----------------------------------------------------
 const T_VILLAGER := 1
@@ -177,21 +180,21 @@ const U_STORM_RIDER := 24
 const UNITS: Array[Dictionary] = [
 	{
 		"name": "Settler", "short": "Settler", "tags": T_VILLAGER, "hp": 150,
-		"speed": 185, "radius": 260, "cost": [100, 0, 0], "pop": 1, "time": 160,
+		"speed": 185, "radius": 260, "cost": [100, 0, 0], "pop": 1, "time": 250,
 		"atk": 6, "rng": 0, "cd": 15, "mdmg": 6, "mult": {T_BUILDING: 50},
 		"rr": 0, "mr": 0, "los": 7000, "age": 1,
 		"desc": "Gathers resources and constructs buildings.",
 	},
 	{
 		"name": "Fusilier", "short": "Fusilier", "tags": T_LINE | T_INFANTRY | T_MILITARY,
-		"hp": 160, "speed": 170, "radius": 260, "cost": [100, 0, 30], "pop": 1, "time": 220,
+		"hp": 160, "speed": 170, "radius": 260, "cost": [75, 0, 25], "pop": 1, "time": 250,
 		"atk": 21, "rng": 6000, "cd": 30, "mdmg": 15, "mult": {T_HCAV: 200, T_RCAV: 150, T_LCAV: 150, T_BUILDING: 55},
 		"rr": 20, "mr": 0, "los": 9000, "age": 2,
 		"desc": "Line infantry. Strong vs cavalry. Weak vs skirmishers and artillery.",
 	},
 	{
 		"name": "Chasseur", "short": "Chasseur", "tags": T_SKIRM | T_INFANTRY | T_MILITARY,
-		"hp": 110, "speed": 178, "radius": 260, "cost": [60, 60, 0], "pop": 1, "time": 220,
+		"hp": 110, "speed": 178, "radius": 260, "cost": [65, 0, 50], "pop": 1, "time": 270,
 		"atk": 16, "rng": 8000, "cd": 30, "mdmg": 8,
 		"mult": {T_LINE: 300, T_HAND: 250, T_HCAV: 60, T_RCAV: 60, T_BUILDING: 55},
 		"rr": 20, "mr": 0, "los": 10000, "age": 2,
@@ -199,7 +202,7 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Pikeguard", "short": "Pikeguard", "tags": T_HAND | T_INFANTRY | T_MILITARY,
-		"hp": 140, "speed": 180, "radius": 260, "cost": [60, 40, 0], "pop": 1, "time": 180,
+		"hp": 140, "speed": 180, "radius": 260, "cost": [35, 25, 0], "pop": 1, "time": 200,
 		"atk": 14, "rng": 0, "cd": 15, "mdmg": 14,
 		"mult": {T_HCAV: 300, T_RCAV: 250, T_LCAV: 250, T_BUILDING: 200, T_ARTILLERY: 150},
 		"rr": 10, "mr": 0, "los": 8000, "age": 1,
@@ -207,7 +210,7 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Cuirassier", "short": "Cuirassier", "tags": T_HCAV | T_CAVALRY | T_MILITARY,
-		"hp": 320, "speed": 290, "radius": 380, "cost": [120, 0, 90], "pop": 2, "time": 300,
+		"hp": 320, "speed": 290, "radius": 380, "cost": [120, 0, 80], "pop": 2, "time": 300,
 		"atk": 26, "rng": 0, "cd": 15, "mdmg": 26,
 		"mult": {T_SKIRM: 200, T_ARTILLERY: 250, T_VILLAGER: 150, T_LCAV: 150, T_BUILDING: 80},
 		"rr": 25, "mr": 0, "los": 9000, "age": 2,
@@ -215,7 +218,7 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Dragoon", "short": "Dragoon", "tags": T_RCAV | T_CAVALRY | T_MILITARY,
-		"hp": 240, "speed": 280, "radius": 380, "cost": [100, 100, 0], "pop": 2, "time": 280,
+		"hp": 240, "speed": 280, "radius": 380, "cost": [100, 100, 0], "pop": 2, "time": 300,
 		"atk": 18, "rng": 6000, "cd": 25, "mdmg": 12,
 		"mult": {T_HCAV: 300, T_HAND: 150, T_BUILDING: 55},
 		"rr": 10, "mr": 30, "los": 10000, "age": 2,
@@ -223,7 +226,7 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Field Gun", "short": "Field Gun", "tags": T_FART | T_ARTILLERY | T_MILITARY,
-		"hp": 260, "speed": 125, "radius": 420, "cost": [0, 150, 150], "pop": 3, "time": 360,
+		"hp": 260, "speed": 125, "radius": 420, "cost": [0, 150, 150], "pop": 3, "time": 400,
 		"atk": 45, "rng": 11000, "cd": 50, "mdmg": 6,
 		"mult": {T_INFANTRY: 300, T_CAVALRY: 70, T_BUILDING: 200},
 		"rr": 70, "mr": 0, "los": 12000, "age": 3,
@@ -231,7 +234,7 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Long Gun", "short": "Long Gun", "tags": T_AART | T_ARTILLERY | T_MILITARY,
-		"hp": 300, "speed": 115, "radius": 420, "cost": [0, 200, 150], "pop": 3, "time": 380,
+		"hp": 300, "speed": 115, "radius": 420, "cost": [0, 200, 150], "pop": 3, "time": 450,
 		"atk": 55, "rng": 12000, "cd": 50, "mdmg": 6,
 		"mult": {T_ARTILLERY: 400, T_INFANTRY: 60, T_CAVALRY: 60, T_BUILDING: 120},
 		"rr": 70, "mr": 0, "los": 13000, "age": 3,
@@ -246,7 +249,7 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Elk Lancer", "short": "Elk Lancer", "tags": T_LCAV | T_CAVALRY | T_MILITARY,
-		"hp": 210, "speed": 320, "radius": 380, "cost": [90, 0, 70], "pop": 2, "time": 260,
+		"hp": 210, "speed": 320, "radius": 380, "cost": [90, 0, 70], "pop": 2, "time": 300,
 		"atk": 17, "rng": 0, "cd": 12, "mdmg": 17,
 		"mult": {T_VILLAGER: 250, T_RCAV: 200, T_ARTILLERY: 250, T_SKIRM: 150, T_BUILDING: 60},
 		"rr": 15, "mr": 10, "los": 11000, "age": 2,
@@ -254,7 +257,7 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Ironbeard Gunner", "short": "Ironbeard", "tags": T_LINE | T_INFANTRY | T_MILITARY,
-		"hp": 230, "speed": 160, "radius": 280, "cost": [90, 0, 60], "pop": 1, "time": 250,
+		"hp": 230, "speed": 160, "radius": 280, "cost": [90, 0, 60], "pop": 1, "time": 280,
 		"atk": 26, "rng": 6500, "cd": 32, "mdmg": 18,
 		"mult": {T_HCAV: 200, T_LCAV: 180, T_RCAV: 150, T_BUILDING: 60},
 		"rr": 30, "mr": 10, "los": 9000, "age": 2,
@@ -280,14 +283,14 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Herder", "short": "Herder", "tags": T_VILLAGER, "hp": 150,
-		"speed": 185, "radius": 260, "cost": [100, 0, 0], "pop": 1, "time": 160,
+		"speed": 185, "radius": 260, "cost": [100, 0, 0], "pop": 1, "time": 250,
 		"atk": 6, "rng": 0, "cd": 15, "mdmg": 6, "mult": {T_BUILDING: 50},
 		"rr": 0, "mr": 0, "los": 7000, "age": 1,
 		"desc": "Kossar worker. Gathers resources and raises yurts.",
 	},
 	{
 		"name": "Steppe Musketeer", "short": "Musketeer", "tags": T_LINE | T_INFANTRY | T_MILITARY,
-		"hp": 135, "speed": 178, "radius": 260, "cost": [80, 20, 0], "pop": 1, "time": 190,
+		"hp": 135, "speed": 178, "radius": 260, "cost": [70, 20, 0], "pop": 1, "time": 230,
 		"atk": 18, "rng": 6000, "cd": 30, "mdmg": 13,
 		"mult": {T_HCAV: 200, T_RCAV: 150, T_LCAV: 150, T_BUILDING: 55},
 		"rr": 15, "mr": 0, "los": 9000, "age": 1,
@@ -295,7 +298,7 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Steppe Archer", "short": "Archer", "tags": T_SKIRM | T_INFANTRY | T_MILITARY,
-		"hp": 100, "speed": 185, "radius": 260, "cost": [50, 50, 0], "pop": 1, "time": 200,
+		"hp": 100, "speed": 185, "radius": 260, "cost": [45, 45, 0], "pop": 1, "time": 240,
 		"atk": 14, "rng": 8500, "cd": 26, "mdmg": 7,
 		"mult": {T_LINE: 300, T_HAND: 250, T_HCAV: 60, T_RCAV: 60, T_LCAV: 60, T_BUILDING: 45},
 		"rr": 15, "mr": 0, "los": 10000, "age": 2,
@@ -303,7 +306,7 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Saber Rider", "short": "Saber", "tags": T_LCAV | T_CAVALRY | T_MILITARY,
-		"hp": 190, "speed": 320, "radius": 380, "cost": [80, 0, 50], "pop": 2, "time": 220,
+		"hp": 190, "speed": 320, "radius": 380, "cost": [80, 0, 50], "pop": 2, "time": 270,
 		"atk": 15, "rng": 0, "cd": 11, "mdmg": 15,
 		"mult": {T_VILLAGER: 250, T_RCAV: 150, T_ARTILLERY: 250, T_SKIRM: 150, T_BUILDING: 60},
 		"rr": 15, "mr": 10, "los": 11000, "age": 2,
@@ -311,7 +314,7 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Horse Archer", "short": "H. Archer", "tags": T_RCAV | T_CAVALRY | T_MILITARY,
-		"hp": 210, "speed": 300, "radius": 380, "cost": [90, 70, 0], "pop": 2, "time": 250,
+		"hp": 210, "speed": 300, "radius": 380, "cost": [90, 70, 0], "pop": 2, "time": 300,
 		"atk": 15, "rng": 7000, "cd": 22, "mdmg": 10,
 		"mult": {T_HCAV: 280, T_HAND: 150, T_BUILDING: 45},
 		"rr": 10, "mr": 30, "los": 11000, "age": 2,
@@ -319,7 +322,7 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Ironhorn Lancer", "short": "Ironhorn", "tags": T_HCAV | T_CAVALRY | T_MILITARY,
-		"hp": 360, "speed": 285, "radius": 400, "cost": [130, 0, 100], "pop": 2, "time": 300,
+		"hp": 360, "speed": 285, "radius": 400, "cost": [130, 0, 100], "pop": 2, "time": 330,
 		"atk": 28, "rng": 0, "cd": 15, "mdmg": 28,
 		"mult": {T_SKIRM: 200, T_ARTILLERY: 250, T_VILLAGER: 150, T_LCAV: 150, T_BUILDING: 80},
 		"rr": 25, "mr": 0, "los": 9000, "age": 2,
@@ -327,7 +330,7 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "War-Ox Gun", "short": "Ox Gun", "tags": T_FART | T_ARTILLERY | T_MILITARY,
-		"hp": 280, "speed": 165, "radius": 440, "cost": [0, 140, 140], "pop": 3, "time": 340,
+		"hp": 280, "speed": 165, "radius": 440, "cost": [0, 140, 140], "pop": 3, "time": 380,
 		"atk": 40, "rng": 10000, "cd": 45, "mdmg": 6,
 		"mult": {T_INFANTRY: 300, T_CAVALRY: 70, T_BUILDING: 200},
 		"rr": 70, "mr": 0, "los": 11000, "age": 3,
@@ -335,7 +338,7 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Aether Battery", "short": "Aether Battery", "tags": T_FART | T_ARTILLERY | T_MILITARY,
-		"hp": 320, "speed": 130, "radius": 430, "cost": [0, 150, 150], "aether": 60, "pop": 3, "time": 360,
+		"hp": 320, "speed": 130, "radius": 430, "cost": [0, 150, 150], "aether": 60, "pop": 3, "time": 400,
 		"atk": 50, "rng": 11000, "cd": 40, "mdmg": 8,
 		"mult": {T_INFANTRY: 250, T_CAVALRY: 150, T_BUILDING: 250},
 		"rr": 70, "mr": 0, "los": 12000, "age": 3, "glow": true,
@@ -343,7 +346,7 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Thunder Wagon", "short": "Thunder Wagon", "tags": T_FART | T_ARTILLERY | T_MILITARY,
-		"hp": 300, "speed": 210, "radius": 440, "cost": [60, 120, 120], "aether": 60, "pop": 3, "time": 340,
+		"hp": 300, "speed": 210, "radius": 440, "cost": [60, 120, 120], "aether": 60, "pop": 3, "time": 380,
 		"atk": 38, "rng": 9000, "cd": 32, "mdmg": 8,
 		"mult": {T_CAVALRY: 250, T_INFANTRY: 200, T_BUILDING: 200},
 		"rr": 60, "mr": 10, "los": 11000, "age": 3, "glow": true,
