@@ -16,7 +16,29 @@ static func mono_material() -> ShaderMaterial:
 	return _mono
 
 
+## Painted icons (SVG files in ui/painted, made by tools/paint_icons.py).
+## Names the HUD uses that share a picture map onto one file.
+const ALIAS := {"sword": "army", "ship": "ship", "crate": "crate"}
+static var _tex: Dictionary = {}
+
+
+static func texture(name: String) -> Texture2D:
+	if name == "":
+		return null
+	var key: String = ALIAS.get(name, name)
+	if not _tex.has(key):
+		var path := "res://ui/painted/%s.svg" % key
+		_tex[key] = load(path) if ResourceLoader.exists(path) else null
+	return _tex[key]
+
+
 static func draw(ci: CanvasItem, name: String, r: Rect2, tint: Color = Color.WHITE) -> void:
+	var tex := texture(name)
+	if tex != null:
+		var s0 := minf(r.size.x, r.size.y)
+		var sq := Rect2(r.get_center() - Vector2(s0, s0) * 0.5, Vector2(s0, s0))
+		ci.draw_texture_rect(tex, sq, false, tint)
+		return
 	var c := r.get_center()
 	var s := minf(r.size.x, r.size.y)
 	match name:
@@ -227,7 +249,8 @@ class IconRect:
 		queue_redraw()
 
 	func _update_material() -> void:
-		material = null if icon in Icons.KEEP_COLOR else Icons.mono_material()
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		material = null if icon in Icons.KEEP_COLOR or Icons.texture(icon) != null else Icons.mono_material()
 
 	func _draw() -> void:
 		if icon != "":

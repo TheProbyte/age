@@ -1999,7 +1999,7 @@ func _refresh_selection_ui() -> void:
 						"aether": Defs.SURGE_AETHER, "aether_ok": pl.aether >= Defs.SURGE_AETHER * Fx.ONE, "action": "surge"})
 			if world.e_type[b] == Defs.B_WALL and world.wall_seg.has(b):
 				var is_gate := world.e_flags[b] & SimWorld.F_GATE != 0
-				cmds.append({"label": "Make Wall" if is_gate else "Make Gate", "icon": "home" if is_gate else "flag",
+				cmds.append({"label": "Make Wall" if is_gate else "Make Gate", "icon": "wall" if is_gate else "gate",
 					"action": "gate", "arg": 0 if is_gate else 1, "sub": "close it up" if is_gate else "let your units through"})
 			if world.e_type[b] == Defs.B_STATION and world.rail_level < 3:
 				var next := world.rail_level + 1
