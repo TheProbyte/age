@@ -33,8 +33,13 @@ func _setup() -> void:
 	ArtStyle.apply_environment(env, sun)
 	env.background_color = Color("d9c9a0")
 	RenderingServer.global_shader_parameter_set("cloud_amt", 0.0)
+	if _args.has("transparent"):
+		root.transparent_bg = true
+		env.background_mode = Environment.BG_CLEAR_COLOR
+		RenderingServer.set_default_clear_color(Color(0, 0, 0, 0))
 	# Ground.
 	var g := MeshInstance3D.new()
+	g.visible = not _args.has("transparent")
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(60, 30)
 	g.mesh = pm
@@ -45,7 +50,14 @@ func _setup() -> void:
 	var what := str(_args.get("what", "units"))
 	var umat := ShaderMaterial.new()
 	umat.shader = load("res://view/unit.gdshader")
-	umat.set_shader_parameter("team_colors", UnitView.team_palette())
+	var pal := UnitView.team_palette()
+	if _args.has("team"):
+		# Paint team 0 in another team's colors (for single-faction shots).
+		var tk := int(_args["team"])
+		var tmp := pal[0]
+		pal[0] = pal[tk]
+		pal[tk] = tmp
+	umat.set_shader_parameter("team_colors", pal)
 	var wmat := MapView.world_material()
 	var team := UnitView.team_color(0)
 	var rows := [false, true]
@@ -82,8 +94,8 @@ func _setup() -> void:
 			mi.mesh = m
 			var x := (k - (types.size() - 1) * 0.5) * spacing
 			var z := (r - (rows.size() - 1) * 0.5) * (2.2 if what == "units" else 6.0)
-			mi.position = Vector3(x, 0, z)
-			mi.rotation.y = 0.45
+			mi.position = Vector3(x, 0, z + float(str(_args.get("stagger", "0"))) * (k % 2))
+			mi.rotation.y = float(str(_args.get("yaw", "0.45")))
 			rootn.add_child(mi)
 	var cam := Camera3D.new()
 	cam.fov = 24
