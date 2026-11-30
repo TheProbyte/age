@@ -59,6 +59,11 @@ class MoveOrder:
 	var refs: int
 	var player := -1
 	var breach: FlowField = null ## same goal, through enemy walls
+	var slots: Dictionary = {} ## unit -> Vector2i: its place in the formation
+	var face := Vector2i(0, 1000) ## direction the formation faces (x1000)
+	var speed := 0 ## march speed (slowest member), 0 = everyone at their own pace
+	var front_d := 0 ## distance to goal of the leading member last tick
+	var front_next := 0x7FFFFFFF
 
 
 class Player:
@@ -92,6 +97,7 @@ class Player:
 	var techs: Dictionary = {} ## tech index -> true when researched
 	var prices := PackedInt32Array([Defs.MARKET_START, Defs.MARKET_START, Defs.MARKET_START])
 	var surged := false
+	var formation := 0 ## 0 line, 1 column, 2 loose
 	var volley_cd := 0
 	var repair_acc := PackedInt64Array([0, 0, 0]) ## fractional repair costs (micro-units)
 
@@ -172,6 +178,9 @@ var next_wall_line := 1
 var breaching: Dictionary = {} ## unit -> true while routed through enemy walls
 var _mask_cache: Dictionary = {} ## (version, player, breach) -> neighbor mask
 var work_spot: Dictionary = {} ## villager -> [target, spot index] around a node or building
+var face_dir: Dictionary = {} ## unit -> Vector2i: way to face after a formation move
+var hold_at: Dictionary = {} ## unit -> Vector2i: its formation place, kept while idle
+var nav_fail: Dictionary = {} ## unit -> [until tick, goal x, goal y] after a path search found no way
 var field_tiles: Dictionary = {} ## tile index -> Mill/Plantation whose fields cover it
 ## Farmers a Mill or Plantation can take (its field plots).
 const FIELD_CAP := 10
@@ -638,6 +647,8 @@ func _apply(cmd: Dictionary) -> void:
 			_cmd_wall(p, _own_units(p, cmd["u"]), cmd["tiles"])
 		"gate":
 			_cmd_gate(p, int(cmd["e"]), int(cmd.get("on", 1)) == 1)
+		"formation":
+			players[p].formation = clampi(int(cmd.get("f", 0)), 0, 2)
 		"repeat":
 			var rb := int(cmd["e"])
 			if _valid_entity(rb) and e_owner[rb] == p and e_kind[rb] == Defs.K_BUILDING:
@@ -723,6 +734,7 @@ func _cmd_move(player: int, members: Array[int], gx: int, gy: int, attack_move: 
 	o.player = player
 	o.field = _get_flow(goal_tile, tick - 1, player)
 	o.arrive_r = 350 + Fx.isqrt(members.size()) * 330
+	_form_up(o, player, members)
 	orders[o.id] = o
 	for id in members:
 		_set_idle(id)
@@ -730,8 +742,9 @@ func _cmd_move(player: int, members: Array[int], gx: int, gy: int, attack_move: 
 		o.refs += 1
 		e_mv[id] = MV_ORDER
 		e_task[id] = TK_AMOVE if attack_move else TK_MOVE
-		e_ax[id] = gx
-		e_ay[id] = gy
+		var sp: Vector2i = o.slots.get(id, Vector2i(gx, gy))
+		e_ax[id] = sp.x
+		e_ay[id] = sp.y
 
 
 func _cmd_attack(player: int, members: Array[int], target: int) -> void:
@@ -1201,6 +1214,8 @@ func _cmd_rally(player: int, b: int, x: int, y: int) -> void:
 
 func _set_idle(id: int) -> void:
 	breaching.erase(id)
+	hold_at.erase(id)
+	face_dir.erase(id)
 	work_spot.erase(id)
 	_release_order(id)
 	e_task[id] = TK_IDLE
@@ -1301,6 +1316,12 @@ func _get_flow(goal_tile: Vector2i, base_tick: int, player: int = -1, breach: bo
 ## Points a unit at (x, y); it stops within `reach`. It uses a straight walk
 ## when that's clear, and a bounded A* path otherwise.
 func nav_to(i: int, x: int, y: int, reach: int) -> void:
+	# Don't search again for a goal that just proved unreachable.
+	if nav_fail.has(i):
+		var nf: Array = nav_fail[i]
+		if tick < int(nf[0]) and absi(x - int(nf[1])) < 700 and absi(y - int(nf[2])) < 700:
+			return
+		nav_fail.erase(i)
 	if e_mv[i] == MV_POINT and absi(e_gx[i] - x) < 700 and absi(e_gy[i] - y) < 700:
 		e_reach[i] = reach
 		return
@@ -1769,6 +1790,15 @@ func _leash(i: int) -> int:
 
 
 func _think_idle(i: int) -> void:
+	# Pushed out of formation: step back into place.
+	if hold_at.has(i) and e_mv[i] == MV_NONE and _scan_due(i, 6):
+		var hp: Vector2i = hold_at[i]
+		if Fx.length(hp.x - e_x[i], hp.y - e_y[i]) > 420:
+			# Only straight back: no pathfinding for a nudge.
+			if SimNav.line_clear(map, e_x[i], e_y[i], hp.x, hp.y):
+				nav_to(i, hp.x, hp.y, 80)
+			else:
+				hold_at.erase(i)
 	if Defs.is_villager(e_type[i]) or not _scan_due(i, 6):
 		return
 	var d: Dictionary = Defs.UNITS[e_type[i]]
@@ -1948,6 +1978,15 @@ func _think_gather(i: int) -> void:
 				events.append(["animal_down", tgt])
 		return
 	var reach := e_radius[i] + 250
+	if nav_fail.has(i) and e_mv[i] == MV_NONE and _scan_due(i, 10):
+		# Can't get there: try the nearest other source of the same kind.
+		nav_fail.erase(i)
+		work_spot.erase(i)
+		var old_t := e_target[i]
+		var old_x := e_tx[i]
+		var old_y := e_ty[i]
+		if _find_new_gather(i, src) and (e_target[i] != old_t or e_tx[i] != old_x or e_ty[i] != old_y):
+			return
 	var dist: int
 	if e_target[i] == NO_ID:
 		var tx0 := e_tx[i] * Fx.ONE
@@ -2009,6 +2048,7 @@ func _find_new_gather(i: int, src: int) -> bool:
 	if src == Defs.SRC_TREE:
 		var tx := x / Fx.ONE
 		var ty := y / Fx.ONE
+		var chop := _chopper_counts(i)
 		for r in range(1, 14):
 			var best := Vector2i(-1, -1)
 			var best_d := 0x7FFFFFFF
@@ -2019,7 +2059,7 @@ func _find_new_gather(i: int, src: int) -> bool:
 					var cx := tx + dx
 					var cy := ty + dy
 					if map.is_tree(cx, cy) and _tree_open(cx, cy):
-						var d := dx * dx + dy * dy + _choppers(cx, cy, i) * 6
+						var d := dx * dx + dy * dy + int(chop.get(cy * map.width + cx, 0)) * 6
 						if d < best_d:
 							best_d = d
 							best = Vector2i(cx, cy)
@@ -2075,6 +2115,16 @@ func _field_with_room(i: int, src: int, skip: int) -> int:
 				best_d = d
 				best = b
 	return best
+
+
+## Choppers per tree tile (excluding `except`), counted once.
+func _chopper_counts(except: int) -> Dictionary:
+	var out := {}
+	for j in entity_count:
+		if j != except and e_alive[j] == 1 and e_kind[j] == Defs.K_UNIT and e_task[j] == TK_GATHER and e_target[j] == NO_ID:
+			var k := e_ty[j] * map.width + e_tx[j]
+			out[k] = int(out.get(k, 0)) + 1
+	return out
 
 
 ## How many other villagers are chopping the tree at (x, y).
@@ -2141,12 +2191,21 @@ func _go_to_spot(i: int, t: int) -> bool:
 			if score < best_score:
 				best_score = score
 				best = k
-		if best < 0:
-			return false # boxed in: fall back to the nearest edge
 		cur = [t, best]
 		work_spot[i] = cur
+	if int(cur[1]) < 0:
+		return false # no reachable spot: work from the nearest edge
 	var sp := _spot_pos(t, int(cur[1]), e_radius[i])
 	if Fx.length(sp.x - e_x[i], sp.y - e_y[i]) > 160:
+		# Far off: walk to the target the usual way first. Close by: step
+		# straight to the spot, or work from the edge if the way is blocked.
+		if dist_to(t, e_x[i], e_y[i]) > 2600:
+			return false
+		if nav_fail.has(i):
+			# The spot proved unreachable (walled in by trees, say).
+			nav_fail.erase(i)
+			cur[1] = -1
+			return false
 		if e_mv[i] == MV_NONE or e_repath[i] <= tick:
 			e_repath[i] = tick + 30
 			nav_to(i, sp.x, sp.y, 60)
@@ -2278,16 +2337,28 @@ func _move_units() -> void:
 				e_mv[i] = MV_NONE
 				mv = MV_NONE
 			else:
-				goal_d = Fx.length(o.goal_x - x, o.goal_y - y)
-				if goal_d <= o.arrive_r:
+				var slot: Vector2i = o.slots.get(i, Vector2i(o.goal_x, o.goal_y))
+				var slotted := o.slots.has(i)
+				goal_d = Fx.length(slot.x - x, slot.y - y)
+				if goal_d < o.front_next:
+					o.front_next = goal_d
+				if (slotted and goal_d <= 90) or (not slotted and goal_d <= o.arrive_r):
 					e_mv[i] = MV_NONE
 					mv = MV_NONE
+					if slotted:
+						face_dir[i] = o.face
+						hold_at[i] = slot
 				else:
-					var aim_x := o.goal_x
-					var aim_y := o.goal_y
+					# March together: keep to the slowest member's pace unless
+					# this unit has fallen behind the front.
+					if o.speed > 0 and goal_d < o.front_d + 2500:
+						speed = mini(speed, o.speed)
+					var aim_x := slot.x
+					var aim_y := slot.y
 					if goal_d > 2200:
 						var d1 := o.field.dir_at(tx, ty)
-						if d1 == FlowField.DIR_NONE and o.player >= 0 and not Defs.is_villager(e_type[i]):
+						if d1 == FlowField.DIR_NONE and o.player >= 0 and not wall_tiles.is_empty() \
+								and not Defs.is_villager(e_type[i]) and Vector2i(tx, ty) != o.field.goal:
 							# Walled off: soldiers route through enemy walls and
 							# break them down when they get there.
 							if o.breach == null:
@@ -2339,9 +2410,10 @@ func _move_units() -> void:
 							paths[i] = p
 							path_i[i] = 0
 							if p.is_empty():
-								# Unreachable: give up on this goal.
+								# Unreachable: give up on this goal for a while.
 								e_mv[i] = MV_NONE
 								paths.erase(i)
+								nav_fail[i] = [tick + 40, e_gx[i], e_gy[i]]
 								continue
 						else:
 							continue # wait for path budget
@@ -2393,7 +2465,7 @@ func _move_units() -> void:
 								px += ddx * f / dd
 								py += ddy * f / dd
 								if mv == MV_ORDER and not j_moving and e_order[j] == e_order[i] \
-										and goal_d < o.arrive_r * 2:
+										and goal_d < o.arrive_r * 2 and not o.slots.has(i):
 									e_mv[i] = MV_NONE
 									mv = MV_NONE
 									moving = false
@@ -2423,6 +2495,10 @@ func _move_units() -> void:
 		if e_kind[i] == Defs.K_UNIT:
 			e_x[i] = _nx[i]
 			e_y[i] = _ny[i]
+	for oid in orders:
+		var oo: MoveOrder = orders[oid]
+		oo.front_d = oo.front_next
+		oo.front_next = 0x7FFFFFFF
 
 
 func _compute_path(i: int) -> PackedInt32Array:
@@ -2440,6 +2516,122 @@ func _compute_path(i: int) -> PackedInt32Array:
 	if _has_gates(own):
 		return p
 	return SimNav.smooth(map, e_x[i], e_y[i], p)
+
+
+# --- Formations ------------------------------------------------------------------
+
+const SLOT := 720 ## spacing between soldiers in formation (milli-tiles)
+
+
+## 0 musket/bow infantry, 1 melee infantry, 2 cavalry, 3 artillery, 4 others.
+func _form_role(id: int) -> int:
+	var tags := int(Defs.UNITS[e_type[id]]["tags"])
+	if tags & Defs.T_ARTILLERY:
+		return 3
+	if tags & Defs.T_CAVALRY:
+		return 2
+	if tags & Defs.T_HAND:
+		return 1
+	if tags & Defs.T_INFANTRY:
+		return 0
+	return 4
+
+
+## Gives every member of a group move its own place, facing the way the
+## group travels: musket lines in front, melee behind, cavalry on the
+## wings, guns at the back, Settlers last. Integer math only.
+func _form_up(o: MoveOrder, player: int, members: Array[int]) -> void:
+	var mode := players[player].formation if player >= 0 and player < players.size() else 2
+	if mode == 2 or members.size() < 2:
+		return
+	var n := members.size()
+	var cx := 0
+	var cy := 0
+	var slow := 0x7FFFFFFF
+	var fast := 0
+	for id in members:
+		cx += e_x[id] / n
+		cy += e_y[id] / n
+		var sp: int = Defs.UNITS[e_type[id]]["speed"]
+		slow = mini(slow, sp)
+		fast = maxi(fast, sp)
+	var fx := o.goal_x - cx
+	var fy := o.goal_y - cy
+	var fl := Fx.length(fx, fy)
+	if fl < 600:
+		o.face = Vector2i(0, 1000)
+	else:
+		o.face = Vector2i(fx * 1000 / fl, fy * 1000 / fl)
+	var fw := o.face
+	var rt := Vector2i(-fw.y, fw.x)
+	if fast != slow:
+		o.speed = slow
+	# Members by role, each sorted left to right as seen along the march.
+	var roles: Array = [[], [], [], [], []]
+	for id in members:
+		(roles[_form_role(id)] as Array).append(id)
+	for r in roles.size():
+		(roles[r] as Array).sort_custom(func(a: int, b: int) -> bool:
+			var pa := (e_x[a] - cx) * rt.x + (e_y[a] - cy) * rt.y
+			var pb := (e_x[b] - cx) * rt.x + (e_y[b] - cy) * rt.y
+			return pa < pb if pa != pb else a < b)
+	var main: Array = (roles[0] as Array) + (roles[1] as Array)
+	var wings: Array = roles[2]
+	if main.is_empty():
+		main = wings
+		wings = []
+	var cols := clampi(Fx.isqrt(main.size() * 3) + 1, 3, 12) if mode == 0 else clampi(main.size() / 6 + 1, 2, 3)
+	cols = mini(cols, maxi(main.size(), 1))
+	# Layout in half-slot steps: (lateral, depth back from the front rank).
+	var place := {}
+	var depth := 0
+	var placed := 0
+	for k in main.size():
+		var row := k / cols
+		var in_row := mini(cols, main.size() - row * cols)
+		var c := k % cols
+		place[main[k]] = Vector2i(2 * c - (in_row - 1), 2 * row)
+		placed = row
+	depth = placed + 1
+	# Cavalry: wings beside the front ranks in a line, behind in a column.
+	if mode == 0:
+		var half := (wings.size() + 1) / 2
+		for k in wings.size():
+			var left := k < half
+			var idx := k if left else k - half
+			var col := idx / 2
+			var row := idx % 2
+			var lat := (cols + 1 + 2 * col) * (-1 if left else 1)
+			place[wings[k]] = Vector2i(lat, 2 * row)
+	else:
+		for k in wings.size():
+			var row := k / cols
+			var in_row := mini(cols, wings.size() - row * cols)
+			place[wings[k]] = Vector2i(2 * (k % cols) - (in_row - 1), 2 * (depth + row))
+		depth += (wings.size() + cols - 1) / cols
+	for r in [3, 4]:
+		var grp: Array = roles[r]
+		var gcols := clampi(grp.size(), 1, cols + 1)
+		for k in grp.size():
+			var row := k / gcols
+			var in_row := mini(gcols, grp.size() - row * gcols)
+			place[grp[k]] = Vector2i(2 * (k % gcols) - (in_row - 1), 2 * (depth + row) + 1)
+		depth += (grp.size() + gcols - 1) / gcols
+	# Centre the formation on the goal: the middle of the front ranks.
+	var back_mid := mini(depth, 2)
+	for id: int in place:
+		var p: Vector2i = place[id]
+		var lat := p.x * SLOT / 2
+		var dep := (p.y - back_mid) * SLOT / 2
+		var wx := o.goal_x + rt.x * lat / 1000 - fw.x * dep / 1000
+		var wy := o.goal_y + rt.y * lat / 1000 - fw.y * dep / 1000
+		if not map.passable_milli(wx, wy):
+			var t := map.nearest_passable(wx / Fx.ONE, wy / Fx.ONE, 4)
+			if t.x < 0:
+				continue
+			wx = t.x * Fx.ONE + Fx.HALF
+			wy = t.y * Fx.ONE + Fx.HALF
+		o.slots[id] = Vector2i(wx, wy)
 
 
 # --- Walls and gates ------------------------------------------------------------

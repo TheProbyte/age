@@ -211,6 +211,19 @@ func _run() -> void:
 		m.hud._group_btns[1].pressed.emit()
 		check(not m.hud._groups_pop.visible and m.selected.has(vills[4]), "picking a group recalls it and closes the pop-up")
 		check(m.hud._util_btns[1].custom_minimum_size.x >= 72.0, "touch bar buttons are large (%d)" % m.hud._util_btns[1].custom_minimum_size.x)
+	# Formation button on an army card cycles Line -> Column -> Loose.
+	var sol := w.add_unit(0, Defs.U_FUSILIER, w.e_x[vills[0]] + 1500, w.e_y[vills[0]])
+	m._select([sol])
+	m._refresh_selection_ui()
+	var has_form := false
+	for c: Dictionary in m.hud._cmd_last:
+		has_form = has_form or c["action"] == "formation"
+	check(has_form, "army card offers Formation")
+	var f0: int = w.players[0].formation
+	m._on_command_button("formation", 0)
+	await _ticks(2)
+	check(w.players[0].formation == (f0 + 1) % 3, "Formation switches to %s" % m.FORMATION_NAMES[w.players[0].formation])
+	m._select([])
 	# Deselect: the X button and the Android back button clear the selection.
 	m._select([vills[4]])
 	m._on_util("deselect")

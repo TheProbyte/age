@@ -318,6 +318,10 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 					var tx2 := w.e_tx[i] + 0.5 - p.x
 					var tz2 := w.e_ty[i] + 0.5 - p.z
 					_yaw[i] = lerp_angle(_yaw[i], atan2(tx2, tz2), turn)
+				elif w.e_task[i] == SimWorld.TK_IDLE and w.e_hp[i] > 0 and w.face_dir.has(i):
+					# In formation: face the way the group marched.
+					var fd: Vector2i = w.face_dir[i]
+					_yaw[i] = lerp_angle(_yaw[i], atan2(float(fd.x), float(fd.y)), turn * 0.5)
 				elif w.e_task[i] == SimWorld.TK_IDLE and w.e_hp[i] > 0:
 					# Standing around: glance one way, then another, every few seconds.
 					var slot := int((_time + float(i % 17) * 0.7) / 6.5)

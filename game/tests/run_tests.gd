@@ -31,6 +31,7 @@ func _init() -> void:
 	_test_hunting()
 	_test_walls()
 	_test_work_spots()
+	_test_formations()
 	_test_save_load()
 	_test_determinism()
 	if not _quick:
@@ -909,3 +910,53 @@ func _test_work_spots() -> void:
 		if w.e_target[f] == mill and w.dist_to(mill, w.e_x[f], w.e_y[f]) >= 200:
 			out += 1
 	check(out == SimWorld.FIELD_CAP, "farmers work out in the fields, not against the walls (%d)" % out)
+
+
+func _test_formations() -> void:
+	print("Formations")
+	var w := _world(7)
+	for i in w.entity_count:
+		if w.e_alive[i] == 1 and w.e_kind[i] == Defs.K_UNIT and w.e_owner[i] == Defs.WILD:
+			w._kill(i)
+	var mid := Vector2i(w.map.width / 2, w.map.height / 2)
+	var o := _open_square(w, mid.x - 10, mid.y - 10, 20)
+	var base := Vector2i((o.x + 3) * Fx.ONE, (o.y + 3) * Fx.ONE)
+	var army: Array[int] = []
+	var kinds := [Defs.U_FUSILIER, Defs.U_FUSILIER, Defs.U_FUSILIER, Defs.U_FUSILIER, Defs.U_PIKEGUARD, Defs.U_PIKEGUARD,
+		Defs.U_CUIRASSIER, Defs.U_CUIRASSIER, Defs.U_FIELD_GUN]
+	for k in kinds.size():
+		army.append(w.add_unit(0, kinds[k], base.x + (k % 3) * 700, base.y + (k / 3) * 700))
+	var goal := Vector2i((o.x + 14) * Fx.ONE + Fx.HALF, (o.y + 14) * Fx.ONE + Fx.HALF)
+	w.queue_command({"t": "move", "p": 0, "u": army, "x": goal.x, "y": goal.y}, w.tick)
+	_run(w, 2)
+	var od: SimWorld.MoveOrder = w.orders[w.e_order[army[0]]]
+	check(od.slots.size() == army.size(), "every unit gets a place in the formation")
+	check(od.speed == int(Defs.UNITS[Defs.U_FIELD_GUN]["speed"]), "the group marches at its slowest member's pace")
+	# Half way, the cavalry is still with the infantry.
+	_run(w, 40)
+	var lead := Fx.length(w.e_x[army[6]] - w.e_x[army[0]], w.e_y[army[6]] - w.e_y[army[0]])
+	check(lead < 3000, "cavalry keeps pace with the infantry (%d apart)" % lead)
+	_run(w, 400)
+	var at_slot := 0
+	for id in army:
+		var sp: Vector2i = od.slots[id]
+		if Fx.length(w.e_x[id] - sp.x, w.e_y[id] - sp.y) < 300:
+			at_slot += 1
+	check(at_slot >= army.size() - 1, "units end up in their places (%d of %d)" % [at_slot, army.size()])
+	var f := od.face
+	var depth := func(id: int) -> int:
+		var sp: Vector2i = od.slots[id]
+		return (sp.x - goal.x) * f.x / 1000 + (sp.y - goal.y) * f.y / 1000
+	var lat := func(id: int) -> int:
+		var sp: Vector2i = od.slots[id]
+		return absi((sp.x - goal.x) * -f.y / 1000 + (sp.y - goal.y) * f.x / 1000)
+	check(depth.call(army[0]) > depth.call(army[4]), "musket line in front of the pikes")
+	check(depth.call(army[8]) < depth.call(army[4]), "the gun at the back")
+	check(lat.call(army[6]) > lat.call(army[0]) and lat.call(army[7]) > lat.call(army[1]), "cavalry on the wings")
+	check(w.face_dir.has(army[0]), "units face the way they marched")
+	# Loose: no places, everyone at their own pace.
+	w.queue_command({"t": "formation", "p": 0, "f": 2}, w.tick)
+	w.queue_command({"t": "move", "p": 0, "u": army, "x": base.x, "y": base.y}, w.tick)
+	_run(w, 2)
+	var od2: SimWorld.MoveOrder = w.orders[w.e_order[army[0]]]
+	check(od2.slots.is_empty() and od2.speed == 0, "Loose formation keeps the old free movement")

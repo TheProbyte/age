@@ -46,6 +46,7 @@ var _wall_tiles: Array = []
 var _badge: IntentBadge
 var _badge_at := Vector3.ZERO
 
+const FORMATION_NAMES: Array[String] = ["Line", "Column", "Loose"]
 const C_WORK := Color("e2b85c")
 const C_ATTACK := Color("e0665a")
 const C_MOVE := Color("8fd0c0")
@@ -1220,6 +1221,13 @@ func _on_command_button(action: String, arg: int) -> void:
 			_send({"t": "cancel", "e": _selected_building()})
 		"cancel_i":
 			_send({"t": "cancel", "e": _selected_building(), "i": arg})
+		"formation":
+			var nf := (pl.formation + 1) % 3
+			_send({"t": "formation", "f": nf})
+			var tips := ["Line: muskets in front, pikes behind, cavalry on the wings, guns at the back",
+				"Column: a narrow marching column, good for paths through forest",
+				"Loose: everyone moves at their own pace, no set places"]
+			hud.toast(tips[nf], 3.0)
 		"gate":
 			var gb := _selected_building()
 			if gb >= 0:
@@ -1448,8 +1456,9 @@ func _on_command_long(action: String, arg: int) -> void:
 			var t: Dictionary = Defs.TECHS[arg]
 			hud.show_tip(t["name"], [t["desc"], "Cost: %s   Time %ds" % [Defs.cost_text(t["cost"]), int(t["time"]) / 10],
 				"Requires the %s Age" % Defs.AGE_NAMES[t["age"]]])
-		"surge", "volley", "stance", "bell", "unbell", "amove":
+		"surge", "volley", "stance", "bell", "unbell", "amove", "formation":
 			var tips := {
+				"formation": "Formation: Line puts muskets in front, pikes behind, cavalry on the wings and guns at the back; the group marches at the pace of its slowest unit. Column is narrow for forest paths. Loose lets everyone move freely.",
 				"surge": "Aether Surge: turn every Settler into a powerful Aether soldier. Final-age all-in.",
 				"volley": "Pathfinder's Volley: a ranged blast that damages every enemy in a small area. Long cooldown.",
 				"stance": "Aggressive: chase enemies.  Defensive: fight, then return.  Stand Ground: hold position.",
@@ -1879,6 +1888,8 @@ func _refresh_selection_ui() -> void:
 				cmds.append({"label": "Attack-move", "icon": "attack", "action": "amove", "toggled": amove_mode, "sub": "then tap"})
 				cmds.append({"label": "Stance", "icon": "stance", "action": "stance",
 					"sub": Defs.STANCE_NAMES[world.e_stance[mil[0]]]})
+				cmds.append({"label": "Formation", "icon": "group", "action": "formation",
+					"sub": FORMATION_NAMES[world.players[LOCAL].formation]})
 			if hero >= 0 and selected.has(hero) and world.e_hp[hero] > 0:
 				cmds.append({"label": "Volley", "icon": "volley", "action": "volley", "toggled": volley_mode,
 					"enabled": pl.volley_cd == 0, "lock": "" if pl.volley_cd == 0 else "%ds" % ceili(pl.volley_cd / 10.0)})
@@ -2114,6 +2125,32 @@ func _apply_scripted_args() -> void:
 			var plant := world.add_building(LOCAL, Defs.B_PLANTATION, pt.x, pt.y, true)
 			world.queue_command({"t": "gather", "p": LOCAL, "u": vs.slice(0, 3), "e": mill}, world.tick)
 			world.queue_command({"t": "gather", "p": LOCAL, "u": vs.slice(3, 6), "e": plant}, world.tick)
+		if _args.get("jobs", "") == "army":
+			# A mixed army marching in Line formation.
+			# Find open ground (26 x 12 tiles) near the Town Hall.
+			var hs := Vector2i(-1, -1)
+			for r in range(4, 40):
+				for dy in range(-r, r + 1, 2):
+					for dx in range(-r, r + 1, 2):
+						if hs.x >= 0:
+							continue
+						var ok := true
+						for yy in range(12):
+							for xx in range(26):
+								if ok and not world.map.passable(world.e_tx[hall] + dx + xx, world.e_ty[hall] + dy + yy):
+									ok = false
+						if ok:
+							hs = Vector2i(world.e_tx[hall] + dx + 2, world.e_ty[hall] + dy + 3)
+			var arm: Array = []
+			var kinds := [Defs.U_FUSILIER, Defs.U_FUSILIER, Defs.U_FUSILIER, Defs.U_FUSILIER, Defs.U_FUSILIER, Defs.U_FUSILIER,
+				Defs.U_PIKEGUARD, Defs.U_PIKEGUARD, Defs.U_PIKEGUARD, Defs.U_CUIRASSIER, Defs.U_CUIRASSIER,
+				Defs.U_DRAGOON, Defs.U_DRAGOON, Defs.U_FIELD_GUN, Defs.U_FIELD_GUN]
+			for k in kinds.size():
+				arm.append(world.add_unit(LOCAL, kinds[k], (hs.x + k % 5) * 1000, (hs.y + k / 5) * 1000))
+			world.queue_command({"t": "move", "p": LOCAL, "u": arm, "x": (hs.x + 16) * 1000, "y": (hs.y + 4) * 1000}, world.tick)
+			vs = []
+			for a in arm:
+				vs.append(a)
 		if _args.get("jobs", "") == "mine":
 			# Everyone on the nearest gold mine (work spot check).
 			world.queue_command({"t": "gather", "p": LOCAL, "u": vs, "e": near.call(Defs.N_MINE)}, world.tick)
@@ -2123,7 +2160,7 @@ func _apply_scripted_args() -> void:
 			{"t": "gather", "e": near.call(Defs.N_MINE)},
 			{"t": "build", "b": Defs.B_HOUSE, "tx": world.e_tx[hall] - 4, "ty": world.e_ty[hall] + 5},
 		]
-		var mine_mode: bool = _args.get("jobs", "") in ["mine", "farm"]
+		var mine_mode: bool = _args.get("jobs", "") in ["mine", "farm", "army"]
 		for k in (0 if mine_mode else mini(vs.size(), cmds.size())):
 			var c: Dictionary = cmds[k]
 			c["p"] = LOCAL
