@@ -6,7 +6,38 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.7.0, ready for playtesting
+## Status: v0.8.0, ready for playtesting
+
+**v0.8.0**
+- **Batch training:**
+  - Unit tiles have a ×N strip: tap the tile for one, tap the strip for a batch.
+  - Batch sizes: Settlers and infantry in fives, light cavalry in fives, heavy cavalry in
+    threes, artillery in twos.
+  - A batch takes one queue slot, costs the same as buying them separately, trains 20%
+    faster per unit, waits until there's room for all of it, and arrives together.
+  - On PC, Shift + the tile's key trains a batch.
+  - Long-press a unit tile for **Auto-repeat**, which keeps that building training
+    batches while you can pay.
+- **Upgrades at each building:**
+  - Mill: Seed Drill → Crop Rotation → Fertilizer.
+  - Plantation: Irrigation → Terraced Rows.
+  - Market: three tiers each for wood, hunting and gold.
+  - Town Hall: Sturdy Settlers, Town Watch, Stone Halls, Stone Walls.
+  - Outpost: Blockhouse.
+  - Barracks, Stable and Foundry: Veteran and Guard upgrades for each unit they train.
+- **Walls and gates:**
+  - Build → Palisade, then tap where the wall starts and where it ends. A live preview
+    shows the cost (8 wood a piece), with blocked tiles in red. Settlers build it piece
+    by piece.
+  - Posts stand at the ends and every 4 tiles. Tap a wall to select the stretch between
+    two posts, then **Make Gate**. Only your units can pass a gate; **Make Wall** shuts
+    it again.
+  - Stone Walls (Town Hall, Age II) turns palisades into crenellated stone with towers,
+    +150% HP.
+  - Soldiers ordered past an enemy wall knock a hole in it. Units don't attack walls on
+    their own.
+  - The Hard AI lays a gated palisade across the approach to its base.
+- Saves from older versions don't carry over (new save format).
 
 **v0.7.0**
 - **Clear orders:**
