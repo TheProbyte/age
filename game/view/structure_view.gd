@@ -169,7 +169,7 @@ func sync(delta: float) -> void:
 			node.queue_free()
 			continue
 		if float(r[1]) > 24.0:
-			node.position.y = -(float(r[1]) - 24.0) * 0.08
+			node.position.y = float(r[2]) - (float(r[1]) - 24.0) * 0.08
 		keep.append(r)
 	_rubble = keep
 
@@ -190,13 +190,13 @@ func _add_rubble(pos: Vector3, size: int) -> void:
 	mi.mesh = m
 	mi.position = pos
 	add_child(mi)
-	_rubble.append([mi, 0.0])
+	_rubble.append([mi, 0.0, pos.y])
 
 
 func _create(id: int) -> Node3D:
 	var w := world
 	var root := Node3D.new()
-	root.position = Vector3(w.e_x[id] / 1000.0, 0, w.e_y[id] / 1000.0)
+	root.position = Vector3(w.e_x[id] / 1000.0, ground_y(id), w.e_y[id] / 1000.0)
 	add_child(root)
 	var mi := MeshInstance3D.new()
 	mi.name = "Body"
@@ -216,6 +216,19 @@ func _create(id: int) -> Node3D:
 		if not is_wall:
 			root.rotation.y = PI * 0.5 if w.e_x[id] < w.map.width * Fx.HALF else -PI * 0.5
 		var sz: int = Defs.BUILDINGS[w.e_type[id]]["size"]
+		# On a slope, a stone plinth fills in under the low side.
+		var drop := Ground.unevenness(root.position.x, root.position.z, sz * 0.5)
+		if drop > 0.05:
+			var depth := drop + 0.25
+			var pl := MeshInstance3D.new()
+			pl.name = "Plinth"
+			var pm := MeshKit.combine([
+				[MeshKit.box(Vector3(sz * 0.98, depth, sz * 0.98)), MeshKit.at(Vector3(0, -depth * 0.5 + 0.03, 0)), Color("8a8174")],
+				[MeshKit.box(Vector3(sz * 1.02, 0.08, sz * 1.02)), MeshKit.at(Vector3(0, 0.0, 0)), Color("9c9284")],
+			])
+			pm.surface_set_material(0, _mat)
+			pl.mesh = pm
+			root.add_child(pl)
 		var f := MeshInstance3D.new()
 		f.name = "Site"
 		if not is_wall:
@@ -280,7 +293,7 @@ func _update(id: int, root: Node3D) -> void:
 		if w.e_type[id] == Defs.N_BERRY:
 			root.scale = Vector3.ONE * (0.6 + 0.4 * frac) * (1.0 + sin(jt * 40.0) * 0.06 * jt / 0.35)
 		elif w.e_type[id] == Defs.N_MINE:
-			root.position.y = sin(jt * 60.0) * 0.015 * jt / 0.35
+			root.position.y = ground_y(id) + sin(jt * 60.0) * 0.015 * jt / 0.35
 		elif w.e_type[id] == Defs.N_DEER:
 			var body: Node3D = root.get_node("Body")
 			if w.e_state[id] >= SimWorld.HUNT_DOWN:
@@ -312,7 +325,7 @@ func _update(id: int, root: Node3D) -> void:
 						st["goal"] = Vector3(cos(a), 0, sin(a)) * rng.randf_range(0.0, 0.8)
 						st["speed"] = 0.35
 						st["wait"] = rng.randf_range(4.0, 11.0)
-				root.position = Vector3(w.e_x[id] / 1000.0, 0, w.e_y[id] / 1000.0) + off
+				root.position = Ground.pos(w.e_x[id] / 1000.0 + off.x, w.e_y[id] / 1000.0 + off.z)
 				var g := 0.0 if moving else maxf(sin(_time * 0.6 + id * 1.7), 0.0)
 				var gait := absf(sin(_time * 9.0 * float(st["speed"]))) * 0.05 if moving else 0.0
 				body.rotation = Vector3(g * 0.25, 0, 0)
@@ -325,7 +338,17 @@ func _update(id: int, root: Node3D) -> void:
 func visual_pos(id: int) -> Vector3:
 	if _nodes.has(id):
 		return (_nodes[id] as Node3D).position
-	return Vector3(world.e_x[id] / 1000.0, 0, world.e_y[id] / 1000.0)
+	return Vector3(world.e_x[id] / 1000.0, ground_y(id), world.e_y[id] / 1000.0)
+
+
+## Height an entity's model stands at: buildings on the highest point of
+## their footprint, everything else on the ground under its center.
+func ground_y(id: int) -> float:
+	var x := world.e_x[id] / 1000.0
+	var z := world.e_y[id] / 1000.0
+	if world.e_kind[id] == Defs.K_BUILDING:
+		return Ground.base(x, z, float(Defs.BUILDINGS[world.e_type[id]]["size"]) * 0.5)
+	return Ground.at(x, z)
 
 
 ## The animal being shot stops where it is instead of bolting.
@@ -355,7 +378,7 @@ func _make_fields(id: int) -> Node3D:
 		var y: int = k / w.map.width
 		if not w.map.passable(x, y):
 			continue
-		var c := Vector3(x + 0.5, 0, y + 0.5)
+		var c := Ground.pos(x + 0.5, y + 0.5)
 		parts.append([MeshKit.box(Vector3(0.98, 0.04, 0.98)), MeshKit.at(c + Vector3(0, 0.02, 0)),
 			soil_a if (x + y) % 2 == 0 else soil_b])
 		# Furrows.
@@ -441,7 +464,7 @@ func show_ghost(btype: int, tx: int, ty: int, valid: bool, owner: int) -> void:
 		m.surface_set_material(0, _ghost_mat)
 		_ghost.mesh = m
 	var sz: int = Defs.BUILDINGS[btype]["size"]
-	_ghost.position = Vector3(tx + sz * 0.5, 0.02, ty + sz * 0.5)
+	_ghost.position = Vector3(tx + sz * 0.5, Ground.base(tx + sz * 0.5, ty + sz * 0.5, sz * 0.5) + 0.02, ty + sz * 0.5)
 	var ring: MeshInstance3D = _ghost.get_node_or_null("Fields")
 	if ring == null:
 		ring = MeshInstance3D.new()
@@ -484,7 +507,7 @@ func show_wall_ghost(tiles: Array, ok: Array) -> void:
 		mi.visible = k < tiles.size()
 		if mi.visible:
 			var t: Array = tiles[k]
-			mi.position = Vector3(int(t[0]) + 0.5, 0.55, int(t[1]) + 0.5)
+			mi.position = Ground.pos(int(t[0]) + 0.5, int(t[1]) + 0.5, 0.55)
 			mi.material_override = _wall_ok_mat if ok[k] else _wall_bad_mat
 			var post := k == 0 or k == tiles.size() - 1 or k % 4 == 0
 			mi.scale = Vector3(1.0, 1.3, 1.0) if post else Vector3(0.7, 1.0, 0.7)

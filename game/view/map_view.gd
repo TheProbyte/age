@@ -10,6 +10,7 @@ var _tree_slot: Dictionary = {} ## tile index -> [variant, instance]
 
 func build(p_map: SimMap, seed_value: int) -> void:
 	map = p_map
+	ArtStyle.tint_scale = 0.1 if map.biome == SimMap.BIOME_FROST else 1.0
 	_build_ground(seed_value)
 	MeshKit.grading = true
 	_build_scenery(seed_value)
@@ -40,7 +41,7 @@ func _build_birds(seed_value: int) -> void:
 	var total := 0
 	for k in 3:
 		var n := rng.randi_range(4, 7)
-		_flocks.append([Vector3(rng.randf_range(20, map.width - 20), rng.randf_range(5.5, 7.5), rng.randf_range(20, map.height - 20)),
+		_flocks.append([Vector3(rng.randf_range(20, map.width - 20), rng.randf_range(5.5, 7.5) + maxf(Ground.top - 1.5, 0.0), rng.randf_range(20, map.height - 20)),
 			rng.randf_range(6.0, 12.0), rng.randf_range(0.12, 0.22) * (1.0 if k % 2 == 0 else -1.0), rng.randf() * TAU, n])
 		total += n
 	_birds = MultiMesh.new()
@@ -152,6 +153,7 @@ func hide_tree(x: int, y: int) -> void:
 
 
 func _build_ground(seed_value: int) -> void:
+	Ground.build(map)
 	var noise := FastNoiseLite.new()
 	noise.seed = seed_value
 	noise.frequency = 0.035
@@ -184,10 +186,16 @@ func _build_ground(seed_value: int) -> void:
 					c = forest_floor.lerp(grass_a, 0.25 * n)
 				SimMap.T_ROCK:
 					c = rock_floor
+					if map.biome == SimMap.BIOME_FROST and Ground.at(x + 0.5, y + 0.5) > 3.6:
+						c = Color("f4f8fa")
 				SimMap.T_BUILDING:
 					c = dirt
-				SimMap.T_WATER:
+				SimMap.T_WATER, SimMap.T_BRIDGE:
 					c = lakebed
+				SimMap.T_FORD:
+					c = sand.darkened(0.18).lerp(rock_floor, 0.4)
+				SimMap.T_CLIFF:
+					c = rock_floor.darkened(0.12)
 				_:
 					c = grass_a.lerp(grass_b, n)
 					c = c.lerp(c.darkened(0.08), detail.get_noise_2d(x, y) * 0.5 + 0.5)
@@ -195,12 +203,16 @@ func _build_ground(seed_value: int) -> void:
 						c = c.lerp(sand, 0.75)
 					elif roads.has(y * w + x):
 						c = c.lerp(dirt.darkened(0.05), 0.55)
+			# High ground is a touch lighter and drier.
+			if map.level[y * w + x] > 0 and t != SimMap.T_ROCK:
+				c = c.lightened(0.035 * map.level[y * w + x])
 			tile_col[y * w + x] = c
 
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var row := w + 1
 	for vy in h + 1:
-		for vx in w + 1:
+		for vx in row:
 			var acc := Color(0, 0, 0)
 			var cnt := 0
 			for oy in [-1, 0]:
@@ -211,21 +223,20 @@ func _build_ground(seed_value: int) -> void:
 						acc += tile_col[ty * w + tx]
 						cnt += 1
 			acc /= float(cnt)
-			# Lake basins: vertices sink with the share of water tiles around them.
-			var wet := 0
-			for oy in [-1, 0]:
-				for ox in [-1, 0]:
-					if map.get_tile(clampi(vx + ox, 0, w - 1), clampi(vy + oy, 0, h - 1)) == SimMap.T_WATER:
-						wet += 1
 			# Town Hall plazas get a dirt apron.
 			for sp in map.starts:
 				var d := Vector2(vx - sp.x, vy - sp.y).length()
 				if d < 5.0:
 					acc = acc.lerp(dirt, clampf((5.0 - d) / 2.0, 0.0, 0.8))
 			st.set_color(acc.srgb_to_linear())
-			st.set_normal(Vector3.UP)
-			st.add_vertex(Vector3(vx, -0.5 * wet / 4.0, vy))
-	var row := w + 1
+			var vp := Vector3(vx, Ground.hv[vy * row + vx], vy)
+			# Corners on a cliff are nudged off the grid so cliff lines wander
+			# instead of stepping tile by tile. Walkable ground next to a cliff
+			# is level, so this doesn't change the height anything stands at.
+			if vx > 0 and vy > 0 and vx < w and vy < h and _touches_cliff(vx, vy):
+				vp.x += (Ground._hash01(vx, vy) - 0.5) * 0.7
+				vp.z += (Ground._hash01(vy + 977, vx + 31) - 0.5) * 0.7
+			st.add_vertex(vp)
 	for y in h:
 		for x in w:
 			var i0 := y * row + x
@@ -238,14 +249,56 @@ func _build_ground(seed_value: int) -> void:
 			st.add_index(i1)
 			st.add_index(i3)
 			st.add_index(i2)
+	st.generate_normals()
 	var mesh := st.commit()
-	mesh.surface_set_material(0, world_material())
+	mesh.surface_set_material(0, ground_material(map.biome))
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
+	# No terrain shadows: hill shading in the shader darkens the far sides of
+	# slopes, which reads cleaner on cliff faces and is cheaper on phones.
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	mi.set_instance_shader_parameter("ground", 1.0)
 	_build_water()
+	_build_bridges()
+
+
+func _touches_cliff(vx: int, vy: int) -> bool:
+	for oy in [-1, 0]:
+		for ox in [-1, 0]:
+			if map.get_tile(vx + ox, vy + oy) == SimMap.T_CLIFF:
+				return true
+	return false
+
+
+static var _ground_mat: ShaderMaterial = null
+
+
+## The ground shares the world shader, but its steep faces turn to layered
+## rock (cliffs, banks and mountain sides).
+static func ground_material(biome: int) -> ShaderMaterial:
+	if _ground_mat == null:
+		_ground_mat = ShaderMaterial.new()
+		_ground_mat.shader = world_material().shader
+		_ground_mat.set_shader_parameter("slope_rock", 1.0)
+	# Cool grey stone, so cliffs never read as dirt tracks.
+	var a := Color("9a978f")
+	var b := Color("615d58")
+	if biome == SimMap.BIOME_PRAIRIE:
+		a = Color("b0957a")
+		b = Color("7a5d48")
+	elif biome == SimMap.BIOME_FROST:
+		a = Color("8f98a3")
+		b = Color("565f6b")
+	a = ArtStyle.grade_palette(a)
+	b = ArtStyle.grade_palette(b)
+	# Hill shading lights the slopes from the style's sun.
+	var sr: Vector3 = ArtStyle.val("sun_rot", Vector3(-55, -30, 0))
+	var to_sun := Basis.from_euler(Vector3(deg_to_rad(sr.x), deg_to_rad(sr.y), deg_to_rad(sr.z))) * Vector3(0, 0, 1)
+	_ground_mat.set_shader_parameter("sun_dir", to_sun)
+	_ground_mat.set_shader_parameter("rock_a", a)
+	_ground_mat.set_shader_parameter("rock_b", b)
+	return _ground_mat
 
 
 ## Ground colors per biome, graded by the art style.
@@ -277,9 +330,23 @@ func _near_water(x: int, y: int) -> bool:
 		for ox in [-1, 0, 1]:
 			var tx: int = x + ox
 			var ty: int = y + oy
-			if map.in_bounds(tx, ty) and map.get_tile(tx, ty) == SimMap.T_WATER:
+			if map.in_bounds(tx, ty) and _wet(map.get_tile(tx, ty)):
 				return true
 	return false
+
+
+## Tiles with water on them: lakes, rivers, fords and under bridges.
+static func _wet(t: int) -> bool:
+	return t == SimMap.T_WATER or t == SimMap.T_FORD or t == SimMap.T_BRIDGE
+
+
+## How deep a tile reads in the water shader: open water 1, a ford 0.3.
+static func _depth(t: int) -> float:
+	if t == SimMap.T_WATER or t == SimMap.T_BRIDGE:
+		return 1.0
+	if t == SimMap.T_FORD:
+		return 0.18
+	return 0.0
 
 
 ## Worn dirt tracks from each Town Hall toward the middle of the map.
@@ -300,10 +367,12 @@ func _road_tiles() -> Dictionary:
 	return out
 
 
-## One water surface over every lake tile and its shore ring.
+## One water surface over every lake, river and ford tile and its shore
+## ring. Vertex color: red = depth, green = river current.
 func _build_water() -> void:
 	var w := map.width
 	var h := map.height
+	var river := map.map_type == MapGen.RIVER
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var any := false
@@ -315,29 +384,117 @@ func _build_water() -> void:
 			var corners := [Vector2i(x, y), Vector2i(x + 1, y), Vector2i(x + 1, y + 1), Vector2i(x, y + 1)]
 			var depth: Array[float] = []
 			for c: Vector2i in corners:
-				var wet := 0
+				var wet := 0.0
 				for oy in [-1, 0]:
 					for ox in [-1, 0]:
-						if map.get_tile(clampi(c.x + ox, 0, w - 1), clampi(c.y + oy, 0, h - 1)) == SimMap.T_WATER:
-							wet += 1
+						wet += _depth(map.get_tile(clampi(c.x + ox, 0, w - 1), clampi(c.y + oy, 0, h - 1)))
 				depth.append(wet / 4.0)
 			for k in [0, 1, 2, 0, 2, 3]:
 				var c: Vector2i = corners[k]
-				st.set_color(Color(depth[k], 0, 0))
+				st.set_color(Color(depth[k], 1.0 if river else 0.0, 0))
 				st.set_normal(Vector3.UP)
-				st.add_vertex(Vector3(c.x, -0.13, c.y))
+				st.add_vertex(Vector3(c.x, Ground.WATER_Y, c.y))
 	if not any:
 		return
 	var mesh := st.commit()
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://view/water.gdshader")
-	if map.biome == SimMap.BIOME_FROST:
+	if map.biome == SimMap.BIOME_FROST and not river:
 		mat.set_shader_parameter("ice", 1.0)
 	mesh.surface_set_material(0, mat)
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+
+
+## Timber bridges over the river: a plank deck on every bridge tile, rails
+## along the sides and short ramps down to the banks at the ends.
+func _build_bridges() -> void:
+	var parts: Array = []
+	var beam := Color("5a4230")
+	var post := Color("4a3626")
+	for y in map.height:
+		for x in map.width:
+			if map.get_tile(x, y) != SimMap.T_BRIDGE:
+				continue
+			var c := Vector3(x + 0.5, Ground.DECK_Y, y + 0.5)
+			# Which way the bridge runs: along the axis with land at its ends.
+			var along_x := _bridge_axis_x(x, y)
+			var travel := Vector2i(1, 0) if along_x else Vector2i(0, 1)
+			parts.append([MeshKit.box(Vector3(1.0, 0.05, 1.0)), MeshKit.at(c + Vector3(0, -0.06, 0)), beam])
+			for k in 4:
+				var off := -0.375 + k * 0.25
+				var plank := Vector3(0.21, 0.05, 0.98) if along_x else Vector3(0.98, 0.05, 0.21)
+				var pp := c + (Vector3(off, -0.02, 0) if along_x else Vector3(0, -0.02, off))
+				var shade := 0.9 + Ground._hash01(x * 4 + k, y) * 0.2
+				parts.append([MeshKit.box(plank), MeshKit.at(pp), Color(0.52 * shade, 0.39 * shade, 0.27 * shade)])
+			# Piers stand in the water under every other tile.
+			if (x + y) % 2 == 0:
+				parts.append([MeshKit.box(Vector3(0.16, 0.8, 0.16)), MeshKit.at(c + Vector3(0, -0.45, 0)), post])
+			for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var nx := x + d.x
+				var ny := y + d.y
+				if not map.in_bounds(nx, ny) or map.get_tile(nx, ny) == SimMap.T_BRIDGE:
+					continue
+				var edge := c + Vector3(d.x, 0, d.y) * 0.46
+				var lengthwise := absi(d.x) == travel.x and absi(d.y) == travel.y
+				var nt := map.get_tile(nx, ny)
+				if not lengthwise and (nt == SimMap.T_WATER or nt == SimMap.T_FORD):
+					# A railing along the water side.
+					var rail := Vector3(0.06, 0.06, 1.0) if d.x != 0 else Vector3(1.0, 0.06, 0.06)
+					parts.append([MeshKit.box(rail), MeshKit.at(edge + Vector3(0, 0.3, 0)), beam])
+					parts.append([MeshKit.box(rail * Vector3(1, 0.7, 1)), MeshKit.at(edge + Vector3(0, 0.16, 0)), beam])
+					parts.append([MeshKit.box(Vector3(0.08, 0.38, 0.08)), MeshKit.at(edge + Vector3(0, 0.13, 0)), post])
+				elif lengthwise and map.passable(nx, ny):
+					# A ramp down to the bank.
+					var far := Vector3(nx + 0.5, 0, ny + 0.5) - Vector3(d.x, 0, d.y) * 0.1
+					var gh := Ground.at(far.x, far.z)
+					var mid := (c + Vector3(d.x, 0, d.y) * 0.5 + Vector3(far.x, gh, far.z)) * 0.5
+					var run := 0.4
+					var drop := Ground.DECK_Y - gh
+					var ang := rad_to_deg(atan2(drop, run))
+					var rot := Vector3(0, 0, -ang * signf(d.x)) if d.x != 0 else Vector3(ang * signf(d.y), 0, 0)
+					var slope_len := sqrt(run * run + drop * drop) + 0.06
+					var size := Vector3(slope_len, 0.06, 0.96) if d.x != 0 else Vector3(0.96, 0.06, slope_len)
+					parts.append([MeshKit.box(size), MeshKit.at(mid + Vector3(0, -0.03, 0), rot), beam])
+	if parts.is_empty():
+		return
+	var mesh := MeshKit.combine(parts)
+	mesh.surface_set_material(0, world_material())
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	add_child(mi)
+
+
+## Stepping stones poke out of the fords so crossings read at a glance.
+func _build_ford_stones(mat: Material) -> void:
+	var stone := MeshKit.combine([[MeshKit.ball(0.14, 6, 2), MeshKit.at(Vector3.ZERO, Vector3.ZERO, Vector3(1.3, 0.45, 1.0)), Color("a6a39c")]])
+	stone.surface_set_material(0, mat)
+	var xfs: Array = []
+	for y in map.height:
+		for x in map.width:
+			if map.get_tile(x, y) != SimMap.T_FORD:
+				continue
+			for k in 2:
+				var hx := Ground._hash01(x * 3 + k, y * 5)
+				var hz := Ground._hash01(y * 7 + k, x * 11)
+				var sc := 0.7 + Ground._hash01(x + k * 13, y + 17) * 0.6
+				xfs.append(Transform3D(Basis(Vector3.UP, hx * TAU).scaled(Vector3.ONE * sc),
+						Vector3(x + 0.15 + hx * 0.7, Ground.WATER_Y + 0.02, y + 0.15 + hz * 0.7)))
+	if not xfs.is_empty():
+		_add_multimesh(stone, xfs)
+
+
+func _bridge_axis_x(x: int, y: int) -> bool:
+	# Walk along each axis through bridge tiles and see which reaches land.
+	for d in [1, -1]:
+		var nx: int = x + d
+		while map.in_bounds(nx, y) and map.get_tile(nx, y) == SimMap.T_BRIDGE:
+			nx += d
+		if map.in_bounds(nx, y) and map.passable(nx, y):
+			return true
+	return false
 
 
 static var _world_mat: ShaderMaterial = null
@@ -387,6 +544,14 @@ func _build_scenery(seed_value: int) -> void:
 			if t == SimMap.T_FOREST:
 				var jitter := Vector3(rng.randf_range(-0.25, 0.25), 0, rng.randf_range(-0.25, 0.25))
 				var s := rng.randf_range(0.8, 1.25)
+				# Young trees fringe the forest, leaning out into the open.
+				var open := Vector3.ZERO
+				for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					if map.in_bounds(x + d.x, y + d.y) and map.passable(x + d.x, y + d.y):
+						open += Vector3(d.x, 0, d.y)
+				if open != Vector3.ZERO:
+					jitter += open.normalized() * rng.randf_range(0.05, 0.3)
+					s *= rng.randf_range(0.62, 0.92)
 				var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.9, 1.15), s))
 				var roll := rng.randi() % wsum
 				var v := 0
@@ -394,11 +559,21 @@ func _build_scenery(seed_value: int) -> void:
 					roll -= int(weights[v])
 					v += 1
 				_tree_slot[map.idx(x, y)] = [v, (tree_xf[v] as Array).size()]
-				(tree_xf[v] as Array).append(Transform3D(b, Vector3(x + 0.5, 0, y + 0.5) + jitter))
-			elif t == SimMap.T_ROCK:
-				var s := rng.randf_range(0.8, 1.3)
+				var tp := Vector3(x + 0.5, 0, y + 0.5) + jitter
+				tp.y = Ground.at(tp.x, tp.z) - 0.05
+				(tree_xf[v] as Array).append(Transform3D(b, tp))
+			elif t == SimMap.T_ROCK and rng.randf() < (0.5 if Ground.at(x + 0.5, y + 0.5) < map.level[y * map.width + x] * Ground.LEVEL_H + 0.3 else 0.1):
+				# Scattered boulders along a mountain's foot and a few crags
+				# higher up: the slopes themselves are drawn as rock.
+				var s := rng.randf_range(0.6, 1.5)
 				var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s))
-				rock_xf.append(Transform3D(b, Vector3(x + 0.5, 0, y + 0.5)))
+				rock_xf.append(Transform3D(b, Ground.pos(x + 0.5, y + 0.5, -0.05)))
+			elif t == SimMap.T_CLIFF and rng.randf() < 0.3:
+				# Fallen boulders break up the cliff faces.
+				var s := rng.randf_range(0.45, 0.8)
+				var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * 0.8, s))
+				var bp := Vector3(x + rng.randf_range(0.2, 0.8), 0, y + rng.randf_range(0.2, 0.8))
+				rock_xf.append(Transform3D(b, Ground.pos(bp.x, bp.z, -0.08)))
 	var mat := _scenery_material()
 	for v in variants.size():
 		var mesh := MeshKit.tree(variants[v])
@@ -409,6 +584,7 @@ func _build_scenery(seed_value: int) -> void:
 	_add_multimesh(rmesh, rock_xf)
 	_build_decor(rng, mat)
 	_build_props(rng, mat)
+	_build_ford_stones(mat)
 
 
 func _near_forest(x: int, y: int) -> bool:
@@ -468,9 +644,10 @@ func _build_props(rng: RandomNumberGenerator, mat: Material) -> void:
 			var pos := Vector3(x + rng.randf_range(0.2, 0.8), 0, y + rng.randf_range(0.2, 0.8))
 			var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.8, 1.25))
 			if t == SimMap.T_WATER:
-				if not frost and r < 0.35 and _near_water_count(x, y) >= 7:
-					lists[5].append(Transform3D(b, pos + Vector3(0, -0.115, 0)))
+				if not frost and r < 0.35 and _near_water_count(x, y) >= 7 and map.map_type != MapGen.RIVER:
+					lists[5].append(Transform3D(b, pos + Vector3(0, Ground.WATER_Y + 0.015, 0)))
 				continue
+			pos.y = Ground.at(pos.x, pos.z)
 			if t != SimMap.T_GRASS:
 				continue
 			if _near_water(x, y):
@@ -552,7 +729,9 @@ func _build_decor(rng: RandomNumberGenerator, mat: Material) -> void:
 				continue
 			var sc := rng.randf_range(0.8, 1.3)
 			var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc))
-			(lists[kind] as Array).append(Transform3D(b, Vector3(x + rng.randf(), 0, y + rng.randf())))
+			var dp := Vector3(x + rng.randf(), 0, y + rng.randf())
+			dp.y = Ground.at(dp.x, dp.z)
+			(lists[kind] as Array).append(Transform3D(b, dp))
 	for k in meshes.size():
 		meshes[k].surface_set_material(0, mat)
 		_add_multimesh(meshes[k], lists[k])

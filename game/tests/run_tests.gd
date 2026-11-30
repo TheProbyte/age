@@ -33,6 +33,7 @@ func _init() -> void:
 	_test_work_spots()
 	_test_formations()
 	_test_map_types()
+	_test_ground()
 	_test_save_load()
 	_test_determinism()
 	if not _quick:
@@ -1088,3 +1089,52 @@ func _test_map_types() -> void:
 	wh.setup_skirmish(2, [])
 	var scout := wh.add_unit(0, Defs.U_FUSILIER, (hi % hl.width) * Fx.ONE + Fx.HALF, (hi / hl.width) * Fx.ONE + Fx.HALF)
 	check(wh.sight_bonus(scout) == SimWorld.HIGH_GROUND_SIGHT, "units on high ground see further")
+
+
+func _test_ground() -> void:
+	print("Terrain heights and picking")
+	var m := MapGen.build(MapGen.HIGHLANDS, 112, 112, 5)
+	var t0 := Time.get_ticks_msec()
+	Ground.build(m)
+	var ms := Time.get_ticks_msec() - t0
+	check(ms < 1500, "terrain heights build quickly (%d ms)" % ms)
+	# Each base sits on its plateau, two levels up.
+	var st: Vector2i = m.starts[0]
+	var hy := Ground.at(st.x + 0.5, st.y + 0.5)
+	check(absf(hy - m.level_at(st.x, st.y) * Ground.LEVEL_H) < 0.05, "a base stands at its plateau height (%.2f)" % hy)
+	check(m.level_at(st.x, st.y) == 2, "Highlands bases are on level 2")
+	# A ray from the camera lands back on the point it was aimed at, or on
+	# a hill in front of it.
+	var dir := Vector3(0.35, -0.8, 0.45).normalized()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var bad := 0
+	for _k in 300:
+		var p := Ground.pos(rng.randf_range(4, 108), rng.randf_range(4, 108))
+		var o := p - dir * 60.0
+		var hit := Ground.ray(o, dir)
+		var near := hit.distance_to(p) < 0.08
+		var before := (hit - o).length() < (p - o).length() and absf(hit.y - Ground.at(hit.x, hit.z)) < 0.05
+		if not (near or before):
+			bad += 1
+	check(bad == 0, "picking rays land on the ground (%d misses)" % bad)
+	# Bridges carry units over the river at deck height.
+	var r := MapGen.build(MapGen.RIVER, 112, 112, 5)
+	Ground.build(r)
+	var deck_ok := false
+	for k in r.width * r.height:
+		if r.terrain[k] == SimMap.T_BRIDGE:
+			deck_ok = absf(Ground.at(k % r.width + 0.5, k / r.width + 0.5) - Ground.DECK_Y) < 0.001
+			break
+	check(deck_ok, "bridge tiles stand at deck height")
+	var ford_low := true
+	for k in r.width * r.height:
+		if r.terrain[k] == SimMap.T_FORD and Ground.at(k % r.width + 0.5, k / r.width + 0.5) > Ground.WATER_Y:
+			ford_low = false
+	check(ford_low, "units in a ford wade below the water line")
+	# Flat legacy maps stay flat away from water.
+	var flat := SimMap.generate(64, 64, 9, SimMap.BIOME_VERDANT)
+	Ground.build(flat)
+	var st2: Vector2i = flat.starts[0]
+	check(absf(Ground.at(st2.x + 0.5, st2.y + 0.5)) < 0.001, "flat maps keep the ground at zero")
+	Ground.w = 0

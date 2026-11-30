@@ -53,7 +53,7 @@ func _add_mm(mesh: Mesh, xfs: Array[Transform3D]) -> void:
 
 func _pos(s: int) -> Vector3:
 	var p := world.rail_point(s)
-	return Vector3(p.x / 1000.0, 0, p.y / 1000.0)
+	return Ground.pos(p.x / 1000.0, p.y / 1000.0)
 
 
 func _set_level(level: int) -> void:

@@ -476,7 +476,7 @@ static func _mark_reach(c: Ctx) -> void:
 ## A footprint (size x size, plus a one-tile margin) on dry, level ground away
 ## from reserved areas, that the bases can walk to. Forest in the way is fine
 ## (it gets cleared).
-static func _fits(c: Ctx, x: int, y: int, size: int, gap: int) -> bool:
+static func _fits(c: Ctx, x: int, y: int, size: int, gap: int, near_home: bool = false) -> bool:
 	if not c.inb(x - 1, y - 1) or not c.inb(x + size, y + size):
 		return false
 	var L := c.m.level[c.i(x, y)]
@@ -493,16 +493,22 @@ static func _fits(c: Ctx, x: int, y: int, size: int, gap: int) -> bool:
 				reachable = true
 	if not reachable:
 		return false
-	for r in c.reserved:
+	for ri in c.reserved.size():
+		var r: Vector3i = c.reserved[ri]
 		var dx := x - r.x
 		var dy := y - r.y
-		if dx * dx + dy * dy < (r.z + gap) * (r.z + gap):
+		var rad := maxi(r.z + gap, 0)
+		# The first two reserves are the bases. Starting berries and the home
+		# herd may sit inside that clearing, within sight of the Town Hall.
+		if near_home and ri < 2:
+			rad = SimMap.START_CLEAR_RADIUS - 4
+		if dx * dx + dy * dy < rad * rad:
 			return false
 	return true
 
 
 ## The nearest spot to `want` where a footprint fits, searched in rings.
-static func _snap(c: Ctx, want: Vector2i, size: int, gap: int, max_r: int = 14) -> Vector2i:
+static func _snap(c: Ctx, want: Vector2i, size: int, gap: int, max_r: int = 14, near_home: bool = false) -> Vector2i:
 	for r in max_r + 1:
 		var best := Vector2i(-1, -1)
 		var bd := 1 << 30
@@ -511,7 +517,7 @@ static func _snap(c: Ctx, want: Vector2i, size: int, gap: int, max_r: int = 14) 
 				if absi(dx) != r and absi(dy) != r:
 					continue
 				var p := want + Vector2i(dx, dy)
-				if _fits(c, p.x, p.y, size, gap):
+				if _fits(c, p.x, p.y, size, gap, near_home):
 					var d := dx * dx + dy * dy
 					if d < bd:
 						bd = d
@@ -530,11 +536,11 @@ static func _clear_rect(c: Ctx, x0: int, y0: int, x1: int, y1: int) -> void:
 
 ## Places one thing for each player: aimed at mirrored spots, then snapped.
 ## Returns [p0 spot, p1 spot] (either may be (-1, -1)).
-static func _pair(c: Ctx, want: Vector2i, size: int, gap: int, reserve_r: int) -> Array:
+static func _pair(c: Ctx, want: Vector2i, size: int, gap: int, reserve_r: int, near_home: bool = false) -> Array:
 	var out: Array = []
 	for p in 2:
 		var aim := want if p == 0 else c.mirror(want, size)
-		var at := _snap(c, aim, size, gap)
+		var at := _snap(c, aim, size, gap, 14, near_home)
 		if at.x >= 0:
 			_clear_rect(c, at.x - 1, at.y - 1, at.x + size, at.y + size)
 			c.reserved.append(Vector3i(at.x + size / 2, at.y + size / 2, reserve_r))
@@ -586,10 +592,10 @@ static func _place_things(c: Ctx) -> void:
 				m.villages.append([v[0], at.x, at.y + 1, at.x + 4, at.y + 1])
 	# Resources, the same set for each side.
 	var spawns: Array = []
-	var add_group := func(kind: int, aims: Array, gap: int) -> void:
+	var add_group := func(kind: int, aims: Array, gap: int, near_home: bool = false) -> void:
 		var sz: int = Defs.NODES[kind]["size"]
 		for aim: Vector2i in aims:
-			var pr := _pair(c, aim, sz, gap, sz + 1)
+			var pr := _pair(c, aim, sz, gap, sz + 1, near_home)
 			for p in 2:
 				var at: Vector2i = pr[p]
 				if at.x >= 0:
@@ -597,11 +603,11 @@ static func _place_things(c: Ctx) -> void:
 	var berries: Array = []
 	for k in 5:
 		berries.append(Vector2i(s0.x + 6 + (k % 3) * 2, s0.y - 8 - (k / 3) * 2))
-	add_group.call(Defs.N_BERRY, berries, 0)
+	add_group.call(Defs.N_BERRY, berries, 0, true)
 	var deer: Array = []
 	for k in 8:
 		deer.append(Vector2i(s0.x + 8 + (k % 4) * 2, s0.y + 8 + (k / 4) * 2))
-	add_group.call(Defs.N_DEER, deer, 0)
+	add_group.call(Defs.N_DEER, deer, 0, true)
 	var mines: Array = [Vector2i(s0.x - 7, s0.y - 4), Vector2i(s0.x + 16, s0.y + 22), Vector2i(s0.x + 18, s0.y - 24), Vector2i(half - c.sc(6), h / 2 - c.sc(10))]
 	if c.type == HIGHLANDS:
 		mines.append_array([Vector2i(half - c.sc(14), h / 2 + c.sc(8)), Vector2i(half - c.sc(10), h / 2 - c.sc(24))])

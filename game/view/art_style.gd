@@ -50,6 +50,9 @@ const PRESETS := {
 const ORDER: Array[String] = ["toybox", "golden", "oldworld", "storybook", "dusk"]
 
 static var current := "golden"
+## How much of the style's warm tint reaches the ground palette. Snow maps
+## turn it down so the snow stays white instead of going sandy.
+static var tint_scale := 1.0
 
 
 static func get_style() -> Dictionary:
@@ -69,7 +72,7 @@ static func grade_palette(c: Color) -> Color:
 	var s: Dictionary = get_style()
 	var g := c.get_luminance()
 	var out := Color(g, g, g).lerp(c, float(s.get("pal_sat", 1.0)))
-	var t := Color(str(s.get("tint", "ffffff")))
+	var t := Color.WHITE.lerp(Color(str(s.get("tint", "ffffff"))), tint_scale)
 	return Color(out.r * t.r, out.g * t.g, out.b * t.b, c.a)
 
 

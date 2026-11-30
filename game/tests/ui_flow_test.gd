@@ -39,7 +39,7 @@ func _screen_of(id: int) -> Vector2:
 	var h := 0.5
 	if m.world.e_kind[id] != Defs.K_UNIT:
 		h = 0.0
-	return m.rig.cam.unproject_position(Vector3(m.world.e_x[id] / 1000.0, h, m.world.e_y[id] / 1000.0))
+	return m.rig.cam.unproject_position(Ground.pos(m.world.e_x[id] / 1000.0, m.world.e_y[id] / 1000.0, h))
 
 
 func _run() -> void:
@@ -59,12 +59,18 @@ func _run() -> void:
 	m._on_double_tap(_screen_of(vills[0]))
 	check(m.selected.size() == vills.size(), "double-tap selects all %d settlers" % vills.size())
 	# Tap berries -> gather.
+	# The berry bush nearest the base (always explored).
 	var berry := -1
+	var bd := 1 << 60
+	var home := w._first_hall(0)
 	for n in w.node_ids:
-		if w.e_type[n] == Defs.N_BERRY and w.e_x[n] < 72000:
-			berry = n
-			break
-	m.rig.focus_on(Vector3(w.e_x[berry] / 1000.0, 0, w.e_y[berry] / 1000.0))
+		if w.e_type[n] == Defs.N_BERRY:
+			var dx := w.e_x[n] - w.e_x[home]
+			var dy := w.e_y[n] - w.e_y[home]
+			if dx * dx + dy * dy < bd:
+				bd = dx * dx + dy * dy
+				berry = n
+	m.rig.focus_on(Ground.pos(w.e_x[berry] / 1000.0, w.e_y[berry] / 1000.0))
 	await _frames(1)
 	var hit: Dictionary = m._pick(_screen_of(berry))
 	check(hit["kind"] == "node" and hit["id"] == berry, "picking finds the berry bush (%s)" % hit["kind"])
@@ -85,7 +91,7 @@ func _run() -> void:
 	m._select(vills)
 	var gpos := Vector2.ZERO
 	for k in 40:
-		var cand: Vector2 = m.rig.cam.unproject_position(Vector3(w.e_x[vills[0]] / 1000.0 + 3.0 + k * 0.3, 0, w.e_y[vills[0]] / 1000.0 - 3.0))
+		var cand: Vector2 = m.rig.cam.unproject_position(Ground.pos(w.e_x[vills[0]] / 1000.0 + 3.0 + k * 0.3, w.e_y[vills[0]] / 1000.0 - 3.0))
 		if m._pick(cand)["kind"] == "ground":
 			gpos = cand
 			break
@@ -114,7 +120,7 @@ func _run() -> void:
 	m._select([vills[1]])
 	m._on_command_button("build", Defs.B_HOUSE)
 	check(m.placing == Defs.B_HOUSE, "placement mode starts")
-	var spot := Vector3(w.e_x[hall] / 1000.0 - 7.0, 0, w.e_y[hall] / 1000.0 + 6.0)
+	var spot := Ground.pos(w.e_x[hall] / 1000.0 - 7.0, w.e_y[hall] / 1000.0 + 6.0)
 	m._set_place_tile(spot)
 	m._confirm_place()
 	await _ticks(3)
@@ -124,7 +130,7 @@ func _run() -> void:
 	m._select([vills[5]])
 	w.players[0].res[1] = 1000 * Fx.ONE
 	m._on_command_button("build", Defs.B_WALL)
-	var ws := Vector3(w.e_x[hall] / 1000.0 + 6.0, 0, w.e_y[hall] / 1000.0 - 6.0)
+	var ws := Ground.pos(w.e_x[hall] / 1000.0 + 6.0, w.e_y[hall] / 1000.0 - 6.0)
 	m._set_place_tile(ws)
 	m._confirm_place()
 	m._set_place_tile(ws + Vector3(6.0, 0, 0))
@@ -140,7 +146,7 @@ func _run() -> void:
 		w.e_hp[id] = w.e_maxhp[id]
 	m._select([])
 	m._focus_home()
-	m.rig.focus_on(Vector3(w.e_x[mid_tile] / 1000.0, 0, w.e_y[mid_tile] / 1000.0))
+	m.rig.focus_on(Ground.pos(w.e_x[mid_tile] / 1000.0, w.e_y[mid_tile] / 1000.0))
 	await _frames(1)
 	m._on_tap(_screen_of(mid_tile), true)
 	check(m.selected.size() == 3 and m.selected.has(mid_tile), "tapping a wall selects the stretch between posts (%d)" % m.selected.size())
@@ -170,7 +176,7 @@ func _run() -> void:
 		if w.socket_kind(sid) == "native" and w.e_x[sid] < 72000:
 			sock = sid
 	w.players[0].res[1] = 1000 * Fx.ONE
-	m._issue({"kind": "socket", "id": sock, "point": Vector3(w.e_x[sock] / 1000.0, 0, w.e_y[sock] / 1000.0)})
+	m._issue({"kind": "socket", "id": sock, "point": Ground.pos(w.e_x[sock] / 1000.0, w.e_y[sock] / 1000.0)})
 	await _ticks(3)
 	check(w.e_target[sock] >= 0 and w.e_task[hero] == SimWorld.TK_BUILD, "Pathfinder starts a Trading Lodge on the socket")
 	# Control groups: assign then recall.
@@ -257,11 +263,14 @@ func _run() -> void:
 		has_tech = has_tech or c["action"] == "research"
 		has_trade = has_trade or c["action"] == "buy"
 	check(has_tech and has_trade, "Market card offers techs and trades")
-	var food0: int = w.players[0].res[0]
+	var gold0: int = w.players[0].res[Defs.R_GOLD]
+	var price0: int = w.players[0].prices[0]
 	m._on_command_button("buy", 0)
+	await _ticks(2)
+	# Gold paid and the price went up (food itself also moves with gathering).
+	check(w.players[0].res[Defs.R_GOLD] == gold0 - price0 * Fx.ONE and w.players[0].prices[0] > price0, "buying food at the Market")
 	m._on_command_button("research", Defs.TECHS.find(Defs.TECHS.filter(func(t: Dictionary) -> bool: return t["at"] == Defs.B_MARKET and t["age"] == 1)[0]))
-	await _ticks(3)
-	check(w.players[0].res[0] > food0, "buying food at the Market")
+	await _ticks(2)
 	check((w.queues[mk] as Array).size() == 1 and int(w.queues[mk][0]) >= Defs.TECH_BASE, "research queued at the Market")
 	m._refresh_selection_ui()
 	check(m.hud._queue_row.visible and m.hud._queue_row.get_child_count() >= 1, "queue strip shows the research")

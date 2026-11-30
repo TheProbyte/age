@@ -102,7 +102,8 @@ func _ready() -> void:
 		if _args.has("size"):
 			size = int(_args["size"])
 		var biome := int(_args.get("biome", GameConfig.biome))
-		var map := SimMap.generate(size, size, map_seed, biome)
+		var mtype := int(_args.get("maptype", -1))
+		var map := MapGen.build(mtype, size, size, map_seed) if mtype >= 0 else SimMap.generate(size, size, map_seed, biome)
 		world = SimWorld.new(map, map_seed * 7 + 3)
 		var f := GameConfig.faction
 		world.setup_skirmish(2, [f, 1 - f], [GameConfig.deck_for(f), Defs.FACTIONS[1 - f]["deck"]])
@@ -525,12 +526,12 @@ func _ambient_fx(delta: float) -> void:
 			# Building sites kick up a little dust while work goes on.
 			var fs: float = Defs.BUILDINGS[world.e_type[b]]["size"]
 			var off := Vector3(randf_range(-0.4, 0.4), 0, randf_range(-0.4, 0.4)) * fs
-			effects.dust(Vector3(world.e_x[b] / 1000.0, 0.05, world.e_y[b] / 1000.0) + off, 2, 0.6)
+			effects.dust(Ground.pos(world.e_x[b] / 1000.0, world.e_y[b] / 1000.0, 0.05) + off, 2, 0.6)
 		if world.e_alive[b] == 0 or world.e_state[b] != SimWorld.BS_ACTIVE or world.e_owner[b] == Defs.GAIA:
 			continue
 		if world.e_hp[b] * 2 < world.e_maxhp[b] and (b + _frame) % 6 == 0 and fog.is_visible(world.e_x[b], world.e_y[b]):
 			var sz: float = Defs.BUILDINGS[world.e_type[b]]["size"]
-			effects.fire(Vector3(world.e_x[b] / 1000.0, sz * 0.4, world.e_y[b] / 1000.0), world.e_hp[b] * 4 < world.e_maxhp[b])
+			effects.fire(Vector3(world.e_x[b] / 1000.0, structure_view.ground_y(b) + sz * 0.4, world.e_y[b] / 1000.0), world.e_hp[b] * 4 < world.e_maxhp[b])
 	_chimney_t -= delta
 	if _chimney_t > 0.0:
 		return
@@ -544,7 +545,7 @@ func _ambient_fx(delta: float) -> void:
 		if not fog.is_visible(world.e_x[b], world.e_y[b]):
 			continue
 		var side := 1.0 if world.e_x[b] < MAP_W * 500 else -1.0
-		var p := Vector3(world.e_x[b] / 1000.0, 0, world.e_y[b] / 1000.0)
+		var p := Vector3(world.e_x[b] / 1000.0, structure_view.ground_y(b), world.e_y[b] / 1000.0)
 		match t:
 			Defs.B_HOUSE:
 				p += Vector3(-0.25 * side, 1.6, -0.4)
@@ -583,7 +584,7 @@ func _handle_events() -> void:
 				_fx_hunt(ev[1], ev[2])
 			"animal_down":
 				var dn: int = ev[1]
-				effects.dust(Vector3(world.e_x[dn] / 1000.0, 0.1, world.e_y[dn] / 1000.0), 5, 0.8)
+				effects.dust(Ground.pos(world.e_x[dn] / 1000.0, world.e_y[dn] / 1000.0, 0.1), 5, 0.8)
 			"trained":
 				var tu: int = ev[1]
 				if world.e_owner[tu] == LOCAL:
@@ -593,7 +594,7 @@ func _handle_events() -> void:
 					AudioManager.play("tech")
 					hud.toast("Researched: %s" % Defs.TECHS[ev[2]]["name"])
 			"volley":
-				var vp := Vector3(ev[2] / 1000.0, 0.4, ev[3] / 1000.0)
+				var vp := Ground.pos(ev[2] / 1000.0, ev[3] / 1000.0, 0.4)
 				for k in 8:
 					effects.smoke(vp + Vector3(randf_range(-2, 2), 0, randf_range(-2, 2)), Vector3.UP * 0.2)
 				AudioManager.play("musket", vp, 2.0, 0)
@@ -611,7 +612,7 @@ func _handle_events() -> void:
 					hud.toast("Settlers return to work")
 			"death":
 				var id: int = ev[1]
-				var p := Vector3(world.e_x[id] / 1000.0, 0, world.e_y[id] / 1000.0)
+				var p := Ground.pos(world.e_x[id] / 1000.0, world.e_y[id] / 1000.0)
 				match world.e_kind[id]:
 					Defs.K_UNIT:
 						unit_view.add_corpse(id)
@@ -628,20 +629,20 @@ func _handle_events() -> void:
 							hud.toast("%s destroyed!" % Defs.building_name(world.e_type[id], world.players[LOCAL].faction))
 			"tree":
 				map_view.fell_tree(ev[1], ev[2])
-				AudioManager.play("thud", Vector3(ev[1] + 0.5, 0, ev[2] + 0.5), -6.0)
+				AudioManager.play("thud", Ground.pos(ev[1] + 0.5, ev[2] + 0.5), -6.0)
 				hud.minimap.tree_cut(ev[1], ev[2])
-				effects.dust(Vector3(ev[1] + 0.5, 0.6, ev[2] + 0.5), 4, 0.8, Color(0.35, 0.6, 0.3, 0.9))
+				effects.dust(Ground.pos(ev[1] + 0.5, ev[2] + 0.5, 0.6), 4, 0.8, Color(0.35, 0.6, 0.3, 0.9))
 			"field_full":
 				if world.e_owner[ev[1]] == LOCAL:
 					var bn := Defs.building_name(world.e_type[ev[2]], world.players[LOCAL].faction)
 					_hint_once("field_full", "That %s's fields are full (%d farmers) - build another" % [bn, SimWorld.FIELD_CAP])
 			"gate":
-				var gp := Vector3(world.e_x[ev[1]] / 1000.0, 0, world.e_y[ev[1]] / 1000.0)
+				var gp := Ground.pos(world.e_x[ev[1]] / 1000.0, world.e_y[ev[1]] / 1000.0)
 				AudioManager.play("thud", gp, -2.0)
 				effects.dust(gp, 4, 0.8)
 			"built":
 				var b: int = ev[1]
-				effects.dust(Vector3(world.e_x[b] / 1000.0, 0, world.e_y[b] / 1000.0), 6, 1.5)
+				effects.dust(Ground.pos(world.e_x[b] / 1000.0, world.e_y[b] / 1000.0), 6, 1.5)
 				if world.e_owner[b] == LOCAL:
 					AudioManager.play("complete")
 					hud.toast("%s completed" % Defs.building_name(world.e_type[b], world.players[LOCAL].faction))
@@ -649,7 +650,7 @@ func _handle_events() -> void:
 				if ev[1] == LOCAL:
 					var hall := world._first_hall(LOCAL)
 					if hall >= 0:
-						effects.sparkle(Vector3(world.e_x[hall] / 1000.0, 1.0, world.e_y[hall] / 1000.0))
+						effects.sparkle(Ground.pos(world.e_x[hall] / 1000.0, world.e_y[hall] / 1000.0, 1.0))
 					hud.toast("Shipment arrived: %s" % Defs.CARDS[ev[2]]["name"])
 					AudioManager.play("ship")
 					AudioManager.buzz(30)
@@ -657,7 +658,7 @@ func _handle_events() -> void:
 				if ev[1] == LOCAL:
 					var hall := world._first_hall(LOCAL)
 					if hall >= 0:
-						effects.sparkle(Vector3(world.e_x[hall] / 1000.0, 1.5, world.e_y[hall] / 1000.0))
+						effects.sparkle(Ground.pos(world.e_x[hall] / 1000.0, world.e_y[hall] / 1000.0, 1.5))
 					hud.age_banner("%s Age" % Defs.AGE_NAMES[ev[2]], AGE_UNLOCKS[clampi(ev[2], 0, 3)])
 					AudioManager.play("age")
 					AudioManager.buzz(40)
@@ -667,7 +668,7 @@ func _handle_events() -> void:
 				_on_game_over(ev[1])
 			"treasure":
 				var tid: int = ev[3]
-				var tp := Vector3(world.e_x[tid] / 1000.0, 0.6, world.e_y[tid] / 1000.0)
+				var tp := Ground.pos(world.e_x[tid] / 1000.0, world.e_y[tid] / 1000.0, 0.6)
 				if ev[1] == LOCAL:
 					effects.sparkle(tp)
 					var tr: Dictionary = Defs.TREASURES[ev[2]]
@@ -684,8 +685,8 @@ func _handle_events() -> void:
 			"rail_pay":
 				var b: int = ev[1]
 				if world.e_owner[b] == LOCAL:
-					effects.sparkle(Vector3(world.e_x[b] / 1000.0, 1.0, world.e_y[b] / 1000.0))
-					AudioManager.play("coins", Vector3(world.e_x[b] / 1000.0, 0, world.e_y[b] / 1000.0), -4.0)
+					effects.sparkle(Ground.pos(world.e_x[b] / 1000.0, world.e_y[b] / 1000.0, 1.0))
+					AudioManager.play("coins", Ground.pos(world.e_x[b] / 1000.0, world.e_y[b] / 1000.0), -4.0)
 
 
 ## A Settler shoots at game: tracer or arrow, smoke, the animal jumps.
@@ -715,7 +716,7 @@ func _on_work_strike(i: int, job: int, pos: Vector3) -> void:
 		1:
 			if tg < 0:
 				map_view.shake_tree(world.e_tx[i], world.e_ty[i])
-				tp = Vector3(world.e_tx[i] + 0.5, 0, world.e_ty[i] + 0.5)
+				tp = Ground.pos(world.e_tx[i] + 0.5, world.e_ty[i] + 0.5)
 			effects.chips(tp + Vector3(0, 0.45, 0), Color(0.86, 0.7, 0.45, 1.0), 4)
 			AudioManager.play("chop", pos, -10.0, 70)
 		2:
@@ -744,12 +745,12 @@ func _fx_shot(a: int, t: int, ranged: bool) -> void:
 		unit_view.on_shot(a)
 	if not fog.is_visible(world.e_x[a], world.e_y[a]) and not fog.is_visible(world.e_x[t], world.e_y[t]):
 		return
-	var tp := Vector3(world.e_x[t] / 1000.0, 0.5, world.e_y[t] / 1000.0)
+	var tp := Ground.pos(world.e_x[t] / 1000.0, world.e_y[t] / 1000.0, 0.5)
 	if world.e_kind[t] == Defs.K_UNIT:
 		unit_view.on_hit(t)
 	if world.e_owner[t] == LOCAL and world.e_owner[a] != LOCAL and world.e_owner[a] < world.players.size():
 		_alert_t = 4.0
-		_last_attack_pos = Vector3(world.e_x[t] / 1000.0, 0, world.e_y[t] / 1000.0)
+		_last_attack_pos = Ground.pos(world.e_x[t] / 1000.0, world.e_y[t] / 1000.0)
 		if world.e_kind[t] == Defs.K_BUILDING:
 			_attack_what = Defs.building_name(world.e_type[t], world.players[LOCAL].faction)
 		else:
@@ -761,7 +762,7 @@ func _fx_shot(a: int, t: int, ranged: bool) -> void:
 			hud.minimap.ping(_last_attack_pos)
 	AudioManager.combat(0.025)
 	if world.e_kind[a] == Defs.K_BUILDING:
-		var bp := Vector3(world.e_x[a] / 1000.0, 2.4, world.e_y[a] / 1000.0)
+		var bp := Ground.pos(world.e_x[a] / 1000.0, world.e_y[a] / 1000.0, 2.4)
 		effects.smoke(bp, (tp - bp).normalized())
 		AudioManager.play("musket", bp, -4.0)
 		return
@@ -805,11 +806,13 @@ func _pick(pos: Vector2) -> Dictionary:
 	if best >= 0:
 		return {"kind": "unit", "id": best, "point": rig.ground_point(pos)}
 	var g := rig.ground_point(pos)
-	# Buildings: test the footprint at ground level and at roof height.
+	# Buildings: test the footprint at its ground level and at roof height.
 	for h in [0.0, 1.2]:
-		var gp := _plane_point(pos, h)
 		for b in world.building_ids:
-			if world.e_alive[b] == 1 and world.dist_to(b, int(gp.x * 1000), int(gp.z * 1000)) == 0 \
+			if world.e_alive[b] == 0:
+				continue
+			var gp := _plane_point(pos, structure_view.ground_y(b) + h)
+			if world.dist_to(b, int(gp.x * 1000), int(gp.z * 1000)) == 0 \
 					and (world.e_owner[b] == LOCAL or fog.is_explored(world.e_x[b], world.e_y[b])):
 				return {"kind": "building", "id": b, "point": g}
 	var gx := int(g.x * 1000)
@@ -826,7 +829,7 @@ func _pick(pos: Vector2) -> Dictionary:
 		if world.e_target[sk] == SimWorld.NO_ID and world.dist_to(sk, gx, gz) == 0 and fog.is_explored(world.e_x[sk], world.e_y[sk]):
 			return {"kind": "socket", "id": sk, "point": g}
 	for h in [0.0, 0.8]:
-		var tp := _plane_point(pos, h)
+		var tp := _plane_point(pos, g.y + h)
 		var tx := int(floor(tp.x))
 		var ty := int(floor(tp.z))
 		if world.map.is_tree(tx, ty):
@@ -888,7 +891,7 @@ func _send(cmd: Dictionary) -> void:
 
 
 func _marker_at(p: Vector3, col: Color, radius: float = 0.5) -> void:
-	_marker.position = Vector3(p.x, 0.05, p.z)
+	_marker.position = Ground.pos(p.x, p.z, 0.05)
 	_marker.visible = true
 	_marker_t = 0.0
 	_marker_r = radius
@@ -961,10 +964,10 @@ func _intent(hit: Dictionary, attack_move: bool = false) -> Dictionary:
 	var kind: String = hit["kind"]
 	var p: Vector3 = hit["point"]
 	var e: int = hit.get("id", -1)
-	var at := p if e < 0 else Vector3(world.e_x[e] / 1000.0, 0, world.e_y[e] / 1000.0)
+	var at := p if e < 0 else Ground.pos(world.e_x[e] / 1000.0, world.e_y[e] / 1000.0)
 	if kind == "tree":
 		var t: Vector2i = hit["tile"]
-		at = Vector3(t.x + 0.5, 0, t.y + 0.5)
+		at = Ground.pos(t.x + 0.5, t.y + 0.5)
 	var r := _ring_r(e) if e >= 0 else 0.5
 	var h := 1.0 + r * 0.6
 	if units.is_empty():
@@ -1104,10 +1107,10 @@ func _issue(hit: Dictionary, attack_move: bool = false) -> void:
 			var rp := p
 			if kind == "node" or kind == "building":
 				var e: int = hit["id"]
-				rp = Vector3(world.e_x[e] / 1000.0, 0, world.e_y[e] / 1000.0)
+				rp = Ground.pos(world.e_x[e] / 1000.0, world.e_y[e] / 1000.0)
 			elif kind == "tree":
 				var t: Vector2i = hit["tile"]
-				rp = Vector3(t.x + 0.5, 0, t.y + 0.5)
+				rp = Ground.pos(t.x + 0.5, t.y + 0.5)
 			_send({"t": "rally", "e": b, "x": int(rp.x * 1000), "y": int(rp.z * 1000)})
 		return
 	var vills := _own_villagers()
@@ -1150,7 +1153,7 @@ func _issue(hit: Dictionary, attack_move: bool = false) -> void:
 				return
 		"treasure":
 			var tr: int = hit["id"]
-			p = Vector3(world.e_x[tr] / 1000.0, 0, world.e_y[tr] / 1000.0)
+			p = Ground.pos(world.e_x[tr] / 1000.0, world.e_y[tr] / 1000.0)
 			attack_move = true
 	_send({"t": "move", "u": units, "x": clampi(int(p.x * 1000), 0, MAP_W * 1000 - 1),
 		"y": clampi(int(p.z * 1000), 0, MAP_H * 1000 - 1), "am": 1 if attack_move else 0})
@@ -1589,7 +1592,7 @@ func _on_util(action: String) -> void:
 			if not selected.is_empty():
 				var c := Vector3.ZERO
 				for id in selected:
-					c += unit_view.world_pos(id, 1.0) if world.e_kind[id] == Defs.K_UNIT else Vector3(world.e_x[id] / 1000.0, 0, world.e_y[id] / 1000.0)
+					c += unit_view.world_pos(id, 1.0) if world.e_kind[id] == Defs.K_UNIT else Ground.pos(world.e_x[id] / 1000.0, world.e_y[id] / 1000.0)
 				rig.focus_on(c / selected.size())
 		"deselect":
 			_clear_selection()
@@ -1672,7 +1675,7 @@ func _focus_home() -> void:
 	var hall := world._first_hall(LOCAL)
 	if hall >= 0:
 		var side := 4.0 if world.e_x[hall] < MAP_W * 500 else -4.0
-		rig.focus_on(Vector3(world.e_x[hall] / 1000.0 + side, 0, world.e_y[hall] / 1000.0))
+		rig.focus_on(Ground.pos(world.e_x[hall] / 1000.0 + side, world.e_y[hall] / 1000.0))
 
 
 func _set_place_tile(p: Vector3) -> void:
@@ -1725,7 +1728,7 @@ func _confirm_place() -> void:
 		return
 	_send({"t": "build", "u": bld, "b": placing, "tx": place_tile.x, "ty": place_tile.y})
 	var sz: int = Defs.BUILDINGS[placing]["size"]
-	_marker_at(Vector3(place_tile.x + sz * 0.5, 0, place_tile.y + sz * 0.5), Color(1.0, 0.85, 0.3))
+	_marker_at(Ground.pos(place_tile.x + sz * 0.5, place_tile.y + sz * 0.5), Color(1.0, 0.85, 0.3))
 	_cancel_place()
 	_after_job(bld)
 
@@ -2259,7 +2262,7 @@ func _refresh_selection_ui() -> void:
 					info += "  (+%d queued)" % (q.size() - 1)
 			if own and world.rally.has(b):
 				var rp: Vector2i = world.rally[b]
-				structure_view.show_flag(Vector3(rp.x / 1000.0, 0, rp.y / 1000.0))
+				structure_view.show_flag(Ground.pos(rp.x / 1000.0, rp.y / 1000.0))
 			if own and not world.trains_of(b).is_empty() and q.is_empty():
 				info += "\nTap the map to set a rally point."
 			if world.e_type[b] == Defs.B_TOWN_HALL and world.garrison.has(b) and not (world.garrison[b] as Array).is_empty():
@@ -2552,12 +2555,12 @@ func _apply_scripted_args() -> void:
 		unit_view.snapshot()
 		if _args.has("focusjob"):
 			var fj := vs[clampi(int(_args["focusjob"]), 0, vs.size() - 1)]
-			rig.focus_on(Vector3(world.e_x[fj] / 1000.0, 0, world.e_y[fj] / 1000.0))
+			rig.focus_on(Ground.pos(world.e_x[fj] / 1000.0, world.e_y[fj] / 1000.0))
 		if _args.has("intentdemo"):
 			# Select every Settler and tap the gold mine: shows the badge.
 			_select(vs)
 			var mine: int = near.call(Defs.N_MINE)
-			var mp := Vector3(world.e_x[mine] / 1000.0, 0, world.e_y[mine] / 1000.0)
+			var mp := Ground.pos(world.e_x[mine] / 1000.0, world.e_y[mine] / 1000.0)
 			rig.focus_on(mp)
 			if _args["intentdemo"] == "preview":
 				_long_press_hit({"kind": "node", "id": mine, "point": mp})
@@ -2670,7 +2673,7 @@ func _apply_scripted_args() -> void:
 		rig.set_zoom(float(_args["zoom"]))
 	if _args.has("focus"):
 		var f := (_args["focus"] as String).split(",")
-		rig.focus_on(Vector3(float(f[0]), 0, float(f[1])))
+		rig.focus_on(Ground.pos(float(f[0]), float(f[1])))
 	if _args.has("select"):
 		var want: String = _args["select"]
 		var ids: Array = []

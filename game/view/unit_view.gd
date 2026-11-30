@@ -241,10 +241,10 @@ func snapshot() -> void:
 
 func world_pos(i: int, alpha: float) -> Vector3:
 	if i >= _known:
-		return Vector3(world.e_x[i] / 1000.0, 0, world.e_y[i] / 1000.0)
+		return Ground.pos(world.e_x[i] / 1000.0, world.e_y[i] / 1000.0)
 	var x := lerpf(_prev_x[i], _cur_x[i], alpha) / 1000.0
 	var z := lerpf(_prev_y[i], _cur_y[i], alpha) / 1000.0
-	return Vector3(x, 0, z)
+	return Ground.pos(x, z)
 
 
 func yaw_of(i: int) -> float:
@@ -414,7 +414,7 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 				var tc := team_color(w.e_owner[i]).darkened(0.15)
 				tc.s = minf(tc.s * 1.3, 1.0)
 				tc.a = 0.6
-				_append_ring(disc_buf, p * Vector3(1, 0, 1) + Vector3(0, 0.02, 0), rad * 0.95, tc)
+				_append_ring(disc_buf, p + Vector3(0, 0.04, 0), rad * 0.95, tc)
 				discs += 1
 			if sel:
 				# A chevron above the health bar, not a ring on the ground.
@@ -431,7 +431,9 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 				continue
 			var sel_b := selected.has(i)
 			var sz: float = float(Defs.BUILDINGS[w.e_type[i]]["size"])
-			var bp := Vector3(w.e_x[i] / 1000.0, 0, w.e_y[i] / 1000.0)
+			var bx := w.e_x[i] / 1000.0
+			var bz := w.e_y[i] / 1000.0
+			var bp := Vector3(bx, Ground.base(bx, bz, float(Defs.BUILDINGS[w.e_type[i]]["size"]) * 0.5), bz)
 			if sel_b:
 				_append_ring(brk_buf, bp + Vector3(0, 0.05, 0), sz + 0.9, _team_ring(w.e_owner[i]))
 				brks += 1
@@ -445,7 +447,7 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 				_append_bar(bar_buf, bp + Vector3(0, sz * 0.55 + 1.6, 0), sz * 0.55, frac, 1.0 if found else 0.0)
 				bars += 1
 		elif (kind == Defs.K_RESOURCE or kind == Defs.K_TREASURE) and selected.has(i):
-			var rp := Vector3(w.e_x[i] / 1000.0, 0.04, w.e_y[i] / 1000.0)
+			var rp := Ground.pos(w.e_x[i] / 1000.0, w.e_y[i] / 1000.0, 0.06)
 			_append_ring(brk_buf, rp, w.e_radius[i] / 1000.0 * 2.6 + 0.6, Color(1, 0.95, 0.8))
 			brks += 1
 
@@ -468,7 +470,7 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 		b = b.scaled(Vector3.ONE * 1.15)
 		var buf := _bufs[t]
 		var o := _counts[t] * STRIDE
-		_put(buf, o, b, Vector3(c[2], 0.1 * tip - sink, c[3]))
+		_put(buf, o, b, Vector3(c[2], Ground.at(c[2], c[3]) + 0.1 * tip - sink, c[3]))
 		buf[o + 12] = team_index(int(c[1]))
 		buf[o + 13] = 0.0
 		buf[o + 14] = 0.0

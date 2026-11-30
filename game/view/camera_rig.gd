@@ -41,8 +41,14 @@ func _apply() -> void:
 	_update_offset()
 
 
-## Ground point (y = 0) under a screen position.
+## The point on the terrain under a screen position (follows the hills).
 func ground_point(screen: Vector2) -> Vector3:
+	return Ground.ray(cam.project_ray_origin(screen), cam.project_ray_normal(screen))
+
+
+## The point on the flat y = 0 plane under a screen position. Panning and
+## zooming use this so dragging stays smooth over cliffs and hills.
+func flat_point(screen: Vector2) -> Vector3:
 	var o := cam.project_ray_origin(screen)
 	var d := cam.project_ray_normal(screen)
 	if absf(d.y) < 0.0001:
@@ -54,7 +60,7 @@ func ground_point(screen: Vector2) -> Vector3:
 ## Moves the camera so the ground under `from` ends up under `to`
 ## ("grab the map" panning).
 func pan_screen(from: Vector2, to: Vector2) -> void:
-	var delta := ground_point(from) - ground_point(to)
+	var delta := flat_point(from) - flat_point(to)
 	position += Vector3(delta.x, 0, delta.z)
 	_clamp()
 
@@ -66,11 +72,11 @@ func pan_world(v: Vector3) -> void:
 
 ## Zooms by a factor while keeping the ground under `focus` fixed.
 func zoom_by(factor: float, focus: Vector2) -> void:
-	var before := ground_point(focus)
+	var before := flat_point(focus)
 	zoom = clampf(zoom * factor, ZOOM_MIN, ZOOM_MAX)
 	cam.size = zoom
 	_update_offset()
-	var after := ground_point(focus)
+	var after := flat_point(focus)
 	position += Vector3(before.x - after.x, 0, before.z - after.z)
 	_clamp()
 
@@ -110,6 +116,12 @@ func rotate_step(dir: int) -> void:
 
 
 func focus_on(p: Vector3) -> void:
+	# The rig looks at the y = 0 plane: slide a raised point down the view
+	# direction so things on hills still land in the middle of the screen.
+	if cam != null and cam.is_inside_tree() and absf(p.y) > 0.01:
+		var f := -cam.global_transform.basis.z
+		if f.y < -0.05:
+			p += f * (p.y / -f.y)
 	position = Vector3(p.x, 0, p.z)
 	_clamp()
 

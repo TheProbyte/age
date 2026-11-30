@@ -35,7 +35,7 @@ func setup(p_world: SimWorld, p_fog: FogOfWar, p_rig: CameraRig) -> void:
 	_terrain_img = Image.create(m.width, m.height, false, Image.FORMAT_RGBA8)
 	for y in m.height:
 		for x in m.width:
-			_terrain_img.set_pixel(x, y, _tile_color(m.get_tile(x, y)))
+			_terrain_img.set_pixel(x, y, _shaded(m, x, y, _tile_color(m.get_tile(x, y))))
 	for p in m.rail_path.size() - 1:
 		var a := m.rail_path[p]
 		var b := m.rail_path[p + 1]
@@ -58,6 +58,12 @@ func _tile_color(t: int) -> Color:
 			return C_BUILD
 		SimMap.T_WATER:
 			return C_WATER
+		SimMap.T_FORD:
+			return C_WATER.lightened(0.35)
+		SimMap.T_BRIDGE:
+			return Color("8a6a46")
+		SimMap.T_CLIFF:
+			return Color("5c5248")
 	if world != null and world.map.biome != SimMap.BIOME_VERDANT:
 		return MapView.palette(world.map.biome)["grass_a"]
 	return C_GRASS
@@ -66,8 +72,14 @@ func _tile_color(t: int) -> Color:
 var _redraw_t := 0.0
 
 
+## Higher ground is drawn a little lighter, so plateaus and ridges show.
+func _shaded(m: SimMap, x: int, y: int, c: Color) -> Color:
+	var lv := m.level_at(x, y)
+	return c.lightened(0.07 * lv) if lv > 0 else c
+
+
 func tree_cut(x: int, y: int) -> void:
-	_terrain_img.set_pixel(x, y, _tile_color(SimMap.T_GRASS))
+	_terrain_img.set_pixel(x, y, _shaded(world.map, x, y, _tile_color(SimMap.T_GRASS)) if world != null else _tile_color(SimMap.T_GRASS))
 	_dirty = true
 
 
@@ -148,7 +160,7 @@ func _draw() -> void:
 		var corners := [Vector2.ZERO, Vector2(vs.x, 0), vs, Vector2(0, vs.y)]
 		var pts := PackedVector2Array()
 		for c in corners:
-			var g := rig.ground_point(c)
+			var g := rig.flat_point(c)
 			pts.append(_to_local(Vector2(g.x, g.z)))
 		pts.append(pts[0])
 		draw_polyline(pts, Color(1, 1, 1, 0.9), 1.6, true)
