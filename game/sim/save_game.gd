@@ -24,7 +24,7 @@ const PLAYER_FIELDS: Array[String] = [
 	"techs", "prices", "surged", "volley_cd", "repair_acc",
 ]
 const AI_FIELDS: Array[String] = ["p", "difficulty", "period", "wave", "last_attack", "personality",
-	"scout", "known_enemy_hall", "retreating", "seen_mix", "belled", "art_bonus", "hall_hp_at_wave"]
+	"scout", "known_enemy_hall", "retreating", "seen_mix", "belled", "art_bonus", "hall_hp_at_wave", "wall_state"]
 
 
 static func _set_prop(obj: Object, name: String, value: Variant) -> void:

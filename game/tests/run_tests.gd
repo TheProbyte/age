@@ -840,5 +840,22 @@ func _test_walls() -> void:
 	check(left < walls0, "attackers knock down part of the wall (%d of %d left)" % [left, walls0])
 	check(got_in, "and get inside")
 	# Units on auto-attack ignore walls.
+	# A Hard AI lays a palisade across the approach and gates it.
+	var w2 := _world(9)
+	var ai := SkirmishAI.new(1, 5, SkirmishAI.HARD)
+	var p1 := w2.players[1]
+	p1.age = 2
+	p1.res = [3000 * Fx.ONE, 3000 * Fx.ONE, 3000 * Fx.ONE]
+	_run(w2, 900, [ai])
+	var aiw := 0
+	var aig := 0
+	for k in w2.wall_tiles:
+		var b: int = w2.wall_tiles[k]
+		if w2.e_owner[b] == 1:
+			aiw += 1
+			if w2.e_flags[b] & SimWorld.F_GATE:
+				aig += 1
+	check(aiw >= 8, "a Hard AI builds a palisade line (%d pieces)" % aiw)
+	check(aig >= 1, "and puts a gate in it (%d)" % aig)
 	check(w.find_enemy(1, w.e_x[ring_ids[0]], w.e_y[ring_ids[0]], 2000) == SimWorld.NO_ID or w.e_type[w.find_enemy(1, w.e_x[ring_ids[0]], w.e_y[ring_ids[0]], 2000)] != Defs.B_WALL,
 		"idle units don't auto-target walls")

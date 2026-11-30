@@ -23,6 +23,7 @@ var seen_mix: Dictionary = {} ## last seen enemy army: tags -> count
 var belled := false
 var art_bonus := 0 ## grows when attacks fail to break the enemy base
 var hall_hp_at_wave := 0
+var wall_state := 0 ## 0 none yet, 1 laid, 2 gated
 
 const RUSHER := 0
 const BOOMER := 1
@@ -67,6 +68,7 @@ func think(w: SimWorld) -> void:
 	_rail(w)
 	_ship(w)
 	_research(w, vills.size())
+	_walls(w, vills)
 	_trade(w)
 	_repair(w, vills)
 	_bell(w)
@@ -671,6 +673,68 @@ func _enemy_mix(w: SimWorld) -> Dictionary:
 	if not mix.is_empty():
 		seen_mix = mix
 	return seen_mix
+
+
+# --- Walls ----------------------------------------------------------------------
+
+## Hard, and Turtles on Normal: one palisade line across the approach from
+## the enemy, open at both ends so our Settlers never get shut in, with a
+## gate in the middle once it stands.
+func _walls(w: SimWorld, vills: Array[int]) -> void:
+	if wall_state >= 2 or vills.size() < 3:
+		return
+	if difficulty != HARD and not (difficulty == NORMAL and personality == TURTLE):
+		return
+	var pl := w.players[p]
+	if wall_state == 0:
+		if pl.age < 2 or pl.res[Defs.R_WOOD] < 450 * Fx.ONE or _threat(w) != -1:
+			return
+		var eb := _enemy_base(w)
+		var hx := w.e_x[_hall]
+		var hy := w.e_y[_hall]
+		var dx := eb.x - hx
+		var dy := eb.y - hy
+		var dl := Fx.length(dx, dy)
+		if dl <= 0:
+			return
+		# Center 11 tiles toward the enemy; run 13 tiles across.
+		var cx := (hx + dx * 11 * Fx.ONE / dl) / Fx.ONE
+		var cy := (hy + dy * 11 * Fx.ONE / dl) / Fx.ONE
+		var px := -dy * 6 * Fx.ONE / dl / Fx.ONE
+		var py := dx * 6 * Fx.ONE / dl / Fx.ONE
+		var tiles := _line(Vector2i(cx - px, cy - py), Vector2i(cx + px, cy + py))
+		_cmd(w, {"t": "wall", "u": [vills[0], vills[1]], "tiles": tiles})
+		wall_state = 1
+		return
+	# Once the middle stretch stands, make it a gate.
+	for b in w.building_ids:
+		if w.e_alive[b] == 1 and w.e_owner[b] == p and w.e_type[b] == Defs.B_WALL \
+				and w.e_state[b] == SimWorld.BS_ACTIVE and w.wall_seg.has(b) and int(w.wall_seg[b]) % 256 == 1:
+			_cmd(w, {"t": "gate", "e": b})
+			wall_state = 2
+			return
+
+
+## Tiles from a to b joined edge to edge.
+static func _line(a: Vector2i, b: Vector2i) -> Array:
+	var out: Array = [[a.x, a.y]]
+	var adx := absi(b.x - a.x)
+	var ady := absi(b.y - a.y)
+	var sx := 1 if b.x > a.x else -1
+	var sy := 1 if b.y > a.y else -1
+	var x := a.x
+	var y := a.y
+	var ix := 0
+	var iy := 0
+	while ix < adx or iy < ady:
+		if iy >= ady or (ix < adx and (1 + 2 * ix) * ady < (1 + 2 * iy) * adx):
+			x += sx
+			ix += 1
+		else:
+			y += sy
+			iy += 1
+		out.append([x, y])
+	return out
 
 
 # --- Research, trade, repair, defense ------------------------------------------
