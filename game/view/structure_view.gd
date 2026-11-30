@@ -54,7 +54,9 @@ func _mesh(kind: int, type: int, owner: int, variant: int = 0) -> ArrayMesh:
 	var m: ArrayMesh
 	var team := UnitView.team_color(owner)
 	if kind == Defs.K_BUILDING:
-		if type == Defs.B_LODGE:
+		if type == Defs.B_WALL:
+			m = MeshKit2.wall_piece(variant, team)
+		elif type == Defs.B_LODGE:
 			m = MeshKit.lodge(team, variant)
 		elif type == Defs.B_VILLAGE:
 			m = MeshKit.village(variant)
@@ -188,6 +190,9 @@ func _create(id: int) -> Node3D:
 	var mi := MeshInstance3D.new()
 	mi.name = "Body"
 	var variant: int = w.lodge_tribe.get(id, w.village_tribe.get(id, 0))
+	if w.e_type[id] == Defs.B_WALL and w.e_kind[id] == Defs.K_BUILDING:
+		variant = wall_variant(id)
+		mi.set_meta("wv", variant)
 	mi.mesh = _mesh(w.e_kind[id], w.e_type[id], w.e_owner[id], variant)
 	root.add_child(mi)
 	if w.e_kind[id] == Defs.K_TREASURE:
@@ -195,12 +200,15 @@ func _create(id: int) -> Node3D:
 		if tr == 3 or tr == 5:
 			mi.set_instance_shader_parameter("glow", 0.35)
 	if w.e_kind[id] == Defs.K_BUILDING:
-		# Doors face the middle of the map.
-		root.rotation.y = PI * 0.5 if w.e_x[id] < w.map.width * Fx.HALF else -PI * 0.5
+		# Doors face the middle of the map (walls keep the grid).
+		var is_wall := w.e_type[id] == Defs.B_WALL
+		if not is_wall:
+			root.rotation.y = PI * 0.5 if w.e_x[id] < w.map.width * Fx.HALF else -PI * 0.5
 		var sz: int = Defs.BUILDINGS[w.e_type[id]]["size"]
 		var f := MeshInstance3D.new()
 		f.name = "Site"
-		f.mesh = _mesh(-1, sz, 0)
+		if not is_wall:
+			f.mesh = _mesh(-1, sz, 0)
 		root.add_child(f)
 		if w.e_type[id] == Defs.B_MILL:
 			var blades := MeshInstance3D.new()
@@ -220,6 +228,13 @@ func _update(id: int, root: Node3D) -> void:
 	if w.e_kind[id] == Defs.K_BUILDING:
 		var body: MeshInstance3D = root.get_node("Body")
 		var site: MeshInstance3D = root.get_node("Site")
+		if w.e_type[id] == Defs.B_WALL and (Engine.get_process_frames() + id) % 6 == 0:
+			# Re-join with neighbors, and show gates and stone as they change.
+			var wv := wall_variant(id)
+			if int(body.get_meta("wv", -1)) != wv:
+				body.set_meta("wv", wv)
+				body.mesh = _mesh(Defs.K_BUILDING, Defs.B_WALL, w.e_owner[id], wv)
+				body.remove_meta("top")
 		if w.e_state[id] == SimWorld.BS_FOUNDATION:
 			# Stages: footing and scaffold first, then the walls rise in place
 			# with a fresh-timber line on top, and the roof closes last.
@@ -309,6 +324,37 @@ func calm(id: int) -> void:
 	st["wait"] = 3.0
 
 
+var _stone_tech := -1
+
+
+## Mesh variant for a wall piece: which neighbors it joins, post, gate, stone.
+func wall_variant(id: int) -> int:
+	var w := world
+	var v := 0
+	var tx := w.e_tx[id]
+	var ty := w.e_ty[id]
+	var d4 := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+	for k in 4:
+		var nx: int = tx + d4[k].x
+		var ny: int = ty + d4[k].y
+		if w.map.in_bounds(nx, ny):
+			var nb: int = w.wall_tiles.get(w.map.idx(nx, ny), -1)
+			if nb >= 0 and w.e_owner[nb] == w.e_owner[id]:
+				v |= 1 << k
+	if w.e_flags[id] & SimWorld.F_POST:
+		v |= MeshKit2.WALL_POST
+	if w.e_flags[id] & SimWorld.F_GATE:
+		v |= MeshKit2.WALL_GATE
+	if _stone_tech < 0:
+		for k in Defs.TECHS.size():
+			if Defs.TECHS[k].get("walls", false):
+				_stone_tech = k
+	var o := w.e_owner[id]
+	if o < w.players.size() and w.players[o].techs.has(_stone_tech):
+		v |= MeshKit2.WALL_STONE
+	return v
+
+
 func _wild_state(id: int) -> Dictionary:
 	if not _wild.has(id):
 		_wild[id] = {"off": Vector3.ZERO, "goal": Vector3.ZERO, "wait": 2.0 + fmod(id * 1.37, 6.0), "speed": 0.35}
@@ -333,6 +379,41 @@ func show_ghost(btype: int, tx: int, ty: int, valid: bool, owner: int) -> void:
 
 func hide_ghost() -> void:
 	_ghost.visible = false
+
+
+var _wall_ghosts: Array[MeshInstance3D] = []
+var _wall_ok_mat: StandardMaterial3D
+var _wall_bad_mat: StandardMaterial3D
+
+
+## Preview of a wall line: a translucent post per tile, red where blocked.
+func show_wall_ghost(tiles: Array, ok: Array) -> void:
+	if _wall_ok_mat == null:
+		_wall_ok_mat = _ghost_mat.duplicate()
+		_wall_ok_mat.albedo_color = Color(0.4, 1.0, 0.5, 0.5)
+		_wall_bad_mat = _ghost_mat.duplicate()
+		_wall_bad_mat.albedo_color = Color(1.0, 0.3, 0.25, 0.5)
+	var box := MeshKit.box(Vector3(0.8, 1.1, 0.8))
+	while _wall_ghosts.size() < tiles.size():
+		var mi := MeshInstance3D.new()
+		mi.mesh = box
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		_wall_ghosts.append(mi)
+	for k in _wall_ghosts.size():
+		var mi := _wall_ghosts[k]
+		mi.visible = k < tiles.size()
+		if mi.visible:
+			var t: Array = tiles[k]
+			mi.position = Vector3(int(t[0]) + 0.5, 0.55, int(t[1]) + 0.5)
+			mi.material_override = _wall_ok_mat if ok[k] else _wall_bad_mat
+			var post := k == 0 or k == tiles.size() - 1 or k % 4 == 0
+			mi.scale = Vector3(1.0, 1.3, 1.0) if post else Vector3(0.7, 1.0, 0.7)
+
+
+func hide_wall_ghost() -> void:
+	for mi in _wall_ghosts:
+		mi.visible = false
 
 
 func show_flag(p: Vector3) -> void:

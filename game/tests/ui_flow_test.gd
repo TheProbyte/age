@@ -131,6 +131,39 @@ func _run() -> void:
 	await _ticks(3)
 	check(w.count_buildings(0, Defs.B_HOUSE) == 1, "House foundation placed")
 	check(w.e_task[vills[1]] == SimWorld.TK_BUILD, "settler is building")
+	# Lay a wall: tap the start, tap the end, Build. Then gate a stretch.
+	m._select([vills[5]])
+	w.players[0].res[1] = 1000 * Fx.ONE
+	m._on_command_button("build", Defs.B_WALL)
+	var ws := Vector3(w.e_x[hall] / 1000.0 + 6.0, 0, w.e_y[hall] / 1000.0 - 6.0)
+	m._set_place_tile(ws)
+	m._confirm_place()
+	m._set_place_tile(ws + Vector3(6.0, 0, 0))
+	check(m._wall_tiles.size() == 7, "the wall preview follows the end tap (%d tiles)" % m._wall_tiles.size())
+	var wall_before := w.wall_tiles.size()
+	m._confirm_place()
+	await _ticks(3)
+	check(w.wall_tiles.size() - wall_before >= 6 and m.placing < 0, "the wall is laid (%d pieces)" % (w.wall_tiles.size() - wall_before))
+	check(SimWorld.F_POST & w.e_flags[w.wall_tiles[w.map.idx(int(floor(ws.x)), int(floor(ws.z)))]] != 0, "the wall starts with a post")
+	var mid_tile: int = w.wall_tiles.get(w.map.idx(int(floor(ws.x)) + 2, int(floor(ws.z))), -1)
+	for id in w.wall_segment(mid_tile):
+		w.e_state[id] = SimWorld.BS_ACTIVE
+		w.e_hp[id] = w.e_maxhp[id]
+	m._select([])
+	m._focus_home()
+	m.rig.focus_on(Vector3(w.e_x[mid_tile] / 1000.0, 0, w.e_y[mid_tile] / 1000.0))
+	await _frames(1)
+	m._on_tap(_screen_of(mid_tile), true)
+	check(m.selected.size() == 3 and m.selected.has(mid_tile), "tapping a wall selects the stretch between posts (%d)" % m.selected.size())
+	m._refresh_selection_ui()
+	var has_gate := false
+	for c: Dictionary in m.hud._cmd_last:
+		has_gate = has_gate or c["action"] == "gate"
+	check(has_gate, "the wall card offers Make Gate")
+	m._on_command_button("gate", 1)
+	await _ticks(2)
+	check(w.e_flags[mid_tile] & SimWorld.F_GATE != 0, "Make Gate turns the stretch into a gate")
+	m._select([])
 	# Ship a card once renown is available.
 	w.players[0].renown = w.players[0].ship_cost()
 	m._on_util("ship")

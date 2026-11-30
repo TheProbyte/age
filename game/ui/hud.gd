@@ -337,6 +337,11 @@ func _apply_layout() -> void:
 		vis_top = _ubar.position.y
 	_toast_panel.position = Vector2((S.x - _toast_panel.size.x) * 0.5, vis_top - _toast_panel.size.y - 12)
 	_place_bar.position = Vector2((S.x - _place_bar.size.x) * 0.5, top_h + 64)
+	if layout == "portrait" and _place_bar.visible:
+		# Portrait: sit above the tray (the minimap owns the top right), with
+		# any toast above the bar.
+		_place_bar.position.y = vis_top - _place_bar.size.y - 12
+		_toast_panel.position.y = _place_bar.position.y - _toast_panel.size.y - 10
 	_stats.position = Vector2(4, top_h + 2)
 
 
@@ -1486,13 +1491,22 @@ func _build_placement() -> void:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 12)
 	_place_bar.add_child(h)
-	h.add_child(T.label("Tap where to build", 19, T.INK, T.bold_font()))
-	h.add_child(text_button("Build", Vector2(104, 50), func() -> void: util_pressed.emit("place_ok")))
-	h.add_child(text_button("Cancel", Vector2(104, 50), func() -> void: util_pressed.emit("place_cancel")))
+	_place_text = T.label("Tap where to build", 19, T.INK, T.bold_font())
+	h.add_child(_place_text)
+	var bs := Vector2(104, 50) if _desktop else Vector2(130, 72)
+	h.add_child(text_button("Build", bs, func() -> void: util_pressed.emit("place_ok")))
+	h.add_child(text_button("Cancel", bs, func() -> void: util_pressed.emit("place_cancel")))
+
+
+var _place_text: Label
 
 
 func show_placement(on: bool) -> void:
 	_place_bar.visible = on
+
+
+func set_place_text(t: String) -> void:
+	_place_text.text = t
 
 
 # --- Input blocking -----------------------------------------------------------------

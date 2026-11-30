@@ -41,6 +41,8 @@ var _marker: MeshInstance3D
 var _marker_mat: StandardMaterial3D
 var _marker_t := 0.0
 var _marker_r := 0.5
+var _wall_start := Vector2i(-1, -1)
+var _wall_tiles: Array = []
 var _badge: IntentBadge
 var _badge_at := Vector3.ZERO
 
@@ -594,6 +596,10 @@ func _handle_events() -> void:
 				AudioManager.play("thud", Vector3(ev[1] + 0.5, 0, ev[2] + 0.5), -6.0)
 				hud.minimap.tree_cut(ev[1], ev[2])
 				effects.dust(Vector3(ev[1] + 0.5, 0.6, ev[2] + 0.5), 4, 0.8, Color(0.35, 0.6, 0.3, 0.9))
+			"gate":
+				var gp := Vector3(world.e_x[ev[1]] / 1000.0, 0, world.e_y[ev[1]] / 1000.0)
+				AudioManager.play("thud", gp, -2.0)
+				effects.dust(gp, 4, 0.8)
 			"built":
 				var b: int = ev[1]
 				effects.dust(Vector3(world.e_x[b] / 1000.0, 0, world.e_y[b] / 1000.0), 6, 1.5)
@@ -978,7 +984,7 @@ func _on_tap(pos: Vector2, from_mouse: bool) -> void:
 	var hit := _pick(pos)
 	if placing >= 0:
 		_set_place_tile(hit["point"])
-		if from_mouse:
+		if from_mouse or (placing == Defs.B_WALL and _wall_start.x < 0):
 			_confirm_place()
 		return
 	if volley_mode:
@@ -1005,6 +1011,9 @@ func _on_tap(pos: Vector2, from_mouse: bool) -> void:
 				_issue(hit)
 			elif not own and world.is_enemy(LOCAL, world.e_owner[b]) and has_units and not from_mouse:
 				_issue(hit)
+			elif world.e_type[b] == Defs.B_WALL:
+				# A wall tap picks the whole stretch between two posts.
+				_select(world.wall_segment(b))
 			else:
 				_select([b])
 		"node", "tree", "treasure", "socket":
@@ -1174,7 +1183,9 @@ func _on_command_button(action: String, arg: int) -> void:
 				return
 			placing = arg
 			place_tile = Vector2i(-1, -1)
+			_wall_start = Vector2i(-1, -1)
 			hud.show_placement(true)
+			hud.set_place_text("Tap where to build")
 			if d.has("socket"):
 				hud.toast("Tap a free %s socket" % ("rail" if d["socket"] == "rail" else "native village"))
 			var c := rig.ground_point(get_viewport().get_visible_rect().size * 0.5)
@@ -1205,6 +1216,11 @@ func _on_command_button(action: String, arg: int) -> void:
 			_send({"t": "cancel", "e": _selected_building()})
 		"cancel_i":
 			_send({"t": "cancel", "e": _selected_building(), "i": arg})
+		"gate":
+			var gb := _selected_building()
+			if gb >= 0:
+				_send({"t": "gate", "e": gb, "on": arg})
+				hud.toast("Gate built - only your units can pass" if arg == 1 else "Gate closed into wall")
 		"research":
 			var t: Dictionary = Defs.TECHS[arg]
 			if not pl.can_afford(t["cost"]):
@@ -1599,6 +1615,12 @@ func _focus_home() -> void:
 
 
 func _set_place_tile(p: Vector3) -> void:
+	if placing == Defs.B_WALL:
+		var t := Vector2i(int(floor(p.x)), int(floor(p.z)))
+		place_tile = t
+		_wall_tiles = [[t.x, t.y]] if _wall_start.x < 0 else wall_line(_wall_start, t)
+		_show_wall_preview()
+		return
 	var sz: int = Defs.BUILDINGS[placing]["size"]
 	place_tile = Vector2i(int(floor(p.x - sz * 0.5 + 0.5)), int(floor(p.z - sz * 0.5 + 0.5)))
 	if Defs.BUILDINGS[placing].has("socket"):
@@ -1612,6 +1634,26 @@ func _set_place_tile(p: Vector3) -> void:
 
 func _confirm_place() -> void:
 	if placing < 0 or place_tile.x < 0:
+		return
+	if placing == Defs.B_WALL:
+		if _wall_start.x < 0:
+			_wall_start = place_tile
+			_wall_tiles = [[place_tile.x, place_tile.y]]
+			_show_wall_preview()
+			return
+		if _wall_tiles.size() < 2:
+			hud.toast("Tap where the wall ends")
+			return
+		var vills := _own_villagers()
+		if vills.is_empty():
+			_cancel_place()
+			return
+		_send({"t": "wall", "u": vills, "tiles": _wall_tiles})
+		var last: Array = _wall_tiles[_wall_tiles.size() - 1]
+		_show_intent({"verb": "Build wall", "icon": "upgrade", "col": C_WORK,
+			"at": Vector3(int(last[0]) + 0.5, 0, int(last[1]) + 0.5), "r": 0.5, "h": 1.6})
+		_cancel_place()
+		_after_job(vills)
 		return
 	if not world.can_place(LOCAL, placing, place_tile.x, place_tile.y):
 		hud.toast("Can't build there")
@@ -1629,8 +1671,52 @@ func _confirm_place() -> void:
 
 func _cancel_place() -> void:
 	placing = -1
+	_wall_start = Vector2i(-1, -1)
+	_wall_tiles = []
+	structure_view.hide_wall_ghost()
 	structure_view.hide_ghost()
 	hud.show_placement(false)
+
+
+## Tiles of a wall from a to b, joined edge to edge (no diagonal gaps).
+static func wall_line(a: Vector2i, b: Vector2i) -> Array:
+	var out: Array = [[a.x, a.y]]
+	var adx := absi(b.x - a.x)
+	var ady := absi(b.y - a.y)
+	var sx := 1 if b.x > a.x else -1
+	var sy := 1 if b.y > a.y else -1
+	var x := a.x
+	var y := a.y
+	var ix := 0
+	var iy := 0
+	while (ix < adx or iy < ady) and out.size() < Defs.WALL_MAX:
+		if iy >= ady or (ix < adx and (1 + 2 * ix) * ady < (1 + 2 * iy) * adx):
+			x += sx
+			ix += 1
+		else:
+			y += sy
+			iy += 1
+		out.append([x, y])
+	return out
+
+
+func _show_wall_preview() -> void:
+	var ok: Array = []
+	var n := 0
+	for t: Array in _wall_tiles:
+		var good := world.map.passable(int(t[0]), int(t[1]))
+		ok.append(good)
+		if good:
+			n += 1
+	structure_view.show_wall_ghost(_wall_tiles, ok)
+	var cost: int = int(Defs.BUILDINGS[Defs.B_WALL]["cost"][1])
+	if _wall_start.x < 0:
+		hud.set_place_text("Tap where the wall starts")
+	elif _wall_tiles.size() < 2:
+		hud.set_place_text("Now tap where it ends")
+	else:
+		var short := " (max)" if _wall_tiles.size() >= Defs.WALL_MAX else ""
+		hud.set_place_text("Wall: %d pieces%s · %d wood" % [n, short, n * cost])
 
 
 func _on_game_over(winner: int) -> void:
@@ -1815,6 +1901,22 @@ func _refresh_selection_ui() -> void:
 		elif world.e_type[b] == Defs.B_STATION:
 			info = "%s: +%d gold and +%d Renown per caravan." % [Defs.RAIL_LEVEL_NAMES[world.rail_level],
 				Defs.RAIL_GOLD[world.rail_level], Defs.RAIL_RENOWN[world.rail_level]]
+		elif world.e_type[b] == Defs.B_WALL:
+			var gate := world.e_flags[b] & SimWorld.F_GATE != 0
+			var post := world.e_flags[b] & SimWorld.F_POST != 0
+			title = "Gate" if gate else ("Wall post" if post else "Wall")
+			if ids.size() > 1:
+				title += " (%d pieces)" % ids.size()
+			var hp := 0
+			var mhp := 0
+			for id in ids:
+				hp += maxi(world.e_hp[id], 0)
+				mhp += world.e_maxhp[id]
+			hp_frac = float(hp) / maxf(mhp, 1)
+			hp_text = "%d / %d" % [hp, mhp]
+			info = "Opens for your units only. Make it a wall again to shut it." if gate else \
+				("Posts hold the wall together. Select a stretch between two posts to make a gate." if post \
+				else "Make this stretch a gate to let your units through.")
 		else:
 			info = bd["desc"]
 		if world.e_state[b] == SimWorld.BS_FOUNDATION:
@@ -1895,6 +1997,10 @@ func _refresh_selection_ui() -> void:
 				if pl.age >= Defs.MAX_AGE and not pl.surged:
 					cmds.append({"label": "Aether Surge", "icon": "surge", "cost": Defs.SURGE_COST, "afford": _afford(Defs.SURGE_COST),
 						"aether": Defs.SURGE_AETHER, "aether_ok": pl.aether >= Defs.SURGE_AETHER * Fx.ONE, "action": "surge"})
+			if world.e_type[b] == Defs.B_WALL and world.wall_seg.has(b):
+				var is_gate := world.e_flags[b] & SimWorld.F_GATE != 0
+				cmds.append({"label": "Make Wall" if is_gate else "Make Gate", "icon": "home" if is_gate else "flag",
+					"action": "gate", "arg": 0 if is_gate else 1, "sub": "close it up" if is_gate else "let your units through"})
 			if world.e_type[b] == Defs.B_STATION and world.rail_level < 3:
 				var next := world.rail_level + 1
 				var cost: Array = Defs.RAIL_UPGRADE_COST[next]
@@ -2040,6 +2146,43 @@ func _apply_scripted_args() -> void:
 		_focus_home()
 		if _args["selhall"] == "batch":
 			_on_command_button("train_batch", world.villager_type(LOCAL))
+	if _args.has("wallsdemo"):
+		# An L of finished wall with a gate, plus a wall being laid.
+		var h1 := world._first_hall(LOCAL)
+		var hx := world.e_tx[h1]
+		var hy := world.e_ty[h1]
+		world.players[LOCAL].res = [3000 * Fx.ONE, 3000 * Fx.ONE, 3000 * Fx.ONE]
+		var vl := _own_villagers()
+		for i in world.entity_count:
+			if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT and world.e_owner[i] == LOCAL and Defs.is_villager(world.e_type[i]):
+				vl.append(i)
+		var tiles := wall_line(Vector2i(hx + 9, hy - 5), Vector2i(hx + 9, hy + 8))
+		tiles.append_array(wall_line(Vector2i(hx + 8, hy + 8), Vector2i(hx - 4, hy + 8)))
+		world.queue_command({"t": "wall", "p": LOCAL, "u": [vl[0]], "tiles": tiles}, world.tick)
+		world.step()
+		for k in world.wall_tiles:
+			var wb: int = world.wall_tiles[k]
+			world.e_state[wb] = SimWorld.BS_ACTIVE
+			world.e_hp[wb] = world.e_maxhp[wb]
+		var gt: int = world.wall_tiles[world.map.idx(hx + 9, hy + 2)]
+		world.queue_command({"t": "gate", "p": LOCAL, "e": gt}, world.tick)
+		if _args["wallsdemo"] == "stone":
+			for k in Defs.TECHS.size():
+				if Defs.TECHS[k].get("walls", false):
+					world.players[LOCAL].techs[k] = true
+		world.queue_command({"t": "wall", "p": LOCAL, "u": [vl[1], vl[2]],
+			"tiles": wall_line(Vector2i(hx - 5, hy - 6), Vector2i(hx + 3, hy - 9))}, world.tick)
+		for _t in 40:
+			world.step()
+		unit_view.snapshot()
+		unit_view.snapshot()
+		rig.focus_on(Vector3(hx + 4, 0, hy + 2))
+		if _args["wallsdemo"] == "place":
+			_select([vl[3]])
+			_on_command_button("build", Defs.B_WALL)
+			_set_place_tile(Vector3(hx - 3, 0, hy + 12))
+			_confirm_place()
+			_set_place_tile(Vector3(hx + 7, 0, hy + 15))
 	if _args.has("sizecheck"):
 		GameConfig.size_check = true
 	if _args.has("groupspop"):

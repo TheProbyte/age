@@ -1246,6 +1246,8 @@ static func well_tower(team: Color) -> ArrayMesh:
 
 static func building_mesh(type: int, team: Color) -> ArrayMesh:
 	match type:
+		Defs.B_WALL:
+			return MeshKit2.wall_piece(MeshKit2.WALL_E | MeshKit2.WALL_W | MeshKit2.WALL_POST, team)
 		Defs.B_ARSENAL:
 			return arsenal(team)
 		Defs.B_MARKET:

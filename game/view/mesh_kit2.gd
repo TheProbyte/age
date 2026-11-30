@@ -1051,8 +1051,111 @@ static func kossar_building(type: int, team: Color) -> ArrayMesh:
 	return null
 
 
+# --- Walls ------------------------------------------------------------------------
+## Wall pieces join up with their neighbors. variant bits: 0-3 connections
+## (N, E, S, W), 4 post, 5 gate, 6 stone.
+const WALL_N := 1
+const WALL_E := 2
+const WALL_S := 4
+const WALL_W := 8
+const WALL_POST := 16
+const WALL_GATE := 32
+const WALL_STONE := 64
+const _WALL_DIRS := [Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0)]
+
+
+static func wall_piece(variant: int, team: Color) -> ArrayMesh:
+	var stone := variant & WALL_STONE != 0
+	var post := variant & WALL_POST != 0
+	var gate := variant & WALL_GATE != 0 and not post
+	var conn := variant & 15
+	var parts: Array = []
+	# Which way the wall runs through this tile (for gates and lone pieces).
+	var along_x := (conn & (WALL_E | WALL_W)) != 0 or conn == 0
+	if gate:
+		_gate(parts, along_x, stone, team)
+	elif stone:
+		_stone_wall(parts, conn, along_x)
+	else:
+		_palisade(parts, conn, along_x)
+	if post:
+		if stone:
+			parts.append([MeshKit.box(Vector3(0.56, 1.5, 0.56)), MeshKit.at(Vector3(0, 0.75, 0)), STONE_D])
+			for k in 4:
+				var off: Vector3 = _WALL_DIRS[k] * 0.2 + _WALL_DIRS[(k + 1) % 4] * 0.2
+				parts.append([MeshKit.box(Vector3(0.16, 0.16, 0.16)), MeshKit.at(off + Vector3(0, 1.58, 0)), STONE_D])
+			parts.append([MeshKit.box(Vector3(0.58, 0.1, 0.58)), MeshKit.at(Vector3(0, 1.2, 0)), team])
+		else:
+			parts.append([MeshKit.cyl(0.15, 0.17, 1.4, 7), MeshKit.at(Vector3(0, 0.7, 0)), TIMBER])
+			parts.append([MeshKit.cyl(0.0, 0.16, 0.24, 7), MeshKit.at(Vector3(0, 1.52, 0)), TIMBER])
+			parts.append([MeshKit.cyl(0.175, 0.175, 0.12, 7), MeshKit.at(Vector3(0, 1.05, 0)), team])
+	return MeshKit.combine(parts)
+
+
+## Sharpened logs from the center out along each connection. East and south
+## arms reach the tile edge; west and north stop short so neighbors don't
+## double up.
+static func _palisade(parts: Array, conn: int, along_x: bool) -> void:
+	var spots: Array[Vector3] = [Vector3.ZERO]
+	for d in 4:
+		if conn & (1 << d) == 0:
+			continue
+		var v: Vector3 = _WALL_DIRS[d]
+		var n := 3 if d == 1 or d == 2 else 2
+		for k in range(1, n + 1):
+			spots.append(v * (k / 6.0))
+		# Rails behind the logs.
+		parts.append([MeshKit.box(Vector3(0.5 if d % 2 == 1 else 0.06, 0.06, 0.06 if d % 2 == 1 else 0.5)),
+			MeshKit.at(v * 0.25 + Vector3(0, 0.35, 0)), TIMBER])
+		parts.append([MeshKit.box(Vector3(0.5 if d % 2 == 1 else 0.06, 0.06, 0.06 if d % 2 == 1 else 0.5)),
+			MeshKit.at(v * 0.25 + Vector3(0, 0.78, 0)), TIMBER])
+	if conn == 0:
+		spots.append(Vector3(1.0 / 6.0, 0, 0))
+		spots.append(Vector3(-1.0 / 6.0, 0, 0))
+	for p in spots:
+		var h := 0.95 + fposmod(p.x * 7.3 + p.z * 3.1, 0.12)
+		parts.append([MeshKit.cyl(0.075, 0.085, h, 5), MeshKit.at(p + Vector3(0, h * 0.5, 0)), WOOD])
+		parts.append([MeshKit.cyl(0.0, 0.075, 0.18, 5), MeshKit.at(p + Vector3(0, h + 0.09, 0)), WOOD])
+
+
+static func _stone_wall(parts: Array, conn: int, along_x: bool) -> void:
+	parts.append([MeshKit.box(Vector3(0.38, 1.05, 0.38)), MeshKit.at(Vector3(0, 0.525, 0)), STONE])
+	if conn == 0:
+		conn = WALL_E | WALL_W
+	for d in 4:
+		if conn & (1 << d) == 0:
+			continue
+		var v: Vector3 = _WALL_DIRS[d]
+		var horiz := d % 2 == 1
+		parts.append([MeshKit.box(Vector3(0.5 if horiz else 0.36, 1.05, 0.36 if horiz else 0.5)),
+			MeshKit.at(v * 0.25 + Vector3(0, 0.525, 0)), STONE])
+		# Crenellations along the top.
+		parts.append([MeshKit.box(Vector3(0.14, 0.14, 0.14)),
+			MeshKit.at(v * 0.3 + Vector3(0, 1.12, 0)), STONE_D])
+		# A course line for texture.
+		parts.append([MeshKit.box(Vector3(0.52 if horiz else 0.38, 0.04, 0.38 if horiz else 0.52)),
+			MeshKit.at(v * 0.25 + Vector3(0, 0.5, 0)), STONE_D])
+
+
+## A plank gate spanning the tile, with iron bands and a lintel. Gates show
+## the team color on the lintel so they read at a glance.
+static func _gate(parts: Array, along_x: bool, stone: bool, team: Color) -> void:
+	var span := Vector3(1.0, 0, 0) if along_x else Vector3(0, 0, 1.0)
+	var thick := Vector3(0, 0, 0.1) if along_x else Vector3(0.1, 0, 0)
+	var door := Color("5a3a22")
+	parts.append([MeshKit.box(span * 0.98 + thick + Vector3(0, 0.9, 0)), MeshKit.at(Vector3(0, 0.47, 0)), door])
+	for y in [0.25, 0.7]:
+		parts.append([MeshKit.box(span * 0.99 + thick * 1.3 + Vector3(0, 0.07, 0)), MeshKit.at(Vector3(0, y, 0)), Color("3a3532")])
+	# A seam down the middle of each gate leaf.
+	parts.append([MeshKit.box(thick * 1.2 + Vector3(0, 0.9, 0) + span * 0.03), MeshKit.at(Vector3(0, 0.47, 0)), Color("3a2616")])
+	parts.append([MeshKit.box(span + thick * 2.0 + Vector3(0, 0.14, 0)), MeshKit.at(Vector3(0, 1.22, 0)), STONE if stone else TIMBER])
+	parts.append([MeshKit.box(span * 0.9 + thick * 2.1 + Vector3(0, 0.06, 0)), MeshKit.at(Vector3(0, 1.32, 0)), team])
+
+
 static func building_mesh(type: int, team: Color) -> ArrayMesh:
 	match type:
+		Defs.B_WALL:
+			return wall_piece(WALL_E | WALL_W | WALL_POST, team)
 		Defs.B_TOWN_HALL:
 			return town_hall(team)
 		Defs.B_HOUSE:
