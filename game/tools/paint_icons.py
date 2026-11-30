@@ -462,6 +462,83 @@ def wall(i):
     for y in (10.4, 16):
         i.add(f'<rect x="1.4" y="{y}" width="21.2" height="1.2" fill="#5a4030" stroke="{OL}" stroke-width=".35"/>')
 
+@icon("Farming")
+def farm(i):
+    i.shadow(12, 21.8, 7, 1)
+    for d in ["M8 21V9.5", "M8 21 5 11", "M8 21l3-9.6"]:
+        i.line(d, "#d6a63c", 1.0)
+    g = i.grad("wheat")
+    for cx, cy, rot in [(5.2, 9.4, -20), (10.8, 9.4, 20), (8, 7.6, 0)]:
+        i.shape("ellipse", f'cx="{cx}" cy="{cy}" rx="1.5" ry="2.9" transform="rotate({rot} {cx} {cy})"', g, .55)
+    i.shape("path", 'd="M13.2 19.6l2.2-2.2 1.4 1.4-2.2 2.2z"', i.grad("wood", 0, 0, 1, 1), .5)
+    i.shape("path", 'd="M15.8 17.6c3.8-1 6-4.4 5.6-8.6-1.6 3.4-3.8 5.4-6.6 6.6z"', i.grad("steel", 0, 0, 1, 1), .6)
+    i.hi("M17 15.4c2-1.2 3.4-3 4-5.2", .45, .7)
+
+@icon("Woodcutting")
+def axe(i):
+    i.shadow(12, 21.8, 7, 1)
+    i.shape("path", 'd="M5.2 20.6 15.6 6.4l1.6 1.2L6.8 21.8z"', i.grad("wood", 0, 0, 1, 1), .6)
+    i.shape("path", 'd="M13.4 3.4c2.6-.8 5.6 0 7.6 2.2l-4.4 6c-1.6-1.4-3.4-1.8-5.4-1.4z"', i.grad("steel", 0, 0, 1, 1))
+    i.hi("M14 4.4c1.8-.4 3.8.2 5.4 1.6", .55, .75)
+    i.detail("M11.8 9.6l2.8-3.8", "#5d6670", .45)
+
+@icon("Mining")
+def pick(i):
+    i.shadow(12, 21.8, 7, 1)
+    i.shape("path", 'd="M10.6 7.6l1.6-.8 6.4 14-1.6.8z"', i.grad("wood", 0, 0, 1, 1), .6)
+    i.shape("path", 'd="M3 9.6C6 4.6 12 2.6 19.6 4.4c-6.6.6-11 2.6-14.6 7z"', i.grad("iron", 0, 0, 1, 1))
+    i.hi("M5 8.4C8 5.4 12.4 4 17 4.4", .5, .6)
+    i.shape("ellipse", 'cx="16.6" cy="18.2" rx="1.6" ry="1.1"', i.grad("gold"), .4)
+
+@icon("Hunting")
+def hunt(i):
+    i.shadow(12, 21.8, 7, 1)
+    i.shape("path", 'd="M5.4 3.2c6.4 2.6 9.8 7.8 9.2 15.6l-1.4.4C13.8 12.2 10.6 7.6 4.6 4.6z"', i.grad("wood", 0, 0, 1, 1), .6)
+    i.line("M5 3.9 14 19", "#efe6d2", .45, .9)
+    i.line("M3.6 18.4 19.6 5.2", "#7a5233", .9)
+    i.shape("path", 'd="M19.6 5.2l1.8-1.2-.6 2.6z"', i.grad("iron"), .45)
+    i.shape("path", 'd="M3.6 18.4l-1 .6.8.8 1-.4zM4.4 17.6l-1.6-.2.6 1.2z"', i.grad("red"), .35)
+
+@icon("Infantry")
+def musket(i):
+    i.shadow(12, 21.8, 8, 1)
+    i.shape("path", 'd="M2.6 18.6l3.4-1.4 1.4 2.4-3.6 1.6z"', i.grad("wood"), .55)
+    i.shape("path", 'd="M5.2 17.6 18.8 5.6l1.2 1.2L7 19.2z"', i.grad("wood", 0, 0, 1, 1), .55)
+    i.line("M8 15.6 21.4 3.4", "#9aa3ab", .7)
+    i.shape("path", 'd="M20.6 2.4l1.6-.6-.6 1.6-2.6 2.4-.4-.8z"', i.grad("steel"), .4)
+    i.shape("rect", 'x="7.6" y="15.4" width="1.6" height="1" transform="rotate(-42 8.4 15.9)"', i.grad("brass"), .35)
+    i.hi("M6.6 17.4l11-9.8", .4, .45)
+
+@icon("Cavalry")
+def horse(i):
+    i.shadow(12, 21.8, 7, 1)
+    i.shape("path", 'd="M5 20.4C2.8 13 5.4 4 12 4s9.2 9 7 16.4h-3.6c1.8-5.8.2-12.6-3.4-12.6S6.8 14.6 8.6 20.4z"', i.grad("iron", 0, 0, 1, 1))
+    for x, y in [(6.4, 16), (6.2, 11.6), (8.4, 7.6), (15.6, 7.6), (17.8, 11.6), (17.6, 16)]:
+        i.add(f'<circle cx="{x}" cy="{y}" r=".6" fill="#2a2622"/>')
+    i.hi("M6.2 12C6.8 8 9 5.4 12 5.2", .55, .6)
+
+@icon("Artillery")
+def cannon(i):
+    i.shadow(12, 21.8, 9, 1.1)
+    i.shape("path", 'd="M4.4 13.2 18.6 6.4c1.2-.6 2.4.2 2.4 1.4v.6c0 .8-.4 1.4-1.2 1.6L6 15.8z"', i.grad("brass", 0, 0, 0, 1))
+    i.hi("M6 13 18.6 7.2", .5, .6)
+    i.shape("path", 'd="M3.6 14.6l5.6-2 1.6 4.6-6 1.6z"', i.grad("wood"), .55)
+    i.shape("circle", 'cx="9.6" cy="17.4" r="3.4"', i.grad("wood", 0, 0, 1, 1))
+    i.add('<circle cx="9.6" cy="17.4" r="1" fill="#3a2718" stroke="#1d130c" stroke-width=".4"/>')
+    i.detail("M9.6 14.2v6.4M6.4 17.4h6.4M7.4 15.2l4.4 4.4M11.8 15.2l-4.4 4.4", "#43291a", .45)
+
+@icon("Defences")
+def tower(i):
+    i.shadow(12, 21.8, 7, 1)
+    i.shape("path", 'd="M6.4 21V9.2h11.2V21z"', i.grad("stone", 0, 0, 1, 0))
+    i.detail("M6.6 12.4h10.8M6.6 15.8h10.8M6.6 19h10.8M10 9.4v3M14 12.6v3.2M10 16v3", "#5e584d", .45)
+    for x in (5.6, 9.4, 13.2):
+        i.shape("rect", f'x="{x}" y="5.4" width="2.6" height="3.8"', i.grad("stone"), .5)
+    i.shape("rect", 'x="5" y="8.6" width="14" height="1.4"', i.grad("stone"), .5)
+    i.shape("path", 'd="M10.6 21v-3.4a1.4 1.4 0 0 1 2.8 0V21z"', "#2a1a10", .4)
+    i.line("M12 5.4V1.8", "#5a3a22", .7)
+    i.shape("path", 'd="M12.4 1.8h4l-1 1.2 1 1.2h-4z"', i.grad("red"), .4)
+
 if __name__ == "__main__":
     import json
     out = []

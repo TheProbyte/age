@@ -6,7 +6,36 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.8.1, ready for playtesting
+## Status: v0.9.0, ready for playtesting
+
+**v0.9.0**
+- **Formations:**
+  - Armies form up when they move: musket and bow infantry in front ranks, pikes behind,
+    cavalry on the wings, guns at the back, Settlers last. They face the way they
+    marched.
+  - A mixed group marches at the pace of its slowest unit, so cavalry no longer runs
+    ahead. Stragglers can catch up.
+  - Units step back into place when jostled.
+  - The Formation button on army cards switches between Line, Column and Loose (the old
+    free movement).
+- **Working around resources:**
+  - Settlers spread out around mines (12 spots), berry bushes, carcasses and
+    foundations instead of bunching on one side.
+  - A group sent to one tree goes two to a tree and spreads to the trees around it.
+- **Fields:**
+  - Mills are surrounded by wheat fields and Plantations by rows of berry bushes.
+    Farmers work out in the plots: hoeing at Mills, picking into baskets at
+    Plantations.
+  - Fields are walkable but can't be built on, and the placement ghost shows them.
+  - Ten farmers per Mill or Plantation. Extra farmers go to the next one with room, and
+    the AI builds more when its fields are full.
+- **Animations:** tools now sit in the hand and swing with the arm (axe, pickaxe, hoe,
+  hammer, knife), including while bending into the work.
+- **Upgrade icons** by family: sickle, axe, pickaxe, bow, musket, horseshoe, cannon,
+  watchtower and palisade.
+- **Performance:** fixed units that retried an unreachable path every tick. Late-game
+  ticks are several times faster.
+- Saves from older versions don't carry over (new save format).
 
 **v0.8.1**
 - **New painted icons** for every button and resource: shaded brass, steel, oak and felt

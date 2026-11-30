@@ -1691,6 +1691,36 @@ func _cancel_place() -> void:
 	hud.show_placement(false)
 
 
+## Picture for an upgrade, by what it improves.
+static func _tech_icon(td: Dictionary) -> String:
+	if td.get("walls", false):
+		return "wall"
+	if td.has("bstat"):
+		return "tower"
+	if td.has("gather"):
+		var g: Dictionary = td["gather"]
+		if g.has(Defs.SRC_TREE):
+			return "axe"
+		if g.has(Defs.SRC_MINE):
+			return "pick"
+		if g.has(Defs.SRC_HUNT) or g.has(Defs.SRC_BERRY):
+			return "hunt"
+		return "farm"
+	if td.has("buff"):
+		var b: Dictionary = td["buff"]
+		var tags := int(b.get("tags", 0))
+		if b.has("unit"):
+			tags = int(Defs.UNITS[int(b["unit"])]["tags"])
+		if tags & Defs.T_VILLAGER:
+			return "pop"
+		if tags & Defs.T_ARTILLERY:
+			return "cannon"
+		if tags & Defs.T_CAVALRY:
+			return "horse"
+		return "musket"
+	return "upgrade"
+
+
 ## Tiles of a wall from a to b, joined edge to edge (no diagonal gaps).
 static func wall_line(a: Vector2i, b: Vector2i) -> Array:
 	var out: Array = [[a.x, a.y]]
@@ -1987,7 +2017,7 @@ func _refresh_selection_ui() -> void:
 			for k in world.techs_of(b):
 				var td: Dictionary = Defs.TECHS[k]
 				var age_ok := int(td["age"]) <= pl.age
-				cmds.append({"label": td["name"], "icon": "upgrade", "cost": td["cost"], "afford": _afford(td["cost"]),
+				cmds.append({"label": td["name"], "icon": _tech_icon(td), "cost": td["cost"], "afford": _afford(td["cost"]),
 					"action": "research", "arg": k, "enabled": age_ok,
 					"lock": "" if age_ok else "Age " + ["", "I", "II", "III"][td["age"]]})
 			if world.e_type[b] == Defs.B_MARKET:
