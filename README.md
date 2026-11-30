@@ -6,7 +6,35 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.10.0, ready for playtesting
+## Status: v0.11.0, ready for playtesting
+
+**v0.11.0**
+- **Economy closer to Age of Empires III:**
+  - Gathering per Settler: hunting 1.0 food/s, berries and Mill fields 0.67/s,
+    trees 0.5 wood/s, mines 0.6 gold/s, Plantations 0.55 gold/s.
+  - Settlers take 25 s to train (up from 16 s), as in AoE3.
+  - Fusiliers cost 75 food 25 gold, Pikeguards 35 food 25 wood, Chasseurs 65 food
+    50 gold, Cuirassiers 120 food 80 gold. Soldiers take 20–45 s to train.
+  - The Colony Age costs 800 food (40 s), the Citadel Age 1200 food and 1000 gold (60 s).
+- **Match HUD in the war-table style:** dark walnut bars with brass edges, plaque tiles
+  and a brass-framed minimap.
+- **Top bar:** each resource shows how many Settlers are on it. Tap one for its income
+  per minute, who is gathering where, and a button that sends idle Settlers to it.
+  In portrait the Age is a ring that fills while aging up, and the shipment button
+  sits in the bar.
+- **Tiles:** a cost you can't pay turns red, locked tiles say which Age they need,
+  and Age Up is polished brass.
+- **Training queue:** a strip under the selection shows each group with progress and
+  time left. Tap one to cancel it.
+- **Mixed groups:** one chip per unit type. Tap to keep only that type, hold to drop it.
+- **Labels** under the bottom buttons (Idle, Army, Pathfinder, Home, Select, Groups).
+- **Alerts:** messages are small pills under the top bar. An attack shows a red pill
+  ("Mill under attack · 4 riders") with Go, and an arrow on the screen edge when the
+  fight is off screen.
+- **Age reached:** a ribbon banner says what the new Age opens up.
+- **First steps:** four cards in your first match (gather food, build a House, train
+  Settlers, reach the Colony Age). Each one ticks off when you do it. Skip hides them
+  for good.
 
 **v0.10.0**
 - **New name: Verdant**, with a new app icon (a compass rose with a leaf) and a

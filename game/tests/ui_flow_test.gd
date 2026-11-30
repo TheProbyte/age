@@ -264,11 +264,30 @@ func _run() -> void:
 	check(w.players[0].res[0] > food0, "buying food at the Market")
 	check((w.queues[mk] as Array).size() == 1 and int(w.queues[mk][0]) >= Defs.TECH_BASE, "research queued at the Market")
 	m._refresh_selection_ui()
-	var cancel_tiles: Array = m.hud._cmd_last.filter(func(c: Dictionary) -> bool: return c["action"] == "cancel_i")
-	check(cancel_tiles.size() == 1, "queue shows a cancel tile")
-	m._on_command_button("cancel_i", 0)
+	check(m.hud._queue_row.visible and m.hud._queue_row.get_child_count() >= 1, "queue strip shows the research")
+	(m.hud._queue_row.get_child(0) as BaseButton).pressed.emit()
 	await _ticks(2)
-	check((w.queues[mk] as Array).is_empty(), "cancelling the research from its tile")
+	check((w.queues[mk] as Array).is_empty(), "cancelling the research from the queue strip")
+	# A mixed group shows a chip per type; tapping one keeps only that type.
+	var mixed: Array = []
+	for i in w.entity_count:
+		if w.e_alive[i] == 1 and w.e_owner[i] == 0 and w.e_kind[i] == Defs.K_UNIT:
+			mixed.append(i)
+	var kinds := {}
+	for i in mixed:
+		kinds[w.e_type[i]] = true
+	if kinds.size() > 1:
+		m._select(mixed)
+		m._refresh_selection_ui()
+		check(m.hud._chips_flow.visible and m.hud._chips_flow.get_child_count() == mini(kinds.size(), 6), "a chip per unit type")
+		var first_type: int = w.e_type[mixed[0]]
+		m._on_command_button("keep_type", first_type)
+		var only := true
+		for id in m.selected:
+			only = only and w.e_type[id] == first_type
+		check(only and not m.selected.is_empty(), "tapping a type chip keeps only that type")
+	m._update_econ()
+	check(m.hud._res_subs[0].text.ends_with("on it"), "resources show how many Settlers are on them")
 	# Town bell from the Town Hall card.
 	m._select([hall])
 	m._on_command_button("bell", 0)

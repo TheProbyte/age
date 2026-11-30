@@ -19,6 +19,8 @@ signal group_assign(idx: int)
 signal settings_changed
 signal continue_pressed
 signal quit_to_menu(save: bool)
+signal coach_next
+signal coach_skip
 
 const T := preload("res://ui/ui_theme.gd")
 
@@ -136,6 +138,21 @@ var _sel_x: Button
 var _vol_pop: PanelContainer
 var _sound_btn: Button
 var left_handed := false
+# v0.11 match HUD pieces
+var _res_subs: Array[Label] = [] ## "N on it" under each resource
+var _res_cells: Array[Control] = []
+var _age_ring: HudParts.AgeRing
+var _ship_chip: HudParts.ShipChip
+var _pills: HudParts.PillStack
+var _edge: HudParts.EdgeArrow
+var _age_banner: HudParts.AgeBanner
+var _coach: HudParts.CoachCard
+var _extra_v: VBoxContainer ## queue strip + type chips for the selection
+var _queue_row: HBoxContainer
+var _chips_flow: HFlowContainer
+var _extra_sig := ""
+var _econ: Dictionary = {}
+var _res_pop: PanelContainer = null
 
 
 func _ready() -> void:
@@ -163,6 +180,7 @@ func _ready() -> void:
 	_build_placement()
 	_build_toast()
 	_build_layouts()
+	_build_v11()
 	_stats = T.label("", 11 - T.text_boost, Color(1, 1, 1, 0.55))
 	_stats.visible = GameConfig.show_fps
 	_stats.position = Vector2(8, 62)
@@ -243,7 +261,7 @@ func _build_layouts() -> void:
 	_res_style = _res_bar.get_theme_stylebox("panel")
 	# Top strip: portrait and desktop.
 	_top_strip = PanelContainer.new()
-	var tsb := T.box(Color(T.WOOD_DARK, 0.95), T.BRASS_DARK, 0, 0, 4, 6)
+	var tsb := T.box(Color(HudParts.NIGHT, 0.94), T.BRASS_DARK, 0, 0, 4, 6)
 	tsb.border_width_bottom = 2
 	_top_strip.add_theme_stylebox_override("panel", tsb)
 	_top_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -259,7 +277,7 @@ func _build_layouts() -> void:
 	_age_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	# Portrait: slide-up tray over a bar of round buttons.
 	_tray = PanelContainer.new()
-	_tray.add_theme_stylebox_override("panel", T.box(T.WOOD, T.WOOD_DARK, 4, 20, 8, 10))
+	_tray.add_theme_stylebox_override("panel", T.box(Color("1c120c"), Color(T.BRASS, 0.6), 1, 14, 8, 10))
 	_tray.mouse_filter = Control.MOUSE_FILTER_STOP
 	_safe.add_child(_tray)
 	_block(_tray)
@@ -294,7 +312,7 @@ func _build_layouts() -> void:
 	_scroll_thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_scroll_track.add_child(_scroll_thumb)
 	_ubar = PanelContainer.new()
-	var usb := T.box(T.WOOD_DARK, T.BRASS_DARK, 0, 0, 0, 8)
+	var usb := T.box(Color(HudParts.NIGHT, 0.95), T.BRASS_DARK, 0, 0, 0, 8)
 	usb.border_width_top = 2
 	_ubar.add_theme_stylebox_override("panel", usb)
 	_ubar.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -302,7 +320,7 @@ func _build_layouts() -> void:
 	_block(_ubar)
 	# Phone landscape: one slim bar along the bottom.
 	_lbar = PanelContainer.new()
-	var lsb := T.box(T.WOOD, T.BRASS, 0, 0, 0, 7)
+	var lsb := T.box(Color("1c120c"), T.BRASS_DARK, 0, 0, 0, 7)
 	lsb.border_width_top = 3
 	_lbar.add_theme_stylebox_override("panel", lsb)
 	_lbar.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -312,12 +330,12 @@ func _build_layouts() -> void:
 	_lbar_row.add_theme_constant_override("separation", 10)
 	_lbar.add_child(_lbar_row)
 	_upill = PanelContainer.new()
-	_upill.add_theme_stylebox_override("panel", T.box(Color(T.WOOD_DARK, 0.85), T.WOOD_DARK, 0, 30, 4, 6))
+	_upill.add_theme_stylebox_override("panel", T.box(Color(HudParts.NIGHT, 0.88), T.BRASS_DARK, 1, 30, 4, 6))
 	_upill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_safe.add_child(_upill)
 	# Desktop: classic full-width panel with a brass top edge.
 	_dpanel = PanelContainer.new()
-	var dsb := T.box(T.WOOD, T.BRASS, 0, 0, 0, 12)
+	var dsb := T.box(Color("1c120c"), T.BRASS_DARK, 0, 0, 0, 12)
 	dsb.border_width_top = 4
 	_dpanel.add_theme_stylebox_override("panel", dsb)
 	_dpanel.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -395,6 +413,7 @@ func _apply_layout() -> void:
 	var vis_top := _bottom_top
 	if layout == "portrait" and not _tray.visible:
 		vis_top = _ubar.position.y
+	_place_v11(S, top_h, vis_top)
 	_toast_panel.position = Vector2((S.x - _toast_panel.size.x) * 0.5, vis_top - _toast_panel.size.y - 12)
 	_place_bar.position = Vector2((S.x - _place_bar.size.x) * 0.5, top_h + 64)
 	if layout == "portrait" and _place_bar.visible:
@@ -443,12 +462,12 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 	layout = mode
 	_layout_mode = 1
 	for n: Node in [_res_bar, _sound_btn, _menu_btn, _ship, _mini_frame, _strip, _sel_panel, _cmd_grid,
-			_utils_row, _age_chip, _dots, _cmd_clip, _scroll_track]:
+			_utils_row, _age_chip, _dots, _cmd_clip, _scroll_track, _age_ring, _ship_chip, _extra_v]:
 		_detach(n)
 	_scroll_x = 0.0
 	_scroll_v = 0.0
 	# Population lives in the resource row unless the camera gap moves it.
-	var res_row := _res_labels[0].get_parent()
+	var res_row := _res_icons[0].get_parent()
 	var pop_icon: Control = _res_icons[3]
 	if pop_icon.get_parent() != res_row:
 		_detach(pop_icon)
@@ -476,9 +495,11 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 	for l in _res_labels:
 		l.add_theme_font_size_override("font_size", res_font)
 		l.custom_minimum_size.x = res_font * 2.2
+	for l in _res_subs:
+		l.add_theme_font_size_override("font_size", roundi(res_font * 0.62))
 	_pop_label.add_theme_font_size_override("font_size", res_font)
 	_pop_label.custom_minimum_size.x = res_font * 2.7
-	(_res_labels[0].get_parent() as HBoxContainer).add_theme_constant_override("separation", 6 if mode != "desktop" else 8)
+	(_res_icons[0].get_parent() as HBoxContainer).add_theme_constant_override("separation", 6 if mode != "desktop" else 8)
 	for ic in _res_icons:
 		ic.custom_minimum_size = Vector2(res_icon, res_icon)
 	for holder: Node in [_top_row, _lbar_row, _dpanel_row, _dright, _upill, _ubar]:
@@ -510,20 +531,23 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 				_top_row.add_child(pop_icon)
 				_top_row.add_child(_pop_label)
 				tb = 64.0
-			_top_row.add_child(_age_chip)
-			_top_row.add_child(_sound_btn)
+			_top_row.add_child(_age_ring)
+			_top_row.add_child(_ship_chip)
 			_top_row.add_child(_menu_btn)
-			_top_row.add_theme_constant_override("separation", 6 if _cutout_gap > 0.0 else 10)
+			_top_row.add_theme_constant_override("separation", 8 if _cutout_gap > 0.0 else 12)
 			_resize_round(_sound_btn, tb)
 			_resize_round(_menu_btn, tb)
-			_age_chip.custom_minimum_size = Vector2(52, 56)
+			_age_ring.custom_minimum_size = Vector2(tb, tb)
+			_ship_chip.custom_minimum_size = Vector2(tb, tb)
 			_safe.add_child(_mini_frame)
 			minimap.custom_minimum_size = Vector2(170, 170)
 			_safe.add_child(_ship)
+			_ship.visible = false
 			_strip.custom_minimum_size = Vector2(0, 92)
 			_strip_pframe.custom_minimum_size = Vector2(72, 72)
 			_resize_round(_strip_x, 76)
 			_tray_v.add_child(_strip)
+			_tray_v.add_child(_extra_v)
 			_tray_v.add_child(_cmd_clip)
 			_cmd_clip.add_child(_cmd_grid)
 			_tray_v.add_child(_scroll_track)
@@ -542,8 +566,10 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 		"phone":
 			_res_bar.add_theme_stylebox_override("panel", _res_style)
 			_safe.add_child(_res_bar)
+			_ship.visible = true
 			for n: Control in [_ship, _sound_btn, _menu_btn]:
 				_top_right.add_child(n)
+			_safe.add_child(_extra_v)
 			_resize_round(_sound_btn, 68)
 			_resize_round(_menu_btn, 68)
 			minimap.custom_minimum_size = Vector2(104, 104)
@@ -575,6 +601,8 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 			_resize_round(_menu_btn, 40)
 			_age_chip.custom_minimum_size = Vector2(0, 0)
 			_safe.add_child(_ship)
+			_ship.visible = true
+			(_sel_info.get_parent() as Control).add_child(_extra_v)
 			minimap.custom_minimum_size = Vector2(170, 170)
 			_dpanel_row.add_child(_mini_frame)
 			_sel_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -604,8 +632,10 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 		if mode != "desktop":
 			_resize_round(gb, 88.0 if mode == "portrait" else 76.0)
 		gb.add_theme_font_size_override("font_size", int(gb.custom_minimum_size.x * 0.4))
+	_label_utils(mode != "desktop", 17 if mode == "portrait" else 14)
 	_update_hotkey_tips()
 	_cmd_sig = ""
+	_extra_sig = ""
 	set_commands(_cmd_last)
 
 
@@ -1071,10 +1101,26 @@ func _build_top_left() -> void:
 		var ri := Icons.IconRect.new(icons[r], 30)
 		_res_icons.append(ri)
 		row.add_child(ri)
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 0)
+		col.alignment = BoxContainer.ALIGNMENT_CENTER
+		col.mouse_filter = Control.MOUSE_FILTER_STOP
+		var rr := r
+		col.gui_input.connect(func(e: InputEvent) -> void:
+			if e is InputEventMouseButton and not e.pressed and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+				show_res_popover(rr))
+		_block(col)
+		row.add_child(col)
 		var l := T.label("0", 22, T.CREAM, T.bold_font())
 		l.custom_minimum_size = Vector2(56, 0)
-		row.add_child(l)
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(l)
 		_res_labels.append(l)
+		var sub := T.label("", 11, Color("cfc2a8"), T.bold_font())
+		sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(sub)
+		_res_subs.append(sub)
+		_res_cells.append(col)
 	var pi := Icons.IconRect.new("pop", 30)
 	_res_icons.append(pi)
 	row.add_child(pi)
@@ -1179,9 +1225,10 @@ func update_top(pl: SimWorld.Player, under_attack: bool) -> void:
 		_age_chip.text = "  %s  -  %s Age  " % [roman, Defs.AGE_NAMES[pl.age]]
 	else:
 		_age_chip.text = "  %s  " % roman
-	_alert.visible = under_attack
-	_alert.modulate.a = 1.0 if int(Time.get_ticks_msec() / 400) % 2 == 0 else 0.55
+	_alert.visible = false
 	_ship.update_state(pl)
+	_ship_chip.update_state(pl)
+	_age_ring.set_state(pl.age, 0.0 if pl.aging_left <= 0 else 1.0 - float(pl.aging_left) / Defs.AGE_TIME[pl.age + 1])
 
 
 func set_stats(text: String) -> void:
@@ -1189,6 +1236,303 @@ func set_stats(text: String) -> void:
 	_size_check.visible = GameConfig.size_check
 	if _stats.visible:
 		_stats.text = text
+
+
+# --- v0.11 match HUD pieces ------------------------------------------------------
+
+func _build_v11() -> void:
+	var k := 1.8 if not _desktop else 1.3
+	_age_ring = HudParts.AgeRing.new(k)
+	_ship_chip = HudParts.ShipChip.new(k)
+	_ship_chip.pressed.connect(func() -> void: util_pressed.emit("ship"))
+	_block(_ship_chip)
+	_pills = HudParts.PillStack.new(k)
+	_pills.go_pressed.connect(func() -> void: util_pressed.emit("alert_jump"))
+	_safe.add_child(_pills)
+	_edge = HudParts.EdgeArrow.new(k)
+	_edge.pressed.connect(func() -> void: util_pressed.emit("alert_jump"))
+	_safe.add_child(_edge)
+	_block(_edge)
+	_age_banner = HudParts.AgeBanner.new(k)
+	_safe.add_child(_age_banner)
+	_coach = HudParts.CoachCard.new(k)
+	_coach.visible = false
+	_coach.next_pressed.connect(func() -> void: coach_next.emit())
+	_coach.skip_pressed.connect(func() -> void: coach_skip.emit())
+	_safe.add_child(_coach)
+	_block(_coach)
+	_extra_v = VBoxContainer.new()
+	_extra_v.add_theme_constant_override("separation", 8)
+	_extra_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_extra_v.visible = false
+	_queue_row = HBoxContainer.new()
+	_queue_row.add_theme_constant_override("separation", 6)
+	_queue_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_extra_v.add_child(_queue_row)
+	_chips_flow = HFlowContainer.new()
+	_chips_flow.add_theme_constant_override("h_separation", 8)
+	_chips_flow.add_theme_constant_override("v_separation", 8)
+	_chips_flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_extra_v.add_child(_chips_flow)
+	_toast_panel.visible = false
+
+
+## Positions the pills, edge arrow, Age banner, coach card and (phone) the
+## queue / type chips row for the current layout.
+func _place_v11(S: Vector2, top_h: float, vis_top: float) -> void:
+	var left := 0.0
+	var right := S.x
+	if layout == "portrait":
+		right = _mini_frame.position.x - 10
+	elif layout == "phone":
+		right = S.x - _top_right.size.x - 10
+	var pw := minf(right - left, 560.0)
+	_pills.size = Vector2(pw, _pills.get_combined_minimum_size().y)
+	_pills.position = Vector2(left, top_h + 8 + (_res_bar.size.y if layout == "phone" else 0.0))
+	for c in _pills.get_children():
+		(c as Control).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN if c.has_meta("text") else Control.SIZE_FILL
+	var by := top_h + 8
+	if layout == "portrait":
+		by = _mini_frame.position.y + _mini_frame.size.y + 14
+	elif layout == "phone":
+		by = top_h + _res_bar.size.y + 10
+	_age_banner.position = Vector2((S.x - _age_banner.size.x) * 0.5, by)
+	if _coach.visible:
+		var cw := minf(S.x, 640.0)
+		_coach.size = Vector2(cw, 0)
+		_coach.size = Vector2(cw, _coach.get_combined_minimum_size().y)
+		_coach.position = Vector2((S.x - cw) * 0.5, vis_top - _coach.size.y - 14)
+	if layout == "phone" and _extra_v.visible:
+		_extra_v.size = Vector2(minf(S.x - _upill.size.x - 20, 760), 0)
+		_extra_v.size = Vector2(_extra_v.size.x, _extra_v.get_combined_minimum_size().y)
+		_extra_v.position = Vector2(0.0 if not left_handed else S.x - _extra_v.size.x, _lbar.position.y - _extra_v.size.y - 8)
+	if _edge.visible:
+		_edge.size = _edge.custom_minimum_size
+
+
+## Labels under the bottom buttons on touch screens ("Idle", "Army" ...).
+func _label_utils(on: bool, font: int) -> void:
+	var names := {0: "Select", 1: "Idle", 2: "Army", 3: "Pathfinder", 4: "Home"}
+	var btns: Array = []
+	for i in names:
+		btns.append([_util_btns[i], names[i]])
+	btns.append([_groups_btn, "Groups"])
+	for pair: Array in btns:
+		var b: Button = pair[0]
+		var cap: Label = b.get_node_or_null("Cap")
+		if cap == null:
+			cap = T.label(pair[1], font, T.CREAM, T.bold_font())
+			cap.name = "Cap"
+			cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			cap.anchor_left = 0.0
+			cap.anchor_right = 1.0
+			cap.anchor_top = 1.0
+			cap.anchor_bottom = 1.0
+			b.add_child(cap)
+		cap.visible = on
+		cap.add_theme_font_size_override("font_size", font)
+		cap.offset_left = -12
+		cap.offset_right = 12
+		cap.offset_top = -font - 6
+		cap.offset_bottom = -3
+		for c in b.get_children():
+			if c is Icons.IconRect:
+				_center_icon(c)
+				if on:
+					c.anchor_top = 0.1
+					c.anchor_bottom = 0.66
+					c.anchor_left = 0.22
+					c.anchor_right = 0.78
+		if b == _groups_btn:
+			b.text = "" if on else "1·2·3"
+			if on and b.get_node_or_null("GIcon") == null:
+				var gi := Icons.IconRect.new("group", 0)
+				gi.name = "GIcon"
+				b.add_child(gi)
+				_center_icon(gi)
+				gi.anchor_top = 0.1
+				gi.anchor_bottom = 0.66
+				gi.anchor_left = 0.22
+				gi.anchor_right = 0.78
+			var gi2 := b.get_node_or_null("GIcon")
+			if gi2 != null:
+				gi2.visible = on
+
+
+## The queue strip (buildings) and type chips (mixed selections).
+## data["queue"]: [{portrait, icon, text, prog}]; data["types"]: [{portrait, count, name, type}]
+func _update_extra(data: Dictionary) -> void:
+	var q: Array = data.get("queue", [])
+	var types: Array = data.get("types", [])
+	var sig := str(q) + "|" + str(types) + str(Portraits.ready) + layout
+	if sig == _extra_sig:
+		return
+	_extra_sig = sig
+	var k := 1.8 if layout != "desktop" else 1.2
+	for c in _queue_row.get_children():
+		_blocking.erase(c)
+		c.queue_free()
+	for c in _chips_flow.get_children():
+		_blocking.erase(c)
+		c.queue_free()
+	for i in q.size():
+		var e: Dictionary = q[i]
+		var chip := HudParts.QueueChip.new(k, Portraits.get_tex(e.get("portrait", "")), e.get("icon", "upgrade"),
+			e.get("text", ""), float(e.get("prog", -1.0)), i == 0)
+		var idx := i
+		chip.pressed.connect(func() -> void: command_pressed.emit("cancel_i", idx))
+		chip.tooltip_text = "Tap to cancel (refunded)"
+		_block(chip)
+		_queue_row.add_child(chip)
+	if not q.is_empty():
+		var hint := T.label("tap to cancel", 13 if layout != "desktop" else 11, T.INK_SOFT, T.body_font())
+		hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_queue_row.add_child(hint)
+	for t: Dictionary in types:
+		var chip := HudParts.TypeChip.new(k * (0.85 if layout == "phone" else 1.0), Portraits.get_tex(t.get("portrait", "")),
+			int(t.get("count", 0)), t.get("name", ""))
+		var ty: int = t.get("type", 0)
+		chip.pressed.connect(func() -> void:
+			if not _consume_long(chip):
+				command_pressed.emit("keep_type", ty))
+		_add_long_press(chip, func() -> void: command_long.emit("drop_type", ty))
+		_block(chip)
+		_chips_flow.add_child(chip)
+	_queue_row.visible = not q.is_empty()
+	_chips_flow.visible = not types.is_empty()
+	_extra_v.visible = not q.is_empty() or not types.is_empty()
+
+
+## Economy readout from main: gatherers per resource, rates per minute,
+## breakdown rows and idle Settlers.
+## econ: {on: [f, w, g], rate: [f, w, g], rows: [[[icon, text, n], ...] x3], idle: n}
+func set_econ(econ: Dictionary) -> void:
+	_econ = econ
+	var on: Array = econ.get("on", [0, 0, 0])
+	for r in 3:
+		_res_subs[r].text = "%d on it" % int(on[r])
+
+
+func show_res_popover(r: int) -> void:
+	if _res_pop != null:
+		var same: bool = _res_pop.get_meta("r", -1) == r
+		_close_res_pop()
+		if same:
+			return
+	var k := 1.8 if not _desktop else 1.2
+	_res_pop = PanelContainer.new()
+	_res_pop.set_meta("r", r)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = HudParts.PARCH
+	sb.border_color = T.BRASS_DARK
+	sb.set_border_width_all(roundi(1.5 * k))
+	sb.set_corner_radius_all(roundi(10 * k))
+	sb.set_content_margin_all(12 * k)
+	sb.shadow_color = Color(0, 0, 0, 0.55)
+	sb.shadow_size = roundi(8 * k)
+	_res_pop.add_theme_stylebox_override("panel", sb)
+	_res_pop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_safe.add_child(_res_pop)
+	_block(_res_pop)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", roundi(8 * k))
+	_res_pop.add_child(v)
+	var head := HBoxContainer.new()
+	v.add_child(head)
+	var t := T.label("%s %d" % [Defs.RES_NAMES[r], int((_econ.get("res", [0, 0, 0]) as Array)[r])], roundi(17 * k), HudParts.PARCH_INK, T.title_font())
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(t)
+	var rate: Array = _econ.get("rate", [0, 0, 0])
+	head.add_child(T.label("+%d / min" % int(rate[r]), roundi(14 * k), Color("3f6a2e"), T.bold_font()))
+	var line := ColorRect.new()
+	line.color = Color("c9b585")
+	line.custom_minimum_size = Vector2(0, maxf(1.0, k * 0.6))
+	v.add_child(line)
+	var rows: Array = (_econ.get("rows", [[], [], []]) as Array)[r]
+	if rows.is_empty():
+		v.add_child(T.label("Nobody is gathering %s." % Defs.RES_NAMES[r].to_lower(), roundi(14 * k), HudParts.PARCH_INK, T.body_font()))
+	for row: Array in rows:
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", roundi(8 * k))
+		h.add_child(Icons.IconRect.new(row[0], 22 * k))
+		var l := T.label(row[1], roundi(14 * k), HudParts.PARCH_INK, T.bold_font())
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(l)
+		h.add_child(T.label(str(row[2]), roundi(14 * k), HudParts.PARCH_INK, T.title_font()))
+		v.add_child(h)
+	var idle := int(_econ.get("idle", 0))
+	if idle > 0:
+		var h2 := HBoxContainer.new()
+		h2.add_theme_constant_override("separation", roundi(8 * k))
+		h2.add_child(Icons.IconRect.new("idle", 22 * k))
+		var l2 := T.label("Idle Settlers", roundi(14 * k), Color("8e2318"), T.bold_font())
+		l2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h2.add_child(l2)
+		h2.add_child(T.label(str(idle), roundi(14 * k), Color("8e2318"), T.title_font()))
+		v.add_child(h2)
+		var send := FrontEnd.Plaque.new("Send idle Settlers to %s" % Defs.RES_NAMES[r].to_lower(), k * 0.66, true)
+		send.pressed.connect(func() -> void:
+			_close_res_pop()
+			util_pressed.emit("idle_res_%d" % r))
+		_block(send)
+		v.add_child(send)
+	_res_pop.custom_minimum_size.x = 250 * k
+	_res_pop.size = _res_pop.get_combined_minimum_size()
+	var cell := _res_cells[r].get_global_rect()
+	var o := _safe.get_global_rect().position
+	_res_pop.position = Vector2(clampf(cell.position.x - o.x - 20, 0, _safe.size.x - _res_pop.size.x), cell.end.y - o.y + 12)
+
+
+func _close_res_pop() -> void:
+	if _res_pop != null:
+		_blocking.erase(_res_pop)
+		_res_pop.queue_free()
+		_res_pop = null
+
+
+## The attack alert: a red pill with Go, plus an arrow on the screen edge when
+## the fight is off screen (screen_pos in UI units, or Vector2.INF if unknown).
+func set_attack(on: bool, title: String = "", sub: String = "", screen_pos: Vector2 = Vector2.INF, count: int = 0) -> void:
+	_pills.set_attack(on, title, sub)
+	if not on or screen_pos == Vector2.INF:
+		_edge.visible = false
+		return
+	var S := _safe.size
+	var o := _safe.get_global_rect().position
+	var p := screen_pos - o
+	var margin := 40.0
+	var inside := Rect2(Vector2(0, 0), S).grow(-margin).has_point(p)
+	if inside:
+		_edge.visible = false
+		return
+	var c := S * 0.5
+	var d := (p - c).normalized()
+	_edge.dir = d
+	_edge.count = count
+	_edge.visible = true
+	_edge.size = _edge.custom_minimum_size
+	var half := _edge.size * 0.5
+	var top := maxf(140.0, _pills.position.y + _pills.size.y + 12.0)
+	var bottom := _bottom_top - 20.0
+	var pos := c + d * maxf(S.x, S.y)
+	pos.x = clampf(pos.x, half.x + 6, S.x - half.x - 6)
+	pos.y = clampf(pos.y, top + half.y, maxf(bottom - half.y, top + half.y))
+	_edge.position = pos - half
+	_edge.queue_redraw()
+
+
+func age_banner(title: String, sub: String) -> void:
+	_age_banner.play(title, sub)
+
+
+func show_coach(i: int, n: int, title: String, text: String) -> void:
+	_coach.set_step(i, n, title, text, i == n - 1)
+	_coach.visible = true
+
+
+func hide_coach() -> void:
+	_coach.visible = false
 
 
 # --- Toast ----------------------------------------------------------------------
@@ -1207,16 +1551,23 @@ func toast(text: String, secs: float = 2.6) -> void:
 	if front_end_open():
 		_front.flash(text, secs)
 		return
-	_toast.text = text
-	_toast_t = secs
-	_toast_panel.visible = true
+	var kind := "info"
+	var icon := ""
+	var low := text.to_lower()
+	if low.contains("completed") or low.contains("arrived") or low.contains("reached") or low.contains("researched"):
+		kind = "good"
+		icon = "crate" if low.contains("shipment") else "upgrade"
+	elif low.contains("idle"):
+		kind = "idle"
+		icon = "idle"
+	_pills.push(text, kind, secs, icon)
 
 
 # --- Bottom left: minimap + selection -------------------------------------------
 
 func _build_bottom_left() -> void:
 	var frame := PanelContainer.new()
-	frame.add_theme_stylebox_override("panel", T.box(T.WOOD, T.WOOD_DARK, 4, 16, 8, 6))
+	frame.add_theme_stylebox_override("panel", T.box(HudParts.NIGHT, T.BRASS, 2, 8, 4, 5))
 	_safe.add_child(frame)
 	_mini_frame = frame
 	minimap = Minimap.new()
@@ -1279,6 +1630,7 @@ func _build_bottom_left() -> void:
 ## data: {title, portrait, icon, hp, hp_text, info, groups: [[portrait, count]]}
 func show_selection(data: Dictionary) -> void:
 	_update_strip(data)
+	_update_extra(data)
 	_has_sel = not data.is_empty()
 	_sel_panel.visible = layout == "desktop"
 	_sel_x.visible = _has_sel
@@ -1526,7 +1878,7 @@ func show_box(rect: Rect2, active: bool) -> void:
 
 func _build_dock() -> void:
 	_dock = PanelContainer.new()
-	_dock.add_theme_stylebox_override("panel", T.box(T.WOOD, T.WOOD_DARK, 4, 20, 10, 10))
+	_dock.add_theme_stylebox_override("panel", T.box(Color("1c120c"), Color(T.BRASS, 0.6), 1, 14, 10, 10))
 	_dock.mouse_filter = Control.MOUSE_FILTER_STOP
 	_dock.visible = false
 	_safe.add_child(_dock)
@@ -1635,7 +1987,7 @@ func _update_strip(data: Dictionary) -> void:
 	_strip_groups.set_meta("sig", gsig)
 	for c in _strip_groups.get_children():
 		c.queue_free()
-	var groups: Array = data.get("groups", [])
+	var groups: Array = [] if data.has("types") else data.get("groups", [])
 	for k in mini(groups.size(), 4):
 		var g: Array = groups[k]
 		var slot := PanelContainer.new()
@@ -1688,6 +2040,14 @@ func set_place_text(t: String) -> void:
 func is_over_ui(pos: Vector2) -> bool:
 	if _dialog != null or front_end_open():
 		return true
+	if _res_pop != null and not _res_pop.get_global_rect().has_point(pos):
+		var on_cell := false
+		for c in _res_cells:
+			if c.get_global_rect().has_point(pos):
+				on_cell = true
+		if not on_cell:
+			_close_res_pop()
+			return true
 	if _tip != null and _tip.visible and not _tip.get_global_rect().has_point(pos):
 		_tip.visible = false
 		return true
@@ -2469,6 +2829,34 @@ class CommandTile:
 	extends Button
 	const TT := preload("res://ui/ui_theme.gd")
 	var batch_btn: Button = null
+	var _style := "ok"
+
+	func _draw() -> void:
+		var r := Rect2(Vector2.ZERO, size)
+		var k := clampf(size.y / 90.0, 0.8, 2.2)
+		var rad := 8.0 * k
+		var down := get_draw_mode() == DRAW_PRESSED or get_draw_mode() == DRAW_HOVER_PRESSED
+		var body := Rect2(Vector2(0, 2 * k if down else 0.0), Vector2(r.size.x, r.size.y - 2 * k))
+		FrontEnd.fill(self, Rect2(Vector2(0, 2 * k), body.size), rad, Color("0e0806"))
+		var hl := 1.08 if is_hovered() and not down else 1.0
+		match _style:
+			"age":
+				FrontEnd.grad_rrect(self, body, rad, [[0.0, Color("f6dc94") * hl], [0.45, Color("d1a957") * hl], [1.0, Color("9a7430") * hl]])
+				FrontEnd.outline(self, body, rad, Color("fff0c4"), 1.5 * k)
+			"lock":
+				FrontEnd.fill(self, body, rad, Color("1f1410"), Color("4a3c28"), 1.5 * k)
+			"dim":
+				FrontEnd.grad_rrect(self, body, rad, [[0.0, Color("3a221d") * hl], [1.0, Color("2a1612") * hl]])
+				FrontEnd.outline(self, body, rad, Color("6b5536"), 1.5 * k)
+			"on":
+				FrontEnd.grad_rrect(self, body, rad, [[0.0, Color("5a2c24") * hl], [0.6, Color("3a1d19") * hl], [1.0, Color("2a1411") * hl]])
+				FrontEnd.outline(self, body.grow(1.5 * k), rad + 1.5 * k, TT.BRASS, 1.5 * k)
+				FrontEnd.outline(self, body, rad, Color("fff0c4"), 2.0 * k)
+			_:
+				FrontEnd.grad_rrect(self, body, rad, [[0.0, Color("5a2c24") * hl], [0.6, Color("3a1d19") * hl], [1.0, Color("2a1411") * hl]])
+				FrontEnd.outline(self, body, rad, TT.BRASS, 1.5 * k)
+		if _style != "lock" and _style != "age":
+			draw_line(body.position + Vector2(rad, 1.5 * k), Vector2(body.end.x - rad, body.position.y + 1.5 * k), Color(1, 0.9, 0.7, 0.16), maxf(1.0, k * 0.75))
 
 	func _init(c: Dictionary, tile: Vector2 = Vector2(98, 104)) -> void:
 		custom_minimum_size = tile
@@ -2477,8 +2865,28 @@ class CommandTile:
 		var compact := tile.y < 96
 		focus_mode = Control.FOCUS_NONE
 		disabled = not c.get("enabled", true)
-		if c.get("toggled", false):
-			add_theme_stylebox_override("normal", TT.box(TT.PARCH_DARK, TT.BRASS, 4, 12, 2, 6))
+		# Plaque look, drawn in _draw: ready (oxblood, brass edge), short of a
+		# resource (dimmer), locked (dark), Age Up (polished brass), or on.
+		var afford0: Array = c.get("afford", [true, true, true])
+		var short := false
+		var cost0: Array = c.get("cost", [])
+		for r in mini(cost0.size(), 3):
+			if int(cost0[r]) > 0 and not afford0[r]:
+				short = true
+		if c.get("aether", 0) > 0 and not c.get("aether_ok", true):
+			short = true
+		if c.get("lock", "") != "" or disabled:
+			_style = "lock"
+		elif c.get("action", "") == "age":
+			_style = "age"
+		elif c.get("toggled", false):
+			_style = "on"
+		elif short:
+			_style = "dim"
+		elif c.get("cancel", false):
+			_style = "dim"
+		for st in ["normal", "hover", "pressed", "disabled", "focus", "hover_pressed"]:
+			add_theme_stylebox_override(st, StyleBoxEmpty.new())
 		var v := VBoxContainer.new()
 		v.set_anchors_preset(Control.PRESET_FULL_RECT)
 		v.offset_top = 4
@@ -2517,22 +2925,24 @@ class CommandTile:
 			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			tr.custom_minimum_size = Vector2(76, 66) if huge else (Vector2(66, 60) if big else (Vector2(44, 38) if compact else Vector2(56, 52)))
 			tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			if disabled:
-				tr.modulate = Color(0.6, 0.6, 0.6, 0.8)
+			if disabled or c.get("lock", "") != "":
+				tr.modulate = Color(0.45, 0.42, 0.4, 0.55)
 			art.add_child(tr)
 		else:
 			art.add_child(Icons.IconRect.new(c.get("icon", "flag"), 52 if huge else (30 if compact else 40)))
 		var fs := 17 if huge else (15 if big else (12 if compact else 13))
 		var cs := 14 if huge else 12
 		var ci := 19.0 if huge else 14.0
-		var name_l := TT.label(c.get("label", ""), fs, TT.INK, TT.bold_font())
+		var ink := Color("2a1a0c") if _style == "age" else (Color("a89c86") if _style == "lock" else TT.INK)
+		var short_col := Color("8e2318") if _style == "age" else Color("ff9d8c")
+		var name_l := TT.label(c.get("label", ""), fs, ink, TT.title_font())
 		name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		name_l.clip_text = true
 		name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		# Long names shrink a little before they trim.
 		var fsz := name_l.get_theme_font_size("font_size")
 		var room := tile.x - 10.0
-		while fsz > 11 and TT.bold_font().get_string_size(name_l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x > room:
+		while fsz > 11 and TT.title_font().get_string_size(name_l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x > room:
 			fsz -= 1
 		name_l.add_theme_font_size_override("font_size", fsz)
 		name_l.custom_minimum_size = Vector2(tile.x - 8, 0)
@@ -2546,9 +2956,8 @@ class CommandTile:
 		v.add_child(row)
 		if lock != "":
 			var li := Icons.IconRect.new("lock", ci)
-			li.tint = TT.INK_SOFT
 			row.add_child(li)
-			row.add_child(TT.label(lock, cs, TT.INK_SOFT))
+			row.add_child(TT.label(lock, cs, Color("a89c86"), TT.bold_font()))
 		elif not cost.is_empty():
 			var icons := ["food", "wood", "gold"]
 			var afford: Array = c.get("afford", [true, true, true])
@@ -2556,10 +2965,10 @@ class CommandTile:
 				if int(cost[r]) <= 0:
 					continue
 				row.add_child(Icons.IconRect.new(icons[r], ci))
-				row.add_child(TT.label(str(cost[r]), cs, TT.INK if afford[r] else TT.RED, TT.bold_font()))
+				row.add_child(TT.label(str(cost[r]), cs, ink if afford[r] else short_col, TT.bold_font()))
 			if int(c.get("aether", 0)) > 0:
 				row.add_child(Icons.IconRect.new("aether", ci))
-				row.add_child(TT.label(str(c["aether"]), cs, TT.INK if c.get("aether_ok", true) else TT.RED, TT.bold_font()))
+				row.add_child(TT.label(str(c["aether"]), cs, ink if c.get("aether_ok", true) else short_col, TT.bold_font()))
 		elif c.get("sub", "") != "":
 			row.add_child(TT.label(c["sub"], cs, TT.INK_SOFT))
 		var badge: int = c.get("badge", 0)

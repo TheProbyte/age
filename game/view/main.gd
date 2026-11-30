@@ -10,7 +10,7 @@ extends Node3D
 ##   --focus=<x>,<z> --zoom=<size> --select=<own unit type id|all>
 ##   --nohud                    hide the HUD (clean renders)
 ##   --dumpportraits=<dir>      save unit/building portraits as PNGs
-##   --dialog=cards|ministers|menu|newgame|settings|pause|victory|defeat
+##   --dialog=cards|ministers|menu|newgame|settings|pause|victory|defeat|attack|agebanner|respop
 
 var MAP_W := 144
 var MAP_H := 144
@@ -57,6 +57,11 @@ var _frame := 0
 var _ui_t := 0.0
 var _idle_cursor := -1
 var _alert_t := 0.0
+var _attack_what := "" ## what of ours is being hit
+var _econ_t := 0.0
+var _gathered_hist: Array = [] ## [[time_s, food, wood, gold], ...] for per-minute rates
+var _coach_step := -1
+var _coach_base := {}
 var _last_alert := -100000
 var _game_over_shown := false
 var _sun: DirectionalLight3D
@@ -285,6 +290,12 @@ func _connect_signals() -> void:
 	hud.group_pressed.connect(_on_group)
 	hud.group_assign.connect(_on_group_assign)
 	hud.settings_changed.connect(func() -> void: _apply_settings(true))
+	hud.coach_next.connect(func() -> void: _coach_advance())
+	hud.coach_skip.connect(func() -> void:
+		GameConfig.coach_done = true
+		GameConfig.save_settings()
+		_coach_step = -1
+		hud.hide_coach())
 	hud.continue_pressed.connect(func() -> void:
 		GameConfig.resume = true
 		get_tree().reload_current_scene())
@@ -403,6 +414,12 @@ func _process(delta: float) -> void:
 		_badge.place(rig.cam.unproject_position(_badge_at))
 	_alert_t = maxf(_alert_t - delta, 0.0)
 	hud.update_top(world.players[LOCAL], _alert_t > 0.0)
+	_update_attack_ui()
+	_econ_t -= delta
+	if _econ_t <= 0.0:
+		_econ_t = 0.5
+		_update_econ()
+		_update_coach()
 	_ui_t -= delta
 	if _ui_t <= 0.0:
 		_ui_t = 0.25
@@ -639,7 +656,7 @@ func _handle_events() -> void:
 					var hall := world._first_hall(LOCAL)
 					if hall >= 0:
 						effects.sparkle(Vector3(world.e_x[hall] / 1000.0, 1.5, world.e_y[hall] / 1000.0))
-					hud.toast("You have reached the %s Age!" % Defs.AGE_NAMES[ev[2]], 3.5)
+					hud.age_banner("%s Age" % Defs.AGE_NAMES[ev[2]], AGE_UNLOCKS[clampi(ev[2], 0, 3)])
 					AudioManager.play("age")
 					AudioManager.buzz(40)
 				else:
@@ -729,11 +746,14 @@ func _fx_shot(a: int, t: int, ranged: bool) -> void:
 	if world.e_kind[t] == Defs.K_UNIT:
 		unit_view.on_hit(t)
 	if world.e_owner[t] == LOCAL and world.e_owner[a] != LOCAL and world.e_owner[a] < world.players.size():
-		_alert_t = 3.0
+		_alert_t = 4.0
 		_last_attack_pos = Vector3(world.e_x[t] / 1000.0, 0, world.e_y[t] / 1000.0)
+		if world.e_kind[t] == Defs.K_BUILDING:
+			_attack_what = Defs.building_name(world.e_type[t], world.players[LOCAL].faction)
+		else:
+			_attack_what = "Settlers" if Defs.is_villager(world.e_type[t]) else "Your army"
 		if world.tick - _last_alert > 300:
 			_last_alert = world.tick
-			hud.toast("You are under attack!")
 			AudioManager.play("alert")
 			AudioManager.buzz(60)
 			hud.minimap.ping(_last_attack_pos)
@@ -1230,6 +1250,13 @@ func _on_command_button(action: String, arg: int) -> void:
 			_send({"t": "cancel", "e": _selected_building()})
 		"cancel_i":
 			_send({"t": "cancel", "e": _selected_building(), "i": arg})
+		"keep_type":
+			var keep: Array = []
+			for id in selected:
+				if world.e_kind[id] == Defs.K_UNIT and world.e_type[id] == arg:
+					keep.append(id)
+			if not keep.is_empty():
+				_select(keep)
 		"formation":
 			var nf := (pl.formation + 1) % 3
 			_send({"t": "formation", "f": nf})
@@ -1443,6 +1470,13 @@ func _building_tip(bt: int, owner: int = LOCAL, act: Array = ["", Callable()]) -
 func _on_command_long(action: String, arg: int) -> void:
 	var pl := world.players[LOCAL]
 	match action:
+		"drop_type":
+			var rest: Array = []
+			for id in selected:
+				if not (world.e_kind[id] == Defs.K_UNIT and world.e_type[id] == arg):
+					rest.append(id)
+			_select(rest)
+			hud.toast("Dropped the %s" % _plural(Defs.UNITS[arg]["short"], 2))
 		"train":
 			# Long-press: details plus auto-repeat (keeps a batch in production).
 			var ud: Dictionary = Defs.UNITS[arg]
@@ -1515,6 +1549,9 @@ func _on_minister(idx: int) -> void:
 
 
 func _on_util(action: String) -> void:
+	if action.begins_with("idle_res_"):
+		_idle_to(int(action.trim_prefix("idle_res_")))
+		return
 	match action:
 		"ship":
 			var pl := world.players[LOCAL]
@@ -1775,6 +1812,203 @@ func _show_wall_preview() -> void:
 		hud.set_place_text("Wall: %d pieces%s · %d wood" % [n, short, n * cost])
 
 
+const AGE_UNLOCKS := ["", "", "Stables, Markets and Colony shipments are open", "Foundries, guns and Citadel shipments are open"]
+
+
+## The attack pill and the edge arrow pointing at an off-screen fight.
+func _update_attack_ui() -> void:
+	if _alert_t <= 0.0:
+		hud.set_attack(false)
+		return
+	var n := 0
+	var kinds := {}
+	var px := int(_last_attack_pos.x * 1000)
+	var py := int(_last_attack_pos.z * 1000)
+	for i in world.entity_count:
+		if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT and world.e_owner[i] != LOCAL \
+				and world.e_owner[i] < world.players.size() and world.e_hp[i] > 0:
+			var dx := (world.e_x[i] - px) / 1000
+			var dy := (world.e_y[i] - py) / 1000
+			if dx * dx + dy * dy < 144:
+				n += 1
+				kinds[world.e_type[i]] = int(kinds.get(world.e_type[i], 0)) + 1
+	var sub := "Enemies at your base"
+	if n > 0:
+		var top: int = kinds.keys()[0]
+		for t in kinds:
+			if kinds[t] > kinds[top]:
+				top = t
+		sub = "%d %s" % [n, _plural(Defs.UNITS[top]["short"], n) if kinds.size() == 1 else "attackers"]
+	var title := ("%s under attack" % _attack_what) if _attack_what != "" else "Under attack"
+	var sp := Vector2.INF
+	if not rig.cam.is_position_behind(_last_attack_pos):
+		sp = rig.cam.unproject_position(_last_attack_pos)
+	hud.set_attack(true, title, sub, sp, n)
+
+
+## Settlers per resource, income per minute, and the breakdown for the
+## resource pop-over.
+func _update_econ() -> void:
+	var pl := world.players[LOCAL]
+	var on := [0, 0, 0]
+	var by_src := {}
+	var idle := 0
+	for i in world.entity_count:
+		if world.e_alive[i] != 1 or world.e_owner[i] != LOCAL or world.e_kind[i] != Defs.K_UNIT:
+			continue
+		if not Defs.is_villager(world.e_type[i]):
+			continue
+		if world.e_task[i] == SimWorld.TK_GATHER:
+			var src := world._gather_src(i)
+			if src >= 0:
+				on[Defs.SRC_RES[src]] += 1
+				by_src[src] = int(by_src.get(src, 0)) + 1
+		elif world.e_task[i] == SimWorld.TK_IDLE:
+			idle += 1
+	var rows := [[], [], []]
+	var names := {Defs.SRC_BERRY: "Picking berries", Defs.SRC_HUNT: "Hunting", Defs.SRC_MILL: "Farming at Mills",
+		Defs.SRC_TREE: "Chopping wood", Defs.SRC_MINE: "Mining gold", Defs.SRC_PLANT: "Tending Plantations"}
+	var icons := {Defs.SRC_BERRY: "food", Defs.SRC_HUNT: "hunt", Defs.SRC_MILL: "farm", Defs.SRC_TREE: "axe",
+		Defs.SRC_MINE: "pick", Defs.SRC_PLANT: "gold"}
+	for src in by_src:
+		(rows[Defs.SRC_RES[src]] as Array).append([icons[src], names[src], by_src[src]])
+	# Income per minute over the last minute of gathering.
+	var now := world.tick / 10.0
+	_gathered_hist.append([now, pl.gathered[0], pl.gathered[1], pl.gathered[2]])
+	while _gathered_hist.size() > 2 and now - float(_gathered_hist[0][0]) > 60.0:
+		_gathered_hist.pop_front()
+	var rate := [0, 0, 0]
+	var span := now - float(_gathered_hist[0][0])
+	if span >= 5.0:
+		for r in 3:
+			rate[r] = int(float(int(pl.gathered[r]) - int(_gathered_hist[0][r + 1])) / Fx.ONE * 60.0 / span)
+	hud.set_econ({"on": on, "rate": rate, "rows": rows, "idle": idle,
+		"res": [pl.res[0] / Fx.ONE, pl.res[1] / Fx.ONE, pl.res[2] / Fx.ONE]})
+
+
+## Sends every idle Settler to the nearest source of a resource.
+func _idle_to(r: int) -> void:
+	var idle := _idle_villagers()
+	if idle.is_empty():
+		return
+	var cx := 0
+	var cy := 0
+	for i in idle:
+		cx += world.e_x[i] / idle.size()
+		cy += world.e_y[i] / idle.size()
+	if r == Defs.R_WOOD:
+		var t := _nearest_tree(cx / 1000, cy / 1000)
+		if t.x >= 0:
+			_send({"t": "gather", "u": idle, "tx": t.x, "ty": t.y})
+			hud.toast("%d Settlers off to chop wood" % idle.size())
+		return
+	var best := -1
+	var bd := 1 << 62
+	for i in world.entity_count:
+		if world.e_alive[i] != 1:
+			continue
+		var src := -1
+		if world.e_kind[i] == Defs.K_RESOURCE and world.e_prog[i] > 0:
+			src = Defs.NODES[world.e_type[i]]["src"]
+		elif world.e_kind[i] == Defs.K_BUILDING and world.e_owner[i] == LOCAL and world.e_state[i] == SimWorld.BS_ACTIVE:
+			src = Defs.BUILDINGS[world.e_type[i]].get("src", -1)
+		if src < 0 or src == Defs.SRC_TREE or Defs.SRC_RES[src] != r:
+			continue
+		var dx := (world.e_x[i] - cx) / 100
+		var dy := (world.e_y[i] - cy) / 100
+		var d := dx * dx + dy * dy
+		if d < bd:
+			bd = d
+			best = i
+	if best >= 0:
+		_send({"t": "gather", "u": idle, "e": best})
+		hud.toast("%d Settlers off to gather %s" % [idle.size(), Defs.RES_NAMES[r].to_lower()])
+	else:
+		hud.toast("No %s source nearby" % Defs.RES_NAMES[r].to_lower())
+
+
+func _nearest_tree(x: int, y: int) -> Vector2i:
+	for rad in range(1, 40):
+		for dy in range(-rad, rad + 1):
+			var xs: Array = range(-rad, rad + 1) if absi(dy) == rad else [-rad, rad]
+			for dx: int in xs:
+				var tx: int = x + dx
+				var ty: int = y + dy
+				if tx >= 0 and ty >= 0 and tx < world.map.width and ty < world.map.height and world.map.is_tree(tx, ty):
+					return Vector2i(tx, ty)
+	return Vector2i(-1, -1)
+
+
+# --- First-match step cards ----------------------------------------------------
+
+const COACH := [
+	["Gather food", "Tap your Settlers by the Town Hall, then tap the elk or a berry bush. Food trains more Settlers."],
+	["Build a House", "Select a Settler and tap House in the tray. Each House makes room for 10 more people."],
+	["Train Settlers", "Tap your Town Hall, then Settler ×3. More Settlers means a faster economy."],
+	["Reach the Colony Age", "Gather 800 food, then tap Colony Age on the Town Hall. New buildings and shipments open up."],
+]
+
+
+func _update_coach() -> void:
+	var off := GameConfig.coach_done or not running or (_args.has("autostart") and not _args.has("coach"))
+	if off:
+		if _coach_step >= 0:
+			hud.hide_coach()
+			_coach_step = -1
+		return
+	var pl := world.players[LOCAL]
+	if _coach_step < 0:
+		_coach_step = 0
+		_coach_base = {"houses": _count_own(Defs.B_HOUSE), "pop": pl.pop}
+		_show_coach()
+	var done := false
+	match _coach_step:
+		0:
+			var food := 0
+			for i in world.entity_count:
+				if world.e_alive[i] == 1 and world.e_owner[i] == LOCAL and world.e_kind[i] == Defs.K_UNIT \
+						and world.e_task[i] == SimWorld.TK_GATHER and Defs.is_villager(world.e_type[i]):
+					var src := world._gather_src(i)
+					if src >= 0 and Defs.SRC_RES[src] == Defs.R_FOOD:
+						food += 1
+			done = food >= 3
+		1:
+			done = _count_own(Defs.B_HOUSE) > int(_coach_base["houses"])
+		2:
+			var hall := world._first_hall(LOCAL)
+			done = pl.pop >= int(_coach_base["pop"]) + 3 or (hall >= 0 and not (world.queues.get(hall, []) as Array).is_empty())
+		3:
+			done = pl.aging_left > 0 or pl.age >= 2
+	if done:
+		_coach_advance()
+
+
+func _coach_advance() -> void:
+	_coach_step += 1
+	if _coach_step >= COACH.size():
+		GameConfig.coach_done = true
+		GameConfig.save_settings()
+		_coach_step = -1
+		hud.hide_coach()
+		hud.toast("Nicely done. The rest is yours to discover.", 3.0)
+		return
+	_coach_base["pop"] = world.players[LOCAL].pop
+	_show_coach()
+
+
+func _show_coach() -> void:
+	var c: Array = COACH[_coach_step]
+	hud.show_coach(_coach_step, COACH.size(), c[0], c[1])
+
+
+func _count_own(bt: int) -> int:
+	var n := 0
+	for i in world.entity_count:
+		if world.e_alive[i] == 1 and world.e_owner[i] == LOCAL and world.e_kind[i] == Defs.K_BUILDING and world.e_type[i] == bt:
+			n += 1
+	return n
+
+
 ## Match time as m:ss.
 func _clock() -> String:
 	return "%d:%02d" % [world.tick / 600, (world.tick / 10) % 60]
@@ -1914,9 +2148,20 @@ func _refresh_selection_ui() -> void:
 			var gtitle := "%d units" % ids.size()
 			if counts.size() == 1:
 				gtitle = "%d %s" % [ids.size(), _plural(Defs.UNITS[main_type]["name"], ids.size())]
-			hud.show_selection({"title": gtitle, "portrait": "u%d" % main_type,
+			var types: Array = []
+			if counts.size() > 1 and own:
+				var ts: Array = counts.keys()
+				ts.sort_custom(func(a: int, b2: int) -> bool: return int(counts[a]) > int(counts[b2]))
+				for t in ts.slice(0, 6):
+					types.append({"portrait": "u%d" % t, "count": counts[t], "type": t,
+						"name": _plural(Defs.UNITS[t]["short"], counts[t])})
+			var sdata := {"title": gtitle, "portrait": "u%d" % main_type,
 				"hp": float(hp) / maxf(mhp, 1), "hp_text": "%d / %d" % [hp, mhp], "groups": groups.slice(0, 6),
-				"info": _jobs_summary(ids)})
+				"info": _jobs_summary(ids)}
+			if not types.is_empty():
+				sdata["types"] = types
+				sdata["status"] = _jobs_summary(ids).split("\n")[0]
+			hud.show_selection(sdata)
 		if own:
 			if not _own_villagers().is_empty():
 				for bt in Defs.BUILD_MENU:
@@ -2020,8 +2265,31 @@ func _refresh_selection_ui() -> void:
 			status = "Idle" if own and (not world.trains_of(b).is_empty() or not world.techs_of(b).is_empty()) else ""
 			if world.e_type[b] in [Defs.B_MILL, Defs.B_PLANTATION] and own:
 				status = "%d / %d farmers" % [world.workers_on(b), SimWorld.FIELD_CAP]
+		var qdata: Array = []
+		if own and world.e_state[b] == SimWorld.BS_ACTIVE:
+			var qq: Array = world.queues.get(b, [])
+			for k in mini(qq.size(), 5):
+				var e: int = qq[k]
+				var ent := {}
+				if e >= Defs.TECH_BASE:
+					var td2: Dictionary = Defs.TECHS[e - Defs.TECH_BASE]
+					ent = {"icon": _tech_icon(td2), "text": "Research"}
+					if k == 0:
+						var left := (int(td2["time"]) - world.e_prog[b]) / 10
+						ent["prog"] = float(world.e_prog[b]) / int(td2["time"])
+						ent["text"] = "%d:%02d" % [left / 60, left % 60]
+				else:
+					var qu2 := Defs.q_unit(e)
+					var qn2 := Defs.q_count(e)
+					ent = {"portrait": "u%d" % qu2, "text": "×%d" % qn2}
+					if k == 0:
+						var tt := Defs.batch_time(qu2, qn2)
+						var left2 := (tt - world.e_prog[b]) / 10
+						ent["prog"] = float(world.e_prog[b]) / tt
+						ent["text"] = "×%d · %d:%02d" % [qn2, left2 / 60, left2 % 60]
+				qdata.append(ent)
 		hud.show_selection({"title": title, "portrait": _bportrait(b), "hp": hp_frac, "hp_text": hp_text,
-			"info": info, "progress": progress, "status": status})
+			"info": info, "progress": progress, "status": status, "queue": qdata})
 		if own and world.e_state[b] == SimWorld.BS_ACTIVE:
 			var q: Array = world.queues.get(b, [])
 			var badge := {}
@@ -2079,8 +2347,8 @@ func _refresh_selection_ui() -> void:
 				cmds.append({"label": Defs.RAIL_LEVEL_NAMES[next], "icon": "rail", "cost": cost, "afford": _afford(cost),
 					"action": "rail_upgrade", "enabled": pl.age >= next,
 					"lock": "" if pl.age >= next else "Age " + ["", "I", "II", "III"][next]})
-			# The queue: tap an entry to cancel it (refunded).
-			for k in mini(q.size(), 5):
+			# The queue sits in its own strip now (tap an entry to cancel it).
+			for k in 0:
 				var e: int = q[k]
 				var entry := {"label": "Cancel", "action": "cancel_i", "arg": k, "sub": "in progress" if k == 0 else "queued #%d" % k}
 				if e >= Defs.TECH_BASE:
@@ -2273,7 +2541,10 @@ func _apply_scripted_args() -> void:
 				hud._drag_move(p0 - Vector2(30 * (k + 1), 0))
 			hud._drag_end()
 		if _args["selhall"] == "batch":
-			_on_command_button("train_batch", world.villager_type(LOCAL))
+			for _k in 3:
+				_on_command_button("train", world.villager_type(LOCAL))
+			for _k in 40:
+				_sim_step()
 	if _args.has("wallsdemo"):
 		# An L of finished wall with a gate, plus a wall being laid.
 		var h1 := world._first_hall(LOCAL)
@@ -2383,6 +2654,16 @@ func _apply_scripted_args() -> void:
 			hud.show_start_menu(GameConfig.faction, "new")
 		"pause":
 			hud.show_pause_menu(_clock())
+		"attack":
+			_alert_t = 9999.0
+			_attack_what = "Mill"
+			var hall := world._first_hall(LOCAL)
+			_last_attack_pos = Vector3(world.e_x[hall] / 1000.0 - 30.0, 0, world.e_y[hall] / 1000.0)
+		"agebanner":
+			hud.age_banner("Colony Age", AGE_UNLOCKS[2])
+		"respop":
+			_update_econ()
+			hud.show_res_popover(0)
 		"victory", "defeat":
 			hud.show_game_over(_args["dialog"] == "victory", {"time": "24:10", "kills": 86, "losses": 12,
 				"gathered": 14820, "enemy": Defs.FACTIONS[1]["name"]})

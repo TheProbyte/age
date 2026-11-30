@@ -26,6 +26,7 @@ static var tap_ground_moves := true
 ## Settlers let go of the selection after you give them a job.
 static var deselect_after_job := true
 static var show_fps := false
+static var coach_done := false ## first-match step cards dismissed or finished
 static var size_check := false ## debug: outline touch targets with their size in mm
 static var _loaded := false
 
@@ -48,6 +49,7 @@ static func load_all() -> void:
 		tap_ground_moves = bool(cfg.get_value("input", "tap_ground_moves", tap_ground_moves))
 		deselect_after_job = bool(cfg.get_value("input", "deselect_after_job", deselect_after_job))
 		show_fps = bool(cfg.get_value("video", "show_fps", show_fps))
+		coach_done = bool(cfg.get_value("input", "coach_done", coach_done))
 		size_check = bool(cfg.get_value("debug", "size_check", size_check))
 		art_style = str(cfg.get_value("video", "art_style", art_style))
 		# v0.6: Golden Frontier became the default look.
@@ -78,6 +80,7 @@ static func save_settings() -> void:
 	cfg.set_value("audio", "muted", muted)
 	cfg.set_value("input", "tap_ground_moves", tap_ground_moves)
 	cfg.set_value("video", "show_fps", show_fps)
+	cfg.set_value("input", "coach_done", coach_done)
 	cfg.set_value("debug", "size_check", size_check)
 	cfg.set_value("input", "deselect_after_job", deselect_after_job)
 	cfg.set_value("video", "art_style", art_style)
