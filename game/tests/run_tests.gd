@@ -319,6 +319,32 @@ func _test_systems() -> void:
 	w.queue_command({"t": "research", "p": 0, "e": arsenal, "k": 2}, w.tick)
 	_run(w, 2)
 	check(w.techs_of(arsenal).has(2) and (w.queues[arsenal] as Array).is_empty(), "Guard is listed but needs Age III")
+	# Upgrades at the buildings they affect.
+	var tk := func(nm: String) -> int:
+		for k in Defs.TECHS.size():
+			if Defs.TECHS[k]["name"] == nm:
+				return k
+		return -1
+	var mill := w.add_building(0, Defs.B_MILL, s0.x + 8, s0.y - 8, true)
+	var barracks := w.add_building(0, Defs.B_BARRACKS, s0.x + 10, s0.y + 2, true)
+	var outpost := w.add_building(0, Defs.B_OUTPOST, s0.x - 10, s0.y + 2, true)
+	check(w.techs_of(mill).has(tk.call("Seed Drill")) and not w.techs_of(market).has(tk.call("Seed Drill")), "Seed Drill is at the Mill")
+	check(not w.techs_of(mill).has(tk.call("Crop Rotation")), "Crop Rotation needs Seed Drill first")
+	check(w.techs_of(barracks).has(tk.call("Veteran Pikeguards")) and not w.techs_of(barracks).has(tk.call("Veteran Steppe Musketeers")),
+		"Barracks offers upgrades only for units it trains")
+	var mill0: int = pl.gather_pct[Defs.SRC_MILL]
+	var ohp := w.e_maxhp[outpost]
+	w.queue_command({"t": "research", "p": 0, "e": mill, "k": tk.call("Seed Drill")}, w.tick)
+	w.queue_command({"t": "research", "p": 0, "e": barracks, "k": tk.call("Veteran Pikeguards")}, w.tick)
+	w.queue_command({"t": "research", "p": 0, "e": outpost, "k": tk.call("Blockhouse")}, w.tick)
+	_run(w, 300)
+	check(pl.gather_pct[Defs.SRC_MILL] == mill0 + 15, "Seed Drill speeds up Mill farming")
+	check(w.techs_of(mill).has(tk.call("Crop Rotation")), "then Crop Rotation unlocks")
+	var pk: int = Defs.UNITS[Defs.U_PIKEGUARD]["hp"]
+	check(w.unit_max_hp(Defs.U_PIKEGUARD, 0) == pk * 135 / 100, "Veteran Pikeguards stack with Veteran Infantry (%d)" % w.unit_max_hp(Defs.U_PIKEGUARD, 0))
+	check(w.unit_max_hp(Defs.U_FUSILIER, 0) == 160 * 115 / 100, "...and leave Fusiliers alone")
+	check(w.e_maxhp[outpost] == ohp * 160 / 100 and w.building_attack(Defs.B_OUTPOST, 0) == int(Defs.BUILDINGS[Defs.B_OUTPOST]["atk"]) * 150 / 100,
+		"Blockhouse toughens Outposts")
 	# Market trading.
 	var f0 := pl.res[0]
 	var g0 := pl.res[2]

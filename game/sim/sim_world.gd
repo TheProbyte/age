@@ -74,7 +74,8 @@ class Player:
 	var ship_card := NO_ID ## card in transit
 	var ship_tick := 0
 	var gather_pct := PackedInt32Array()
-	var buffs: Array = [] ## [tags, hp_pct, atk_pct]
+	var buffs: Array = [] ## [tags, hp_pct, atk_pct, unit type or -1]
+	var bstat: Array = [] ## [building type, hp_pct, atk_pct]
 	var bld_hp_pct := 0
 	var defeated := false
 	var kills := 0
@@ -496,7 +497,7 @@ func unit_max_hp(type: int, owner: int) -> int:
 	var pct := 100
 	if owner < players.size():
 		for b in players[owner].buffs:
-			if int(d["tags"]) & int(b[0]):
+			if int(d["tags"]) & int(b[0]) or int(b[3]) == type:
 				pct += int(b[1])
 	return int(d["hp"]) * pct / 100
 
@@ -506,7 +507,7 @@ func unit_attack(type: int, owner: int, melee: bool) -> int:
 	var pct := 100
 	if owner < players.size():
 		for b in players[owner].buffs:
-			if int(d["tags"]) & int(b[0]):
+			if int(d["tags"]) & int(b[0]) or int(b[3]) == type:
 				pct += int(b[2])
 	return int(d["mdmg"] if melee else d["atk"]) * pct / 100
 
@@ -515,7 +516,20 @@ func building_max_hp(type: int, owner: int) -> int:
 	var pct := 100
 	if owner < players.size():
 		pct += players[owner].bld_hp_pct
+		for bs in players[owner].bstat:
+			if int(bs[0]) == type:
+				pct += int(bs[1])
 	return int(Defs.BUILDINGS[type]["hp"]) * pct / 100
+
+
+## A building's arrow/gun damage, with upgrades.
+func building_attack(type: int, owner: int) -> int:
+	var pct := 100
+	if owner < players.size():
+		for bs in players[owner].bstat:
+			if int(bs[0]) == type:
+				pct += int(bs[2])
+	return int(Defs.BUILDINGS[type].get("atk", 0)) * pct / 100
 
 
 func tags_of(i: int) -> int:
@@ -800,6 +814,8 @@ func techs_of(b: int) -> Array[int]:
 		if t.has("tribe") and int(lodge_tribe.get(b, -1)) != int(t["tribe"]):
 			continue
 		if t.has("requires") and not pl.techs.has(int(t["requires"])):
+			continue
+		if t.has("unit") and not trains_of(b).has(int(t["unit"])):
 			continue
 		out.append(k)
 	return out
@@ -1347,7 +1363,7 @@ func _apply_effect(pl: Player, fx: Dictionary, at_building: int) -> void:
 			pl.gather_pct[src] += int(fx["gather"][src])
 	if fx.has("buff"):
 		var b: Dictionary = fx["buff"]
-		pl.buffs.append([int(b["tags"]), int(b["hp"]), int(b["atk"])])
+		pl.buffs.append([int(b["tags"]), int(b["hp"]), int(b["atk"]), int(b.get("unit", -1))])
 		# Scale existing units' HP.
 		for i in entity_count:
 			if e_alive[i] == 1 and e_kind[i] == Defs.K_UNIT and e_owner[i] == pl.id:
@@ -1355,6 +1371,16 @@ func _apply_effect(pl: Player, fx: Dictionary, at_building: int) -> void:
 				if nm != e_maxhp[i]:
 					e_hp[i] = e_hp[i] * nm / e_maxhp[i]
 					e_maxhp[i] = nm
+	if fx.has("bstat"):
+		var bsd: Dictionary = fx["bstat"]
+		for bt: int in bsd["types"]:
+			pl.bstat.append([bt, int(bsd["hp"]), int(bsd["atk"])])
+		for i in building_ids:
+			if e_alive[i] == 1 and e_owner[i] == pl.id:
+				var nm2 := building_max_hp(e_type[i], pl.id)
+				if nm2 != e_maxhp[i]:
+					e_hp[i] = e_hp[i] * nm2 / e_maxhp[i]
+					e_maxhp[i] = nm2
 	if fx.has("bld_hp"):
 		pl.bld_hp_pct += int(fx["bld_hp"])
 		for i in building_ids:
@@ -1537,7 +1563,7 @@ func _update_buildings() -> void:
 				var t := find_enemy(owner, e_x[b], e_y[b], int(d["rng"]) + e_radius[b], true)
 				if t != NO_ID:
 					var g := garrison_count(b)
-					_hit(b, t, int(d["atk"]) + g * Defs.GARRISON_BONUS, {}, true)
+					_hit(b, t, building_attack(e_type[b], owner) + g * Defs.GARRISON_BONUS, {}, true)
 					e_cd[b] = maxi(int(d["cd"]) - g / 2, 8)
 
 

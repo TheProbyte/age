@@ -19,7 +19,7 @@ const WORLD_FIELDS: Array[String] = [
 ]
 const PLAYER_FIELDS: Array[String] = [
 	"id", "faction", "res", "age", "aging_left", "aging_minister", "aging_hall", "pop", "pop_cap",
-	"renown", "ships_sent", "deck", "used", "ship_card", "ship_tick", "gather_pct", "buffs",
+	"renown", "ships_sent", "deck", "used", "ship_card", "ship_tick", "gather_pct", "buffs", "bstat",
 	"bld_hp_pct", "defeated", "kills", "losses", "gathered", "tribes", "treasures", "hero", "aether",
 	"techs", "prices", "surged", "volley_cd", "repair_acc",
 ]

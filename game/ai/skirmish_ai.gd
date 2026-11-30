@@ -685,9 +685,8 @@ func _research(w: SimWorld, vills: int) -> void:
 	for b in w.building_ids:
 		if w.e_alive[b] == 0 or w.e_owner[b] != p or w.e_state[b] != SimWorld.BS_ACTIVE:
 			continue
-		var t := w.e_type[b]
-		if t != Defs.B_MARKET and t != Defs.B_ARSENAL and t != Defs.B_LODGE:
-			continue
+		# Any building with upgrades, once it's idle (the Town Hall only
+		# when the Settler queue is empty).
 		if not (w.queues[b] as Array).is_empty():
 			continue
 		for k in w.techs_of(b):
