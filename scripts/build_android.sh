@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Builds an Iron Frontier APK headlessly. Used by CI, and works locally too.
+# Builds a Verdant APK headlessly. Used by CI, and works locally too.
 #
-#   scripts/build_android.sh debug    -> build/iron-frontier-debug.apk
-#   scripts/build_android.sh release  -> build/iron-frontier.apk (needs a release keystore)
+#   scripts/build_android.sh debug    -> build/verdant-debug.apk
+#   scripts/build_android.sh release  -> build/verdant.apk (needs a release keystore)
 #
 # Environment:
 #   GODOT            path to the Godot 4.7 editor binary (default: godot)
@@ -48,10 +48,10 @@ fi
 mkdir -p "$ROOT/build"
 "$GODOT" --headless --path "$ROOT/game" --import >/dev/null 2>&1 || true
 if [ "$MODE" = "release" ]; then
-  OUT="$ROOT/build/iron-frontier.apk"
+  OUT="$ROOT/build/verdant.apk"
   "$GODOT" --headless --path "$ROOT/game" --export-release "Android" "$OUT"
 else
-  OUT="$ROOT/build/iron-frontier-debug.apk"
+  OUT="$ROOT/build/verdant-debug.apk"
   "$GODOT" --headless --path "$ROOT/game" --export-debug "Android" "$OUT"
 fi
 test -s "$OUT" || { echo "Export failed: $OUT missing" >&2; exit 1; }

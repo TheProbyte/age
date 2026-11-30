@@ -1,6 +1,6 @@
-# Iron Frontier: Game Design Document
+# Verdant: Game Design Document
 
-**Working title:** Iron Frontier
+**Title:** Verdant (working title was Iron Frontier)
 **Genre:** Real-time strategy, colonial era and flintlock fantasy
 **Platform:** Android, shipped as a sideloadable APK first and on Google Play later. A PC build
 is possible from the same project.

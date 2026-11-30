@@ -1,4 +1,4 @@
-# Iron Frontier: Improvement Plan (after v0.4.1)
+# Verdant (then Iron Frontier): Improvement Plan (after v0.4.1)
 
 > **Status (v0.5.0): Sprints A–F are implemented.** What's still open, or was done differently:
 > - **B6**: you can drag the ghost with one finger, but rows of Houses and snapping away from

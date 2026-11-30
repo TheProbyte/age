@@ -1,13 +1,17 @@
-; Iron Frontier - Godot project
+; Verdant - Godot project
 config_version=5
 
 [application]
 
-config/name="Iron Frontier"
+config/name="Verdant"
 config/version="0.9.1"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 config/icon="res://icon.svg"
+boot_splash/bg_color=Color(0.118, 0.055, 0.047, 1)
+boot_splash/image="res://ui/brand/splash.png"
+boot_splash/fullsize=false
+boot_splash/use_filter=true
 
 [display]
 

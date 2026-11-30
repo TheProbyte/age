@@ -65,8 +65,8 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: iron-frontier-debug-apk
-          path: build/iron-frontier-debug.apk
+          name: verdant-debug-apk
+          path: build/verdant-debug.apk
           if-no-files-found: error
 
       - name: Build Windows version
@@ -77,8 +77,8 @@ jobs:
       - name: Upload Windows build
         uses: actions/upload-artifact@v4
         with:
-          name: iron-frontier-windows
-          path: build/iron-frontier-windows.zip
+          name: verdant-windows
+          path: build/verdant-windows.zip
           if-no-files-found: error
 
       # Release builds run only for version tags (e.g. v0.1.0), and only when
@@ -100,6 +100,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            build/iron-frontier.apk
-            build/iron-frontier-debug.apk
+            build/verdant.apk
+            build/verdant-debug.apk
           fail_on_unmatched_files: false

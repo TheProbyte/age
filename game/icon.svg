@@ -1,10 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <rect width="256" height="256" rx="48" fill="#2b3a55"/>
-  <circle cx="128" cy="128" r="96" fill="#c9973f" stroke="#7a5420" stroke-width="10"/>
-  <circle cx="128" cy="128" r="74" fill="#efe3c4"/>
-  <!-- tricorn hat -->
-  <path d="M58 132 L128 78 L198 132 Q128 112 58 132 Z" fill="#2d2a33"/>
-  <rect x="96" y="128" width="64" height="12" rx="6" fill="#2d2a33"/>
-  <!-- aether crystal -->
-  <path d="M128 146 L146 170 L128 204 L110 170 Z" fill="#3fe0d0" stroke="#1a8f86" stroke-width="5"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512"><defs>
+<linearGradient id="brass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe7a6"/><stop offset=".5" stop-color="#c9a04e"/><stop offset="1" stop-color="#6f4e1b"/></linearGradient>
+<linearGradient id="brassH" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff0c0"/><stop offset=".45" stop-color="#d4aa55"/><stop offset="1" stop-color="#6f4e1b"/></linearGradient>
+<radialGradient id="verd" cx=".4" cy=".3" r=".9"><stop offset="0" stop-color="#4f7a3a"/><stop offset=".6" stop-color="#2c4a24"/><stop offset="1" stop-color="#16261a"/></radialGradient>
+<radialGradient id="oxb" cx=".4" cy=".3" r=".9"><stop offset="0" stop-color="#5a2a22"/><stop offset="1" stop-color="#1e0e0c"/></radialGradient>
+<radialGradient id="parch" cx=".45" cy=".4" r=".8"><stop offset="0" stop-color="#f4e6c2"/><stop offset=".7" stop-color="#dcc391"/><stop offset="1" stop-color="#b8975c"/></radialGradient>
+<radialGradient id="wax" cx=".38" cy=".32" r=".8"><stop offset="0" stop-color="#d4523e"/><stop offset=".55" stop-color="#9c2a20"/><stop offset="1" stop-color="#55130e"/></radialGradient>
+<linearGradient id="leaf" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b6d36a"/><stop offset=".5" stop-color="#5f8a33"/><stop offset="1" stop-color="#2a4417"/></linearGradient>
+<linearGradient id="steel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#c9d2da"/><stop offset="1" stop-color="#6f7a84"/></linearGradient>
+<linearGradient id="wood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c08a55"/><stop offset=".5" stop-color="#7a5233"/><stop offset="1" stop-color="#43291a"/></linearGradient>
+<linearGradient id="green" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fae4e"/><stop offset=".5" stop-color="#3f6a2e"/><stop offset="1" stop-color="#1f3a18"/></linearGradient>
+</defs><rect width="108" height="108" fill="url(#oxb)"/>
+  <circle cx="54" cy="56" r="34" fill="url(#brass)" stroke="#1d130c" stroke-width="1.6" stroke-linejoin="round"/><circle cx="54" cy="56" r="27" fill="url(#parch)" stroke="#6f4e1b" stroke-width="1.4"/>
+  <path d="M54 33l5 23-5 23-5-23z" fill="url(#brassH)" stroke="#1d130c" stroke-width="1.6" stroke-linejoin="round"/><path d="M31 56l23-5 23 5-23 5z" fill="url(#brassH)" stroke="#1d130c" stroke-width="1.6" stroke-linejoin="round"/>
+  <g transform="translate(54 36) rotate(0) scale(1.0)"><path d="M0 -20C11 -12 13 6 0 20C-13 6 -11 -12 0 -20z" fill="url(#leaf)" stroke="#1d130c" stroke-width="1.6" stroke-linejoin="round"/><path d="M0 -16V17M0 -6l5 -4M0 2l6 -5M0 10l5 -4M0 -6l-5 -4M0 2l-6 -5M0 10l-5 -4" stroke="#2a4417" stroke-width="1.1" fill="none" stroke-linecap="round"/></g>
+  <circle cx="54" cy="56" r="3.2" fill="url(#brass)" stroke="#1d130c" stroke-width="1.6" stroke-linejoin="round"/></svg>

@@ -1,4 +1,4 @@
-# Iron Frontier: Technical Plan
+# Verdant: Technical Plan
 
 How to build the game for Android, delivered as an APK, with a path to multiplayer.
 
@@ -150,7 +150,7 @@ possible. That's acceptable at this scale. Hash checks stop other changes to the
   - Android SDK (build-tools and platform-tools)
 - **Command:**
   ```
-  godot --headless --path game --export-release "Android" build/iron-frontier.apk
+  godot --headless --path game --export-release "Android" build/verdant.apk
   ```
 - **Signing:**
   - Use a debug keystore for test builds.
