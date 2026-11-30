@@ -184,15 +184,46 @@ func _apply_safe_area() -> void:
 		t = safe.position.y * sy
 		r = (win.x - safe.end.x) * sx
 		b = (win.y - safe.end.y) * sy
+	# A small camera hole at the top centre (portrait): use the band beside
+	# it for the top bar instead of leaving it empty, keeping a gap under it.
+	var old_gap := _cutout_gap
+	_cutout_gap = 0.0
+	var cut := _top_cutout(win)
+	if cut.size.x > 0 and vp.y > vp.x:
+		var sx2 := vp.x / win.x
+		_cutout_gap = cut.size.x * sx2 + 28.0
+		t = vp.y * 0.006
+	if old_gap != _cutout_gap:
+		_layout_mode = -1
 	var inset := 0.006 if _desktop else 1.0
 	l = maxf(l, vp.x * 0.035 * inset)
 	r = maxf(r, vp.x * 0.035 * inset)
-	t = maxf(t, vp.y * 0.025 * inset)
+	t = maxf(t, vp.y * (0.004 if _cutout_gap > 0.0 else 0.025) * inset)
 	b = maxf(b, vp.y * 0.025 * inset)
 	_safe.offset_left = l
 	_safe.offset_top = t
 	_safe.offset_right = -r
 	_safe.offset_bottom = -b
+
+
+var _cutout_gap := 0.0 ## width of the camera-hole gap in the top bar (UI units), 0 if none
+
+
+## The display cutout if it's a small hole near the top centre, in window
+## pixels (or --cutout=x,y,w,h to simulate one); empty Rect2 otherwise.
+func _top_cutout(win: Vector2) -> Rect2:
+	var cuts: Array = []
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--cutout="):
+			var p := a.trim_prefix("--cutout=").split(",")
+			if p.size() == 4:
+				cuts.append(Rect2(float(p[0]), float(p[1]), float(p[2]), float(p[3])))
+	if cuts.is_empty() and OS.has_feature("mobile"):
+		cuts = DisplayServer.get_display_cutouts()
+	for c: Rect2 in cuts:
+		if c.position.y < win.y * 0.12 and c.size.x < win.x * 0.3 and absf(c.get_center().x - win.x * 0.5) < win.x * 0.15:
+			return c
+	return Rect2()
 
 
 ## Builds the containers the three layouts arrange the HUD pieces into.
@@ -385,6 +416,16 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 	for n: Node in [_res_bar, _sound_btn, _menu_btn, _ship, _mini_frame, _strip, _sel_panel, _cmd_grid,
 			_utils_row, _age_chip, _dots]:
 		_detach(n)
+	# Population lives in the resource row unless the camera gap moves it.
+	var res_row := _res_labels[0].get_parent()
+	var pop_icon: Control = _res_icons[3]
+	if pop_icon.get_parent() != res_row:
+		_detach(pop_icon)
+		_detach(_pop_label)
+		res_row.add_child(pop_icon)
+		res_row.add_child(_pop_label)
+		res_row.move_child(_aether_icon, -1)
+		res_row.move_child(_aether_label, -1)
 	for b: Button in _util_btns + [_groups_btn]:
 		_detach(b)
 	_groups_pop.visible = false
@@ -430,11 +471,20 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 			_res_bar.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 			_top_row.add_child(_res_bar)
 			_top_row.add_child(_spacer())
+			var tb := 72.0
+			if _cutout_gap > 0.0:
+				# Population moves right of the camera hole.
+				_detach(pop_icon)
+				_detach(_pop_label)
+				_top_row.add_child(pop_icon)
+				_top_row.add_child(_pop_label)
+				tb = 64.0
 			_top_row.add_child(_age_chip)
 			_top_row.add_child(_sound_btn)
 			_top_row.add_child(_menu_btn)
-			_resize_round(_sound_btn, 72)
-			_resize_round(_menu_btn, 72)
+			_top_row.add_theme_constant_override("separation", 6 if _cutout_gap > 0.0 else 10)
+			_resize_round(_sound_btn, tb)
+			_resize_round(_menu_btn, tb)
 			_age_chip.custom_minimum_size = Vector2(52, 56)
 			_safe.add_child(_mini_frame)
 			minimap.custom_minimum_size = Vector2(170, 170)
