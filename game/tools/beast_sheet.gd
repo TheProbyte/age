@@ -52,6 +52,9 @@ func _setup() -> void:
 	if _args.has("settlers"):
 		_settlers(rootn, umat)
 		return
+	if _args.has("combat"):
+		_combat(rootn, umat)
+		return
 	# Game animals: [mesh, scale]. Columns: graze, walk, trot, gallop.
 	var nodes := [[BeastKit.elk(), 1.0], [BeastKit.caribou(), 1.0], [BeastKit.moose(), 1.0], [BeastKit.bison(), 1.0], [BeastKit.turkey(), 1.4]]
 	var gaits := [Vector2(0, 0.9), Vector2(0.6, 0), Vector2(1.5, 0), Vector2(2.6, 0)]
@@ -151,6 +154,56 @@ func _settlers(rootn: Node3D, umat: ShaderMaterial) -> void:
 	var center := Vector3(2.6, 0.55, (rows.size() - 1) * 0.8)
 	cam.look_at_from_position(center + Vector3(0, 5.0, -10.0), center)
 	root.size = Vector2i(1200, int(1200.0 * cam.size / 6.6))
+
+
+## Each soldier's attack frozen at six moments, left to right: a musket's
+## shot and reload, a bayonet thrust, a pike thrust, a bow's reload, a field
+## gun's recoil and crew drill, and a cavalry charge. --view=front turns
+## them three-quarters to the camera.
+func _combat(rootn: Node3D, umat: ShaderMaterial) -> void:
+	MeshKit.v2 = true
+	# [unit, states (shader custom data b), tool code]
+	var rows := [
+		[Defs.U_FUSILIER, [3.01, 3.1, 3.3, 3.45, 3.8, 3.99], 0],
+		[Defs.U_FUSILIER, [4.0, 4.08, 4.16, 4.22, 4.5, 4.99], 0],
+		[Defs.U_PIKEGUARD, [4.0, 4.08, 4.16, 4.22, 4.5, 4.99], 0],
+		[Defs.U_K_BOWMAN, [3.01, 3.12, 3.22, 3.5, 3.75, 3.99], 8],
+		[Defs.U_FIELD_GUN, [3.01, 3.04, 3.2, 3.55, 3.9, 3.99], 0],
+		[Defs.U_CUIRASSIER, [0.0, 1.97, 1.97, 4.12, 4.2, 4.99], 9],
+		[Defs.U_DRAGOON, [3.01, 3.1, 3.3, 3.45, 3.8, 3.99], 0],
+	]
+	var front := str(_args.get("view", "side")) == "front"
+	var gap := 2.2
+	for r in rows.size():
+		var z := (rows.size() - 1 - r) * ROW
+		var mesh := MeshKit.unit_mesh(int(rows[r][0]))
+		mesh.surface_set_material(0, umat)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = mesh
+		var states: Array = rows[r][1]
+		mm.instance_count = states.size()
+		for c in states.size():
+			var yaw := PI * 0.5 if not front else 1.1
+			mm.set_instance_transform(c, Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * 1.15), Vector3(c * gap, 0, z)))
+			var tool := int(rows[r][2])
+			if tool == 9 and float(states[c]) >= 3.0:
+				tool = 0
+			mm.set_instance_custom_data(c, Color(0, 0.3, float(states[c]), 2.0 * tool))
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		rootn.add_child(mmi)
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	var tall := rows.size() * ROW * 0.5 + 1.2
+	cam.size = tall
+	rootn.add_child(cam)
+	var center := Vector3(2.5 * gap, 0.6, (rows.size() - 1) * ROW * 0.5)
+	# From the soldiers' right-hand side, a little above: time runs left to right.
+	cam.look_at_from_position(center + Vector3(0, 5.0, 12.0), center)
+	root.size = Vector2i(1500, int(1500.0 * tall / (6.0 * gap)))
+	RenderingServer.global_shader_parameter_set("cloud_amt", 0.0)
 
 
 func _process(_delta: float) -> bool:

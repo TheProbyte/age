@@ -27,6 +27,8 @@ var effects: Effects
 var rail_view: RailView
 var fog: FogOfWar
 var ambient: AmbientLife ## rabbits, birds, butterflies and fish (view only)
+var atmosphere: Atmosphere ## the sun's drift through the day, and the weather (view only)
+var _env: Environment
 var rig: CameraRig
 var touch: TouchInput
 var hud: Hud
@@ -143,6 +145,12 @@ func _ready() -> void:
 	rig.bounds = Rect2(0, 0, MAP_W, MAP_H)
 	add_child(rig)
 	_focus_home()
+	atmosphere = Atmosphere.new()
+	add_child(atmosphere)
+	atmosphere.setup(_env, _sun, map_view, rig, map.biome, map_seed)
+	atmosphere.set_enabled(GameConfig.quality >= 1)
+	if _args.has("weather") or _args.has("daytime"):
+		atmosphere.force(float(_args.get("weather", "0")), float(_args.get("daytime", str(Atmosphere.START))))
 
 	get_tree().root.size_changed.connect(_on_window_resized)
 	_on_window_resized()
@@ -261,6 +269,8 @@ func _set_quality(q: int) -> void:
 		ambient.visible = q >= 1
 	RenderingServer.global_shader_parameter_set("cloud_amt", float(ArtStyle.val("clouds", 1.0)) if q >= 1 else 0.0)
 	effects.quality = q
+	if atmosphere != null:
+		atmosphere.set_enabled(q >= 1)
 
 
 func _notification(what: int) -> void:
@@ -376,6 +386,7 @@ func _restart() -> void:
 
 func _build_environment() -> void:
 	var env := Environment.new()
+	_env = env
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = MapView.palette(world.map.biome)["sky"]
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -431,6 +442,8 @@ func _process(delta: float) -> void:
 		if steps == 4:
 			_accum = 0.0
 	var alpha := clampf(_accum / _tick_dt, 0.0, 1.0)
+	if atmosphere != null:
+		atmosphere.tick(delta if running and not paused else 0.0)
 	unit_view.render(alpha, delta, selected)
 	structure_view.sync(delta)
 	rail_view.render(alpha)
@@ -764,7 +777,7 @@ func _fx_shot(a: int, t: int, ranged: bool) -> void:
 	if a >= world.entity_count or t >= world.entity_count:
 		return
 	if world.e_kind[a] == Defs.K_UNIT:
-		unit_view.on_shot(a)
+		unit_view.on_shot(a, ranged)
 	if not fog.is_visible(world.e_x[a], world.e_y[a]) and not fog.is_visible(world.e_x[t], world.e_y[t]):
 		return
 	var tp := Ground.pos(world.e_x[t] / 1000.0, world.e_y[t] / 1000.0, 0.5)

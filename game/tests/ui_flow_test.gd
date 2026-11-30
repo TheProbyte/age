@@ -322,6 +322,15 @@ func _run() -> void:
 	w.e_hp[hall] = hp0
 	await _frames(3)
 	check(float(hall_body.get_meta("scorch", 1.0)) == 0.0, "repairs clear the scorch")
+	# Weather dims the sun and raises the wind; low graphics turns it off.
+	var atm: Atmosphere = m.atmosphere
+	var e0 := float(atm._base["energy"])
+	atm.force(1.0, Atmosphere.START)
+	check(m._sun.light_energy < e0 * 0.9 and MapView.wind_now > 0.6, "a shower dims the sun and the wind gets up")
+	m._set_quality(0)
+	check(not atm.visible and is_equal_approx(m._sun.light_energy, e0), "low graphics turns the weather off")
+	m._set_quality(GameConfig.quality)
+	atm.force(0.0, Atmosphere.START)
 	# Pause menu pauses the sim; settings open from it.
 	var t0: int = w.tick
 	m.hud.show_pause_menu()

@@ -73,7 +73,7 @@ static func _horsetail(pos: Vector3, team: Color, h: float = 2.3) -> Array:
 		[cyl(0.03, 0.03, h, 5), at(pos + Vector3(0, h * 0.5, 0)), M.WOOD],
 		[cyl(0.0, 0.08, 0.2, 5), at(pos + Vector3(0, h + 0.1, 0)), M.BRASS],
 		[cyl(0.11, 0.025, 0.55, 6), at(pos + Vector3(0, h - 0.28, 0)), Color("3a2c22")],
-		[box(Vector3(0.42, 0.3, 0.02)), at(pos + Vector3(0.23, h - 0.7, 0)), team],
+		M._flag_cloth(Vector3(0.42, 0.3, 0.02), pos + Vector3(0.23, h - 0.7, 0), team, pos.x),
 	]
 
 

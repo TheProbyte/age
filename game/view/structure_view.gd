@@ -19,6 +19,7 @@ var _blades: Array[Node3D] = []
 var _rubble: Array = [] ## [Node3D, age]
 var _falling: Array = [] ## [Node3D, age, size]: buildings collapsing
 var _time := 0.0
+var _sail_angle := 0.0
 var _wild: Dictionary = {} ## elk id -> {off, goal, wait, speed}
 var _fields: Dictionary = {} ## Mill/Plantation id -> its field plots
 var _field_mat: ShaderMaterial
@@ -37,6 +38,7 @@ func setup(p_world: SimWorld) -> void:
 	_field_mat = ShaderMaterial.new()
 	_field_mat.shader = _mat.shader
 	_field_mat.set_shader_parameter("sway", 0.09)
+	MapView.windy(_field_mat)
 	_ghost_mat = StandardMaterial3D.new()
 	_ghost_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_ghost_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -158,9 +160,11 @@ func sync(delta: float) -> void:
 			if w.e_kind[id] == Defs.K_BUILDING and w.e_state[id] == SimWorld.BS_ACTIVE \
 					and Defs.BUILDINGS[w.e_type[id]].has("src") and not _fields.has(id):
 				_fields[id] = _make_fields(id)
+	# Sails turn faster in a stronger wind.
+	_sail_angle += delta * (0.35 + MapView.wind_now * 1.0)
 	for b in _blades:
 		if is_instance_valid(b) and b.is_visible_in_tree():
-			b.rotation.z = _time * 0.8
+			b.rotation.z = _sail_angle
 	var still: Array = []
 	for f in _falling:
 		var node: Node3D = f[0]

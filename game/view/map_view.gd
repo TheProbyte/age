@@ -466,6 +466,8 @@ func _build_water() -> void:
 	if map.biome == SimMap.BIOME_FROST and not river:
 		mat.set_shader_parameter("ice", 1.0)
 	mesh.surface_set_material(0, mat)
+	windy(mat)
+	water_mats.append(mat)
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -562,6 +564,11 @@ func _bridge_axis_x(x: int, y: int) -> bool:
 
 
 static var _world_mat: ShaderMaterial = null
+## Materials on the world shader that feel the wind (flags, trees, crops).
+static var _wind_mats: Array[ShaderMaterial] = []
+static var wind_now := 0.5
+## The water surfaces (rain rings land on these).
+var water_mats: Array[ShaderMaterial] = []
 
 
 ## Shared vertex-color toon material that respects the fog of war.
@@ -569,7 +576,38 @@ static func world_material() -> ShaderMaterial:
 	if _world_mat == null:
 		_world_mat = ShaderMaterial.new()
 		_world_mat.shader = load("res://view/world.gdshader")
+		windy(_world_mat)
 	return _world_mat
+
+
+## Lets a world-shader material move with the wind.
+static func windy(mat: ShaderMaterial) -> void:
+	if not _wind_mats.has(mat):
+		_wind_mats.append(mat)
+	mat.set_shader_parameter("wind", wind_now)
+
+
+## How hard the wind blows (0 calm .. 1 a gale) for flags, trees and crops.
+static func set_wind(w: float) -> void:
+	wind_now = w
+	var keep: Array[ShaderMaterial] = []
+	for m in _wind_mats:
+		if is_instance_valid(m):
+			m.set_shader_parameter("wind", w)
+			keep.append(m)
+	_wind_mats = keep
+
+
+## Rain on the water (0..1).
+func set_rain(r: float) -> void:
+	for m in water_mats:
+		m.set_shader_parameter("rain", r)
+
+
+## Hill shading follows the sun as it moves (a direction toward the sun).
+func set_sun_dir(to_sun: Vector3) -> void:
+	if _ground_mat != null:
+		_ground_mat.set_shader_parameter("sun_dir", to_sun)
 
 
 var _sway_mat: ShaderMaterial = null
@@ -581,6 +619,7 @@ func _scenery_material() -> ShaderMaterial:
 		_sway_mat = ShaderMaterial.new()
 		_sway_mat.shader = world_material().shader
 		_sway_mat.set_shader_parameter("sway", 0.035)
+		windy(_sway_mat)
 	return _sway_mat
 
 

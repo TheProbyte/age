@@ -22,6 +22,8 @@ const P_WHEEL := 9
 const P_BARREL := 10
 const P_SHIN_L := 11 ## lower leg: bends at the knee, then swings with the thigh
 const P_SHIN_R := 12
+const P_GUN := 13 ## a musket: in the right hand, stood upright to be loaded
+const P_CREW := 15 ## a gun crewman's body (stays put when the gun recoils)
 
 ## Tools a Settler carries; only the one for the current job is drawn.
 const TOOL_AXE := 1
@@ -35,12 +37,13 @@ const TOOL_HAMMER := 7
 ## Animation class per unit type (read by unit.gdshader from UV2.y):
 ## 0 ranged foot (aims), 1 melee foot (swings), 2 ranged rider, 3 melee rider,
 ## 4 vehicle/gun, 5 animal (old two-group legs), 6 rigged animal (BeastKit),
-## 7/8 ranged/melee rider on a rigged horse (Golden Frontier cavalry).
+## 7/8 ranged/melee rider on a rigged horse (Golden Frontier cavalry),
+## 9 field gun with a crew of two (recoils, crew run it up and reload).
 const ANIM_CLASS := {
 	Defs.U_VILLAGER: 1, Defs.U_K_HERDER: 1, Defs.U_WOLF: 6, Defs.U_BEAR: 6, Defs.U_GLOWSTAG: 6, Defs.U_CRYSTALBACK: 6,
 	Defs.U_CUIRASSIER: 3, Defs.U_ELK_LANCER: 3, Defs.U_K_SABER: 3, Defs.U_K_IRONHORN: 3, Defs.U_STORM_RIDER: 3,
 	Defs.U_DRAGOON: 2, Defs.U_K_HORSE_ARCHER: 2,
-	Defs.U_FIELD_GUN: 4, Defs.U_LONG_GUN: 4, Defs.U_K_OX_GUN: 4, Defs.U_AETHER_BATTERY: 4, Defs.U_THUNDER_WAGON: 4,
+	Defs.U_FIELD_GUN: 9, Defs.U_LONG_GUN: 9, Defs.U_K_OX_GUN: 4, Defs.U_AETHER_BATTERY: 9, Defs.U_THUNDER_WAGON: 4,
 }
 static var anim_class := 0
 

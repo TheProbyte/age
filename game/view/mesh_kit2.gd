@@ -120,15 +120,17 @@ static func _shako(y: float = 0.0, plume: Color = K.TEAM) -> Array:
 	]
 
 
+## A musket in the right hand (its own part, so it can be stood upright to
+## be loaded while the hands work the ramrod).
 static func _musket(y: float = 0.0, bayonet: bool = true, length: float = 1.0) -> Array:
 	var piv := Vector3(0, SHOULDER + y, 0)
 	var out: Array = [
-		[box(Vector3(0.034, 0.034, length * 0.8)), at(Vector3(0.21, 0.64 + y, 0.06), Vector3(-80, 0, 0)), WOOD, K.P_ARM_R, piv],
-		[box(Vector3(0.05, 0.08, 0.04)), at(Vector3(0.21, 0.3 + y, 0.02), Vector3(-80, 0, 0)), WOOD, K.P_ARM_R, piv],
-		[cyl(0.012, 0.012, length * 0.5, 5), at(Vector3(0.21, 0.92 + y, 0.105), Vector3(10, 0, 0)), STEEL, K.P_ARM_R, piv],
+		[box(Vector3(0.034, 0.034, length * 0.8)), at(Vector3(0.21, 0.64 + y, 0.06), Vector3(-80, 0, 0)), WOOD, K.P_GUN, piv],
+		[box(Vector3(0.05, 0.08, 0.04)), at(Vector3(0.21, 0.3 + y, 0.02), Vector3(-80, 0, 0)), WOOD, K.P_GUN, piv],
+		[cyl(0.012, 0.012, length * 0.5, 5), at(Vector3(0.21, 0.92 + y, 0.105), Vector3(10, 0, 0)), STEEL, K.P_GUN, piv],
 	]
 	if bayonet:
-		out.append([box(Vector3(0.012, 0.2, 0.012)), at(Vector3(0.21, 1.25 + y, 0.16), Vector3(10, 0, 0)), STEEL, K.P_ARM_R, piv])
+		out.append([box(Vector3(0.012, 0.2, 0.012)), at(Vector3(0.21, 1.25 + y, 0.16), Vector3(10, 0, 0)), STEEL, K.P_GUN, piv])
 	return out
 
 
@@ -440,16 +442,48 @@ static func _carriage(r: float, barrel_len: float, barrel: Color, glow: bool = f
 	return parts
 
 
+## A gun crewman standing at p (facing forward, like the gun): the rammer
+## carries a sponge-headed rammer, the gunner a linstock with a glowing match.
+## Body parts are P_CREW so they stay put when the gun recoils.
+static func _crew(p: Vector3, rammer: bool) -> Array:
+	var piv := Vector3(0, SHOULDER, 0)
+	var parts: Array = _legs(LINEN, Color("2e2a26")) + _upper({"facing": BUFF, "tails": false}) + _shako(0.0)
+	if rammer:
+		parts += [
+			[cyl(0.016, 0.016, 1.15, 5), at(Vector3(0.21, 0.72, 0.1), Vector3(8, 0, 0)), WOOD, K.P_ARM_R, piv],
+			[cyl(0.045, 0.045, 0.14, 8), at(Vector3(0.21, 1.3, 0.18), Vector3(8, 0, 0)), Color("3a3430"), K.P_ARM_R, piv],
+		]
+	else:
+		parts += [
+			[cyl(0.014, 0.014, 0.55, 5), at(Vector3(0.21, 0.6, 0.06), Vector3(10, 0, 0)), WOOD, K.P_ARM_R, piv],
+			[ball(0.03, 6, 3), at(Vector3(0.21, 0.89, 0.11)), Color(1.0, 0.55, 0.2, 0.5), K.P_ARM_R, piv],
+		]
+	var out: Array = []
+	for pp: Array in parts:
+		var q := pp.duplicate()
+		q[1] = Transform3D(pp[1].basis, pp[1].origin + p)
+		if q.size() <= 3:
+			q.append(K.P_CREW)
+			q.append(Vector3(0, HIP, 0))
+		q[4] = (q[4] as Vector3) + Vector3(0, 0, p.z)
+		out.append(q)
+	return out
+
+
+static func _gun_crew() -> Array:
+	return _crew(Vector3(0.56, 0, 0.42), true) + _crew(Vector3(-0.52, 0, -0.42), false)
+
+
 static func field_gun() -> ArrayMesh:
-	return K.combine(_carriage(0.3, 0.9, Color("a8803e")))
+	return K.combine(_carriage(0.3, 0.9, Color("a8803e")) + _gun_crew())
 
 
 static func long_gun() -> ArrayMesh:
-	return K.combine(_carriage(0.34, 1.3, Color("4a4f57")))
+	return K.combine(_carriage(0.34, 1.3, Color("4a4f57")) + _gun_crew())
 
 
 static func aether_battery() -> ArrayMesh:
-	return K.combine(_carriage(0.3, 0.95, Color("5a6068"), true))
+	return K.combine(_carriage(0.3, 0.95, Color("5a6068"), true) + _gun_crew())
 
 
 static func dragoon() -> ArrayMesh:
@@ -514,7 +548,7 @@ static func iron_legion() -> ArrayMesh:
 		[ball(0.112, 8, 4), at(Vector3(0, 0.99, 0), Vector3.ZERO, Vector3(1, 0.95, 1.1)), plate],
 		[box(Vector3(0.18, 0.025, 0.02)), at(Vector3(0, 0.95, 0.105)), K.AETHER],
 	] + _musket(0.0, true, 1.0) + [
-		[cyl(0.03, 0.03, 0.1, 6), at(Vector3(0.21, 0.98, 0.115), Vector3(10, 0, 0)), K.AETHER, K.P_ARM_R, Vector3(0, SHOULDER, 0)],
+		[cyl(0.03, 0.03, 0.1, 6), at(Vector3(0.21, 0.98, 0.115), Vector3(10, 0, 0)), K.AETHER, K.P_GUN, Vector3(0, SHOULDER, 0)],
 	])
 
 
@@ -606,7 +640,7 @@ static func ironbeard() -> ArrayMesh:
 		[box(Vector3(0.2, 0.06, 0.06)), at(Vector3(0, 0.52, 0.15)), K.TEAM],
 	]
 	parts += _musket(0.0, false, 0.75)
-	parts.append([cyl(0.04, 0.06, 0.12, 8), at(Vector3(0.21, 1.02, 0.12), Vector3(10, 0, 0)), BRASS, K.P_ARM_R, Vector3(0, SHOULDER, 0)])
+	parts.append([cyl(0.04, 0.06, 0.12, 8), at(Vector3(0.21, 1.02, 0.12), Vector3(10, 0, 0)), BRASS, K.P_GUN, Vector3(0, SHOULDER, 0)])
 	return K.combine(parts)
 
 
@@ -842,10 +876,20 @@ static func _window(p: Vector3, team: Color, w: float = 0.3, h: float = 0.36) ->
 	]
 
 
+## Cloth that moves in the wind (the world shader animates these parts):
+## a flag flies out along +X from a pole at pole_x; a banner hangs from y.
+const P_FLAG := 30
+const P_BANNER := 31
+
+
+static func _flag_cloth(size: Vector3, centre: Vector3, team: Color, pole_x: float) -> Array:
+	return [box(size), at(centre), team, P_FLAG, Vector3(0, centre.y + size.y * 0.5, pole_x)]
+
+
 static func _banner(p: Vector3, team: Color, h: float = 0.7) -> Array:
 	return [
 		[cyl(0.015, 0.015, 0.4, 5), at(p, Vector3(0, 0, 90)), BRASS],
-		[box(Vector3(0.3, h, 0.02)), at(p + Vector3(0, -h * 0.5, 0.01)), team],
+		[box(Vector3(0.3, h, 0.02)), at(p + Vector3(0, -h * 0.5, 0.01)), team, P_BANNER, Vector3(0, p.y, p.x)],
 		[box(Vector3(0.3, 0.06, 0.022)), at(p + Vector3(0, -h + 0.06, 0.012)), BRASS],
 	]
 
@@ -857,7 +901,7 @@ static func _vane(p: Vector3, team: Color) -> Array:
 		[ball(0.05, 6, 3), at(p + Vector3(0, 0.08, 0)), BRASS],
 		[box(Vector3(0.34, 0.025, 0.025)), at(p + Vector3(0, 0.38, 0)), BRASS],
 		[box(Vector3(0.025, 0.025, 0.2)), at(p + Vector3(0, 0.3, 0)), BRASS],
-		[box(Vector3(0.16, 0.12, 0.01)), at(p + Vector3(0.1, 0.46, 0)), team],
+		_flag_cloth(Vector3(0.16, 0.12, 0.01), p + Vector3(0.1, 0.46, 0), team, p.x),
 	]
 
 
@@ -961,7 +1005,7 @@ static func town_hall(team: Color) -> ArrayMesh:
 				[cyl(0.0, 0.5, 0.45, 4), at(Vector3(-0.5, 3.83, 0), Vector3(0, 45, 0)), SLATE[0]],
 				[cyl(0.11, 0.15, 0.2, 8), at(Vector3(-0.5, 3.3, 0.31)), BRASS],
 				[cyl(0.015, 0.015, 0.45, 5), at(Vector3(-0.5, 4.25, 0)), BRASS],
-				[box(Vector3(0.36, 0.22, 0.01)), at(Vector3(-0.32, 4.35, 0)), team],
+				_flag_cloth(Vector3(0.36, 0.22, 0.01), Vector3(-0.32, 4.35, 0), team, -0.5),
 			]
 		else:
 			# Expedition: a plain flag on the ridge and a woodpile.
@@ -1022,7 +1066,7 @@ static func barracks(team: Color) -> ArrayMesh:
 		[box(Vector3(0.5, 0.75, 0.06)), at(Vector3(0, 0.52, 0.46)), WOOD],
 		[box(Vector3(0.6, 0.08, 0.08)), at(Vector3(0, 0.92, 0.47)), STONE_D],
 		[cyl(0.03, 0.035, 2.2, 6), at(Vector3(1.15, 1.1, 0.95)), WOOD],
-		[box(Vector3(0.6, 0.4, 0.02)), at(Vector3(1.46, 1.95, 0.95)), team],
+		_flag_cloth(Vector3(0.6, 0.4, 0.02), Vector3(1.46, 1.95, 0.95), team, 1.15),
 		[ball(0.04, 5, 2), at(Vector3(1.15, 2.22, 0.95)), BRASS],
 		# Musket rack and a drill target.
 		[box(Vector3(0.9, 0.06, 0.06)), at(Vector3(-0.75, 0.62, 0.8)), TIMBER],
@@ -1047,18 +1091,20 @@ static func barracks(team: Color) -> ArrayMesh:
 	return _done(parts)
 
 
-## Moves a list of parts by an offset.
+## Moves a list of parts by an offset (flags keep their pole and hoist).
 static func _shift(parts: Array, d: Vector3) -> Array:
 	return parts.map(func(pp: Array) -> Array:
 		var out := pp.duplicate()
 		out[1] = Transform3D(pp[1].basis, pp[1].origin + d)
+		if out.size() > 4 and (int(out[3]) == P_FLAG or int(out[3]) == P_BANNER):
+			out[4] = (out[4] as Vector3) + Vector3(0, d.y, d.x)
 		return out)
 
 
 static func _flag(p: Vector3, team: Color, h: float = 2.2) -> Array:
 	return [
 		[cyl(0.03, 0.035, h, 6), at(p + Vector3(0, h * 0.5, 0)), WOOD],
-		[box(Vector3(0.56, 0.36, 0.02)), at(p + Vector3(0.3, h - 0.25, 0)), team],
+		_flag_cloth(Vector3(0.56, 0.36, 0.02), p + Vector3(0.3, h - 0.25, 0), team, p.x),
 		[ball(0.04, 5, 2), at(p + Vector3(0, h + 0.02, 0)), BRASS],
 	]
 

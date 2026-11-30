@@ -6,7 +6,24 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.15.4, ready for playtesting
+## Status: v0.15.5, ready for playtesting
+
+**v0.15.5: animation and atmosphere** (an in-game update)
+- Combat: musketeers reload (the musket is its own part, `MeshKit.P_GUN`, stood
+  upright while the hands ram), archers draw from the quiver, foot soldiers thrust
+  with bayonets and pikes, cavalry charge with blades levelled. The shader gets
+  3 + reload share for shots (timed by each unit's fire rate) and 4 + time for blows.
+- Field guns (anim class 9) carry a two-man crew (`MeshKit2._crew`, body part
+  `P_CREW`): the gun recoils and is run up, the rammer rams, the gunner aims.
+- Flags (part 30) and banners (31) ripple in the world shader; trees and crops bend
+  in rolling gusts. Wind is a material uniform set through `MapView.set_wind`
+  (shader globals live in project settings, which an in-game update can't change).
+- Water: waves lapping at the shore, ripples in gusts, rain rings.
+- `view/atmosphere.gd`: the sun drifts from morning to evening and back; rain,
+  snow or gusts per biome dim the light and raise the wind (`view/weather.gdshader`
+  draws the drops). Off on Low graphics. `--weather=0..1 --daytime=0..1` force it
+  for screenshots; `tools/beast_sheet.gd --combat` renders each attack cycle.
+
 
 **v0.15.4: architecture by faction and Age** (an in-game update)
 - Aurelian buildings go from rough timber, fieldstone and thatch (Expedition), to

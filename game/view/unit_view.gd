@@ -40,7 +40,8 @@ var _known := 0
 var _time := 0.0
 var _team_lin: Array[Color] = []
 var _corpses: Array = [] ## [type, owner, x, z, yaw, age]
-var _atk: Dictionary = {} ## unit id -> seconds since its last shot
+var _atk: Dictionary = {} ## unit id -> seconds since its last shot or blow
+var _atk_melee: Dictionary = {} ## unit id -> true if that was a blow in melee
 var _flash: Dictionary = {} ## unit id -> seconds of hit flash left
 var _hop: Dictionary = {} ## unit id -> seconds of "order received" hop left
 
@@ -124,8 +125,11 @@ static func look_of(id: int, type: int) -> int:
 	return ((id * 2654435761) >> 7) & 63
 
 
-func on_shot(i: int) -> void:
+## A unit fired (ranged) or struck (melee): the shader plays the blow, or
+## the shot and the reload over the unit's time between shots.
+func on_shot(i: int, ranged: bool = true) -> void:
 	_atk[i] = 0.0
+	_atk_melee[i] = not ranged
 
 
 func on_hit(i: int) -> void:
@@ -322,8 +326,9 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 	var w := world
 	for k in _atk.keys():
 		_atk[k] = float(_atk[k]) + delta
-		if _atk[k] > 1.2:
+		if _atk[k] > 8.0:
 			_atk.erase(k)
+			_atk_melee.erase(k)
 	for d: Dictionary in [_flash, _hop]:
 		for k in d.keys():
 			d[k] = float(d[k]) - delta
@@ -414,10 +419,15 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 			if moving:
 				# The fraction tells the shader how fast the unit moves (stride).
 				anim = 1.0 + clampf((float(Defs.UNITS[t]["speed"]) - 120.0) / 260.0, 0.02, 0.97)
-			elif _atk.has(i):
-				anim = 3.0 + minf(float(_atk[i]) / 0.9, 0.99)
+			elif _atk.has(i) and _atk_melee.get(i, false) and float(_atk[i]) < 0.9:
+				anim = 4.0 + float(_atk[i]) / 0.9 ## a blow in melee
+			elif _atk.has(i) and not _atk_melee.get(i, false) \
+					and float(_atk[i]) < maxf(float(Defs.UNITS[t]["cd"]) / 10.0, 0.8):
+				# The shot, then the reload over the time until the next one.
+				anim = 3.0 + minf(float(_atk[i]) / maxf(float(Defs.UNITS[t]["cd"]) / 10.0, 0.8), 0.99)
 			elif w.e_task[i] == SimWorld.TK_ATTACK and w.e_mv[i] == SimWorld.MV_NONE:
-				anim = 3.99 ## in combat between shots: hold the aim / guard
+				## In combat between shots: hold the aim, or stand on guard.
+				anim = 4.99 if int(Defs.UNITS[t]["rng"]) == 0 or _atk_melee.get(i, false) else 3.99
 			var job := _job_of(i)
 			var phase := fmod(i * 0.618034, 1.0)
 			if anim == 0.0 and job.y == 7:
@@ -437,7 +447,13 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 			buf[o + 13] = phase + (floorf(float(_flash[i]) / 0.14 * 7.0) if _flash.has(i) else 0.0)
 			buf[o + 14] = anim
 			var sel := selected.has(i)
-			buf[o + 15] = (1.0 if sel else 0.0) + 2.0 * job.x
+			# The "tool" also tells soldiers' poses apart: 8 = bow, 9 = charging.
+			var tool := job.x
+			if t == Defs.U_K_BOWMAN or t == Defs.U_K_HORSE_ARCHER:
+				tool = 8
+			elif moving and w.e_task[i] == SimWorld.TK_ATTACK and int(MeshKit.ANIM_CLASS.get(t, 0)) == 3:
+				tool = 9
+			buf[o + 15] = (1.0 if sel else 0.0) + 2.0 * tool
 			_counts[t] += 1
 			var rad := w.e_radius[i] / 1000.0 * 1.25
 			if w.e_owner[i] < 4 and w.e_hp[i] > 0:

@@ -8,6 +8,9 @@ varying vec3 wpos;
 varying vec3 v_wn;
 
 uniform float sway = 0.0;
+// How hard the wind blows (flags, trees, crops), 0..1; set per biome and
+// weather through MapView.set_wind.
+uniform float wind = 0.5;
 // Ground only: steep faces (cliffs, banks, mountain sides) turn to layered rock.
 uniform float slope_rock = 0.0;
 uniform vec3 rock_a : source_color = vec3(0.55, 0.5, 0.45);
@@ -31,6 +34,20 @@ void vertex() {
 	beast_body(VERTEX, NORMAL, beast.x, beast.w, TIME);
 #endif
 	v_cap = 0.0;
+	// Flags (part 30) fly out from their pole and ripple; banners (31) sway
+	// below their rod. The pole's x and the hoist's y ride in the UVs.
+	int wpart = int(UV.x + 0.5);
+	if (wpart == 30 || wpart == 31) {
+		vec3 wp0 = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		bool flag = wpart == 30;
+		float d = flag ? max(VERTEX.x - UV2.x, 0.0) : max(UV.y - VERTEX.y, 0.0);
+		float ph = TIME * (flag ? 5.5 : 2.3) - d * (flag ? 9.0 : 5.0) + wp0.x * 0.7 + wp0.z * 0.5;
+		float k = d * (flag ? 0.26 : 0.16) * (0.6 + wind);
+		VERTEX.z += sin(ph) * k;
+		if (flag) {
+			VERTEX.y += sin(ph * 0.7 + 1.3) * k * 0.25 - d * 0.04 * (1.2 - wind);
+		}
+	}
 	if (VERTEX.y > cut_y) {
 		// Keep a sliver of the original order so flattened faces never z-fight.
 		VERTEX.y = cut_y + (VERTEX.y - cut_y) * 0.015;
@@ -39,9 +56,12 @@ void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	if (sway > 0.0) {
-		float k = max(VERTEX.y - 0.3, 0.0) * sway;
-		VERTEX.x += sin(TIME * 1.3 + wpos.x * 0.37 + wpos.z * 0.21) * k;
-		VERTEX.z += sin(TIME * 1.1 + wpos.z * 0.33) * k * 0.6;
+		// Trees and crops lean with the wind and bend in passing gusts that
+		// roll across the map.
+		float k = max(VERTEX.y - 0.3, 0.0) * sway * (0.7 + wind * 0.9);
+		float gust = 0.55 + 0.45 * sin(TIME * 0.6 - wpos.x * 0.11 - wpos.z * 0.07);
+		VERTEX.x += (sin(TIME * 1.3 + wpos.x * 0.37 + wpos.z * 0.21) * 0.8 + gust * wind * 0.9) * k;
+		VERTEX.z += (sin(TIME * 1.1 + wpos.z * 0.33) * 0.6 + gust * wind * 0.4) * k;
 	}
 }
 
