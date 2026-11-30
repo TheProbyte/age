@@ -105,6 +105,22 @@ func _run() -> void:
 	m._on_command_button("train", Defs.U_VILLAGER)
 	await _ticks(2)
 	check((w.queues[hall] as Array).size() == 1, "Settler queued from the command card")
+	# The x5 strip on the Settler tile queues a whole batch.
+	w.players[0].res = [2000 * Fx.ONE, 2000 * Fx.ONE, 2000 * Fx.ONE]
+	m._refresh_selection_ui()
+	var strip: Button = null
+	for t in m.hud._cmd_grid.get_children():
+		if t is Hud.CommandTile and (t as Hud.CommandTile).batch_btn != null:
+			strip = (t as Hud.CommandTile).batch_btn
+			break
+	check(strip != null and strip.text == "×5", "Settler tile has a ×5 batch strip")
+	if strip != null:
+		strip.pressed.emit()
+	await _ticks(2)
+	var hq: Array = w.queues[hall]
+	check(hq.size() == 2 and Defs.q_count(hq[1]) == 5, "batch strip queues 5 Settlers in one slot")
+	w.queues[hall] = []
+	w.e_prog[hall] = 0
 	# Place a House with a settler.
 	m._select([vills[1]])
 	m._on_command_button("build", Defs.B_HOUSE)

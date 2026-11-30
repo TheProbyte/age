@@ -525,13 +525,16 @@ func _update_hotkey_tips() -> void:
 
 
 ## Presses the visible command tile at index i (desktop hotkeys).
-func press_tile(i: int) -> void:
+func press_tile(i: int, batch: bool = false) -> void:
 	var tiles := _cmd_grid.get_children()
 	if i < 0 or i >= tiles.size():
 		return
 	var t := tiles[i] as Button
 	if t != null and not t.disabled and not t.is_queued_for_deletion():
-		t.pressed.emit()
+		if batch and t is CommandTile and (t as CommandTile).batch_btn != null:
+			(t as CommandTile).batch_btn.pressed.emit()
+		else:
+			t.pressed.emit()
 
 
 func _input(e: InputEvent) -> void:
@@ -1292,6 +1295,11 @@ func set_commands(commands: Array) -> void:
 				return
 			command_pressed.emit(action, arg))
 		_add_long_press(tile, func() -> void: command_long.emit(action, arg))
+		if tile.batch_btn != null:
+			tile.batch_btn.pressed.connect(func() -> void:
+				if Time.get_ticks_msec() >= _swiped_until:
+					command_pressed.emit("train_batch", arg))
+			_block(tile.batch_btn)
 		_block(tile)
 		_cmd_grid.add_child(tile)
 	# Empty slots keep the classic grid shape on wide layouts.
@@ -2003,6 +2011,7 @@ class ShipButton:
 class CommandTile:
 	extends Button
 	const TT := preload("res://ui/ui_theme.gd")
+	var batch_btn: Button = null
 
 	func _init(c: Dictionary, tile: Vector2 = Vector2(98, 104)) -> void:
 		custom_minimum_size = tile
@@ -2017,6 +2026,24 @@ class CommandTile:
 		v.set_anchors_preset(Control.PRESET_FULL_RECT)
 		v.offset_top = 4
 		v.offset_bottom = -4
+		# Batch strip down the right edge: "x5" trains a whole batch.
+		var bn: int = c.get("batch", 0)
+		if bn > 1 and not disabled:
+			var sw := clampf(tile.x * 0.28, 26.0, 50.0)
+			v.offset_right = -sw
+			batch_btn = Button.new()
+			batch_btn.focus_mode = Control.FOCUS_NONE
+			batch_btn.text = "×%d" % bn
+			batch_btn.add_theme_font_override("font", TT.title_font())
+			batch_btn.add_theme_font_size_override("font_size", 20 if tile.x > 150 else 14)
+			batch_btn.add_theme_color_override("font_color", TT.CREAM)
+			batch_btn.add_theme_stylebox_override("normal", TT.box(TT.PARCH_DARK, TT.BRASS_DARK, 1, 2, 0, 0))
+			batch_btn.add_theme_stylebox_override("hover", TT.box(TT.HOVER, TT.BRASS, 1, 2, 0, 0))
+			batch_btn.add_theme_stylebox_override("pressed", TT.box(TT.BRASS_DARK, TT.BRASS, 1, 2, 0, 0))
+			batch_btn.position = Vector2(tile.x - sw - 2, 2)
+			batch_btn.size = Vector2(sw, tile.y - 4)
+			batch_btn.tooltip_text = "Train a batch of %d (Shift + key)" % bn
+			add_child(batch_btn)
 		v.add_theme_constant_override("separation", 0)
 		v.alignment = BoxContainer.ALIGNMENT_CENTER
 		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2076,7 +2103,7 @@ class CommandTile:
 			var bl := TT.label(str(badge), 13, TT.CREAM, TT.bold_font())
 			bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			bl.custom_minimum_size = Vector2(24, 24)
-			bl.position = Vector2(tile.x - 24, -2)
+			bl.position = Vector2(tile.x - 24 - (batch_btn.size.x if batch_btn != null else 0.0), -2)
 			bl.add_theme_stylebox_override("normal", TT.box(TT.BRASS_DARK, TT.WOOD_DARK, 2, 12, 0, 0))
 			add_child(bl)
 		if c.has("key"):
@@ -2087,6 +2114,10 @@ class CommandTile:
 			kl.add_theme_stylebox_override("normal", TT.box(TT.BRASS, TT.BRASS_DARK, 1, 2, 0, 0))
 			kl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			add_child(kl)
+		if c.get("repeat", false):
+			var rl := TT.outlined("↻", 18, TT.BRASS, TT.bold_font())
+			rl.position = Vector2(4, 0)
+			add_child(rl)
 		if c.get("cancel", false):
 			var x := Icons.IconRect.new("cancel", 22)
 			x.position = Vector2(tile.x - 24, 2)

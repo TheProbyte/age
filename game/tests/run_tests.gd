@@ -327,12 +327,44 @@ func _test_systems() -> void:
 	_run(w, 2)
 	check(pl.res[0] - f0 == 200 * Fx.ONE and (g0 - pl.res[2]) / Fx.ONE == 100 + 108, "buying food raises its price")
 	# Cancel a specific queue entry.
-	w.queue_command({"t": "train", "p": 0, "e": hall, "ut": Defs.U_VILLAGER, "n": 3}, w.tick)
+	for _k in 3:
+		w.queue_command({"t": "train", "p": 0, "e": hall, "ut": Defs.U_VILLAGER, "n": 1}, w.tick)
 	_run(w, 2)
 	w.queue_command({"t": "cancel", "p": 0, "e": hall, "i": 1}, w.tick)
 	_run(w, 2)
 	check((w.queues[hall] as Array).size() == 2, "cancel removes the chosen queue slot")
 	w.queues[hall] = []
+	w.e_prog[hall] = 0
+	# Batches: five Settlers share one slot, cost five, and arrive together.
+	pl.res = [5000 * Fx.ONE, 5000 * Fx.ONE, 5000 * Fx.ONE]
+	pl.pop_cap = 200
+	var f1 := pl.res[0]
+	var vt := Defs.U_VILLAGER
+	w.queue_command({"t": "train", "p": 0, "e": hall, "ut": vt, "n": 5}, w.tick)
+	_run(w, 2)
+	var bq: Array = w.queues[hall]
+	check(bq.size() == 1 and Defs.q_count(bq[0]) == 5 and Defs.q_unit(bq[0]) == vt, "a batch of 5 is one queue slot")
+	check((f1 - pl.res[0]) / Fx.ONE == 5 * int(Defs.UNITS[vt]["cost"][0]), "a batch costs five units")
+	var before := _count_units(w, 0, vt)
+	_run(w, Defs.batch_time(vt, 5) - 6)
+	check(_count_units(w, 0, vt) == before, "nobody leaves before the batch is done")
+	_run(w, 10)
+	check(_count_units(w, 0, vt) == before + 5, "the whole batch arrives together (%d)" % (_count_units(w, 0, vt) - before))
+	check(Defs.batch_time(vt, 5) < 5 * int(Defs.UNITS[vt]["time"]), "batches train faster per head")
+	w.queue_command({"t": "train", "p": 0, "e": hall, "ut": vt, "n": 5}, w.tick)
+	_run(w, 2)
+	var f2 := pl.res[0]
+	w.queue_command({"t": "cancel", "p": 0, "e": hall, "i": 0}, w.tick)
+	_run(w, 2)
+	check((pl.res[0] - f2) / Fx.ONE == 5 * int(Defs.UNITS[vt]["cost"][0]), "cancelling a batch refunds all of it")
+	# Auto-repeat keeps the queue topped up, and can be switched off.
+	w.queue_command({"t": "repeat", "p": 0, "e": hall, "ut": vt}, w.tick)
+	_run(w, 12)
+	check(not (w.queues[hall] as Array).is_empty(), "auto-repeat queues a batch")
+	w.queue_command({"t": "repeat", "p": 0, "e": hall, "ut": -1}, w.tick)
+	_run(w, 2)
+	w.queues[hall] = []
+	check(not w.repeat.has(hall), "auto-repeat switches off")
 	# Town bell.
 	w.queue_command({"t": "bell", "p": 0, "e": hall}, w.tick)
 	_run(w, 120)
@@ -643,3 +675,11 @@ func _test_ai_match() -> void:
 	check(milestones.has("p0_age2") and milestones.has("p1_age2"), "both AIs reached Age II")
 	check(w.players[0].ships_sent > 2 and w.players[1].ships_sent > 2, "both AIs shipped cards")
 	check(w.players[0].kills + w.players[1].kills > 10, "the AIs fought (%d kills)" % (w.players[0].kills + w.players[1].kills))
+
+
+func _count_units(w: SimWorld, p: int, ut: int) -> int:
+	var n := 0
+	for i in w.entity_count:
+		if w.e_alive[i] == 1 and w.e_kind[i] == Defs.K_UNIT and w.e_owner[i] == p and w.e_type[i] == ut:
+			n += 1
+	return n

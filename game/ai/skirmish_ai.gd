@@ -654,7 +654,9 @@ func _train_army(w: SimWorld, pl: SimWorld.Player) -> void:
 				best_score = score
 				best = ut
 		if best >= 0:
-			_cmd(w, {"t": "train", "e": b, "ut": best, "n": 2 if difficulty == HARD else 1})
+			# Batches: Hard orders full ones, Normal pairs, Easy singles.
+			var n := Defs.batch_size(best) if difficulty == HARD else (2 if difficulty == NORMAL else 1)
+			_cmd(w, {"t": "train", "e": b, "ut": best, "n": n})
 
 
 ## Enemy army composition we can see (or last saw): tag -> count.

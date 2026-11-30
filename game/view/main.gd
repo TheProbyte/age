@@ -433,7 +433,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	# Command tiles: Q W E R T Y / A S D F G H (letters shown on the tiles).
 	var ti := Hud.TILE_KEYS.find(OS.get_keycode_string(k.keycode))
 	if ti >= 0 and not ctrl and OS.get_keycode_string(k.keycode).length() == 1:
-		hud.press_tile(ti)
+		hud.press_tile(ti, k.shift_pressed)
 		return
 	match k.keycode:
 		KEY_1, KEY_2, KEY_3:
@@ -1191,6 +1191,16 @@ func _on_command_button(action: String, arg: int) -> void:
 				hud.toast("A %s needs %d Aether - build Well Towers" % [ud["name"], Defs.aether_cost(arg)])
 				return
 			_send({"t": "train", "e": _shortest_queue(b), "ut": arg, "n": 1})
+		"train_batch":
+			var ud2: Dictionary = Defs.UNITS[arg]
+			var n := Defs.batch_size(arg)
+			var cost5 := [int(ud2["cost"][0]) * n, int(ud2["cost"][1]) * n, int(ud2["cost"][2]) * n]
+			if not pl.can_afford(cost5) or Defs.aether_cost(arg) * n > pl.aether / Fx.ONE:
+				hud.toast("A batch of %d %s needs %s" % [n, _plural(ud2["name"], n), Defs.cost_text(cost5)])
+				return
+			if pl.pop + int(ud2["pop"]) * n > pl.pop_cap:
+				hud.toast("The batch waits for room - build Houses")
+			_send({"t": "train", "e": _shortest_queue(_selected_building()), "ut": arg, "n": n})
 		"cancel":
 			_send({"t": "cancel", "e": _selected_building()})
 		"cancel_i":
@@ -1397,14 +1407,21 @@ func _on_command_long(action: String, arg: int) -> void:
 	var pl := world.players[LOCAL]
 	match action:
 		"train":
-			_unit_tip(arg)
+			# Long-press: details plus auto-repeat (keeps a batch in production).
 			var ud: Dictionary = Defs.UNITS[arg]
-			var five := [int(ud["cost"][0]) * 5, int(ud["cost"][1]) * 5, int(ud["cost"][2]) * 5]
-			if pl.can_afford(five) and int(ud["age"]) <= pl.age and Defs.aether_cost(arg) == 0:
-				var b := _selected_building()
-				var d := Defs.UNITS[arg] as Dictionary
-				hud.show_tip(d["name"], [d["desc"], "Train 5 for %s" % Defs.cost_text(five)], "Train 5", func() -> void:
-					_send({"t": "train", "e": _shortest_queue(b), "ut": arg, "n": 5}))
+			var n := Defs.batch_size(arg)
+			var b := _selected_building()
+			var on: bool = int(world.repeat.get(b, -1)) == arg
+			var lines: Array = [ud["desc"], "Batch of %d: %s, trains in %ds" % [n,
+				Defs.cost_text([int(ud["cost"][0]) * n, int(ud["cost"][1]) * n, int(ud["cost"][2]) * n]),
+				Defs.batch_time(arg, n) / 10]]
+			lines.append("Auto-repeat is ON: this building keeps training batches." if on
+				else "Auto-repeat keeps this building training batches while you can pay.")
+			hud.show_tip(ud["name"], lines, "Stop auto-repeat" if on else "Auto-repeat ×%d" % n, func() -> void:
+				for id in selected:
+					if world.e_kind[id] == Defs.K_BUILDING and world.e_type[id] == world.e_type[b]:
+						_send({"t": "repeat", "e": id, "ut": -1 if on else arg})
+				hud.toast("Auto-repeat off" if on else "Auto-repeat: %s ×%d" % [_plural(ud["name"], n), n]))
 		"build":
 			_building_tip(arg)
 		"research":
@@ -1812,9 +1829,12 @@ func _refresh_selection_ui() -> void:
 				var td: Dictionary = Defs.TECHS[int(q[0]) - Defs.TECH_BASE]
 				info = "Researching %s  %d%%" % [td["name"], world.e_prog[b] * 100 / int(td["time"])]
 			elif not q.is_empty():
-				var ud: Dictionary = Defs.UNITS[q[0]]
-				info = "Training %s  %d%%" % [ud["name"], world.e_prog[b] * 100 / int(ud["time"])]
-				if world.e_prog[b] == 0 and pl.pop + int(ud["pop"]) > pl.pop_cap and own:
+				var qu := Defs.q_unit(q[0])
+				var qn := Defs.q_count(q[0])
+				var ud: Dictionary = Defs.UNITS[qu]
+				var what: String = ud["name"] if qn == 1 else "%d %s" % [qn, _plural(ud["name"], qn)]
+				info = "Training %s  %d%%" % [what, world.e_prog[b] * 100 / Defs.batch_time(qu, qn)]
+				if world.e_prog[b] == 0 and pl.pop + int(ud["pop"]) * qn > pl.pop_cap and own:
 					info += "  - need Houses!"
 				if q.size() > 1:
 					info += "  (+%d queued)" % (q.size() - 1)
@@ -1835,14 +1855,16 @@ func _refresh_selection_ui() -> void:
 			var q: Array = world.queues.get(b, [])
 			var badge := {}
 			for id in ids:
-				for e in world.queues.get(id, []):
-					badge[e] = int(badge.get(e, 0)) + 1
+				for e: int in world.queues.get(id, []):
+					if e < Defs.TECH_BASE:
+						badge[Defs.q_unit(e)] = int(badge.get(Defs.q_unit(e), 0)) + Defs.q_count(e)
 			for ut: int in world.trains_of(b):
 				var ud: Dictionary = Defs.UNITS[ut]
 				var age_ok := int(ud["age"]) <= pl.age
 				var ae := Defs.aether_cost(ut)
 				cmds.append({"label": ud["short"], "portrait": "u%d" % ut, "cost": ud["cost"], "afford": _afford(ud["cost"]),
 					"action": "train", "arg": ut, "enabled": age_ok, "badge": badge.get(ut, 0),
+					"batch": Defs.batch_size(ut) if age_ok else 0, "repeat": int(world.repeat.get(b, -1)) == ut,
 					"aether": ae, "aether_ok": pl.aether >= ae * Fx.ONE,
 					"lock": "" if age_ok else "Age " + ["", "I", "II", "III"][ud["age"]]})
 			for k in world.techs_of(b):
@@ -1886,7 +1908,9 @@ func _refresh_selection_ui() -> void:
 				if e >= Defs.TECH_BASE:
 					entry["icon"] = "upgrade"
 				else:
-					entry["portrait"] = "u%d" % e
+					entry["portrait"] = "u%d" % Defs.q_unit(e)
+					if Defs.q_count(e) > 1:
+						entry["label"] = "Cancel ×%d" % Defs.q_count(e)
 				entry["cancel"] = true
 				cmds.append(entry)
 	elif kind == Defs.K_RESOURCE:
@@ -2009,6 +2033,13 @@ func _apply_scripted_args() -> void:
 				_long_press_hit({"kind": "node", "id": mine, "point": mp})
 			else:
 				_issue({"kind": "node", "id": mine, "point": mp})
+	if _args.has("selhall"):
+		var h0 := world._first_hall(LOCAL)
+		world.players[LOCAL].res = [3000 * Fx.ONE, 3000 * Fx.ONE, 3000 * Fx.ONE]
+		_select([h0])
+		_focus_home()
+		if _args["selhall"] == "batch":
+			_on_command_button("train_batch", world.villager_type(LOCAL))
 	if _args.has("sizecheck"):
 		GameConfig.size_check = true
 	if _args.has("groupspop"):

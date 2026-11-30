@@ -42,6 +42,41 @@ const MARKET_START := 100 ## gold per 100 resources
 const MARKET_STEP := 8
 const DECK_SIZE := 20
 const TECH_BASE := 1000 ## queue entries >= this are research, not units
+## Unit queue entries pack a batch: unit type + QBATCH * (count - 1).
+const QBATCH := 100
+
+
+static func q_entry(ut: int, n: int) -> int:
+	return ut + QBATCH * (maxi(n, 1) - 1)
+
+
+static func q_unit(e: int) -> int:
+	return e % QBATCH
+
+
+static func q_count(e: int) -> int:
+	return e / QBATCH + 1
+
+
+## How many of a unit train together (AoE-style batches).
+static func batch_size(ut: int) -> int:
+	var d: Dictionary = UNITS[ut]
+	if d.has("batch"):
+		return int(d["batch"])
+	var tags := int(d["tags"])
+	if tags & T_HERO:
+		return 1
+	if tags & T_ARTILLERY:
+		return 2
+	if tags & T_HCAV:
+		return 3
+	return 5
+
+
+## Training time for a batch: a full batch is quicker per head.
+static func batch_time(ut: int, n: int) -> int:
+	var t := int(UNITS[ut]["time"])
+	return t if n <= 1 else t * n * 4 / 5
 
 const GAIA := 255 ## neutral: resources, native villages
 const WILD := 254 ## hostile to everyone: treasure guardians

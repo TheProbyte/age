@@ -159,6 +159,7 @@ var paths: Dictionary = {} ## entity id -> PackedInt32Array of tiles
 var path_i: Dictionary = {} ## entity id -> next waypoint index
 var queues: Dictionary = {} ## building id -> Array[int] unit types
 var rally: Dictionary = {} ## building id -> Vector2i (milli)
+var repeat: Dictionary = {} ## building id -> unit type kept in production
 var town_halls: Array[int] = []
 var node_ids: Array[int] = []
 var building_ids: Array[int] = []
@@ -595,6 +596,14 @@ func _apply(cmd: Dictionary) -> void:
 			_cmd_age(p, int(cmd["e"]), int(cmd["m"]))
 		"ship":
 			_cmd_ship(p, int(cmd["c"]))
+		"repeat":
+			var rb := int(cmd["e"])
+			if _valid_entity(rb) and e_owner[rb] == p and e_kind[rb] == Defs.K_BUILDING:
+				var rut := int(cmd.get("ut", -1))
+				if rut < 0 or not trains_of(rb).has(rut):
+					repeat.erase(rb)
+				else:
+					repeat[rb] = rut
 		"rally":
 			_cmd_rally(p, int(cmd["e"]), int(cmd["x"]), int(cmd["y"]))
 		"ransom":
@@ -859,12 +868,19 @@ func _cmd_train(player: int, b: int, utype: int, n: int) -> void:
 	var pl := players[player]
 	if int(ud["age"]) > pl.age:
 		return
+	# n units, packed into batches (each batch is one queue slot).
 	var q: Array = queues[b]
-	for _k in clampi(n, 1, 10):
-		if q.size() >= 10 or not pl.can_afford_unit(utype):
+	var left := clampi(n, 1, 25)
+	var bs := Defs.batch_size(utype)
+	while left > 0 and q.size() < 10:
+		var k := 0
+		while k < mini(left, bs) and pl.can_afford_unit(utype):
+			pl.pay_unit(utype)
+			k += 1
+		if k == 0:
 			break
-		pl.pay_unit(utype)
-		q.append(utype)
+		q.append(Defs.q_entry(utype, k))
+		left -= k
 
 
 func _cmd_cancel(player: int, b: int, idx: int = -1) -> void:
@@ -880,7 +896,8 @@ func _cmd_cancel(player: int, b: int, idx: int = -1) -> void:
 	if ut >= Defs.TECH_BASE:
 		players[player].refund(Defs.TECHS[ut - Defs.TECH_BASE]["cost"])
 	else:
-		players[player].refund_unit(ut)
+		for _k in Defs.q_count(ut):
+			players[player].refund_unit(Defs.q_unit(ut))
 	if idx == 0:
 		e_prog[b] = 0
 
@@ -1480,8 +1497,11 @@ func _update_buildings() -> void:
 			players[owner].renown += 2 * Fx.ONE
 		if e_type[b] == Defs.B_WELL_TOWER:
 			players[owner].aether += Defs.AETHER_RATE * (2 if players[owner].surged else 1)
-		# Production and research.
+		# Production and research. Auto-repeat tops up an empty queue.
 		var q: Array = queues[b]
+		if q.is_empty() and repeat.has(b) and (tick + b) % 5 == 0:
+			var rut: int = repeat[b]
+			_cmd_train(owner, b, rut, Defs.batch_size(rut))
 		if not q.is_empty() and int(q[0]) >= Defs.TECH_BASE:
 			var k: int = int(q[0]) - Defs.TECH_BASE
 			var tech: Dictionary = Defs.TECHS[k]
@@ -1494,18 +1514,21 @@ func _update_buildings() -> void:
 				_apply_effect(pt, tech, b)
 				events.append(["tech", owner, k])
 		elif not q.is_empty():
-			var ut: int = q[0]
+			var ut := Defs.q_unit(q[0])
+			var cnt := Defs.q_count(q[0])
 			var ud: Dictionary = Defs.UNITS[ut]
 			var pl := players[owner]
-			if e_prog[b] > 0 or pl.pop + int(ud["pop"]) <= pl.pop_cap:
+			# A batch waits until there's room for all of it.
+			if e_prog[b] > 0 or pl.pop + int(ud["pop"]) * cnt <= pl.pop_cap:
 				e_prog[b] += 1
-				if e_prog[b] >= int(ud["time"]):
+				if e_prog[b] >= Defs.batch_time(ut, cnt):
 					e_prog[b] = 0
 					q.pop_front()
-					var u := _spawn_near(b, ut, owner)
-					pl.pop += int(ud["pop"])
-					_send_to_rally(b, u)
-					events.append(["trained", u])
+					for _k in cnt:
+						var u := _spawn_near(b, ut, owner)
+						pl.pop += int(ud["pop"])
+						_send_to_rally(b, u)
+						events.append(["trained", u])
 		# Defensive fire.
 		if d.has("atk"):
 			if e_cd[b] > 0:
