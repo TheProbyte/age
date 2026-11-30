@@ -8,7 +8,7 @@ extends Node3D
 ##   --ai0                      let an AI keep playing for you
 ##   --screenshot=<path.png> --frames=<n>
 ##   --focus=<x>,<z> --zoom=<size> --select=<own unit type id|all>
-##   --dialog=cards|ministers|menu
+##   --dialog=cards|ministers|menu|newgame|settings|pause|victory|defeat
 
 var MAP_W := 144
 var MAP_H := 144
@@ -255,7 +255,7 @@ func _notification(what: int) -> void:
 		if running and not world.game_over and world != null:
 			_autosave()
 			if what != NOTIFICATION_WM_CLOSE_REQUEST and hud != null and not hud.dialog_open():
-				hud.show_pause_menu()
+				hud.show_pause_menu(_clock())
 
 
 func _autosave() -> void:
@@ -285,6 +285,12 @@ func _connect_signals() -> void:
 	hud.settings_changed.connect(func() -> void: _apply_settings(true))
 	hud.continue_pressed.connect(func() -> void:
 		GameConfig.resume = true
+		get_tree().reload_current_scene())
+	hud.quit_to_menu.connect(func(save: bool) -> void:
+		if save and running:
+			_autosave()
+		GameConfig.skip_menu = false
+		GameConfig.resume = false
 		get_tree().reload_current_scene())
 	touch.long_pressed.connect(_on_long_press)
 	unit_view.work_strike.connect(_on_work_strike)
@@ -416,7 +422,7 @@ func _back() -> void:
 	elif not selected.is_empty():
 		_clear_selection()
 	elif running:
-		hud.show_pause_menu()
+		hud.show_pause_menu(_clock())
 
 
 ## Keyboard shortcuts for playing on PC.
@@ -1510,7 +1516,7 @@ func _on_util(action: String) -> void:
 			else:
 				hud.toast("Earn %d more Renown for the next shipment" % ((pl.ship_cost() - pl.renown) / Fx.ONE + 1))
 		"menu":
-			hud.show_pause_menu()
+			hud.show_pause_menu(_clock())
 		"idle":
 			_next_idle()
 		"army":
@@ -1760,17 +1766,21 @@ func _show_wall_preview() -> void:
 		hud.set_place_text("Wall: %d pieces%s · %d wood" % [n, short, n * cost])
 
 
+## Match time as m:ss.
+func _clock() -> String:
+	return "%d:%02d" % [world.tick / 600, (world.tick / 10) % 60]
+
+
 func _on_game_over(winner: int) -> void:
 	if _game_over_shown:
 		return
 	_game_over_shown = true
 	var pl := world.players[LOCAL]
-	var mins := world.tick / 600
-	var secs := (world.tick / 10) % 60
-	var summary := "Time %d:%02d   -   Kills %d   -   Losses %d\nShipments %d   -   Treasures %d\nGathered %d food, %d wood, %d gold" % [
-		mins, secs, pl.kills, pl.losses, pl.ships_sent, pl.treasures,
-		pl.gathered[0] / Fx.ONE, pl.gathered[1] / Fx.ONE, pl.gathered[2] / Fx.ONE]
-	hud.show_game_over(winner == LOCAL, summary)
+	var enemy := world.players[1 - LOCAL] if world.players.size() > 1 else pl
+	var stats := {"time": _clock(), "kills": pl.kills, "losses": pl.losses,
+		"gathered": (pl.gathered[0] + pl.gathered[1] + pl.gathered[2]) / Fx.ONE,
+		"enemy": Defs.FACTIONS[enemy.faction]["name"]}
+	hud.show_game_over(winner == LOCAL, stats)
 	SaveGame.delete()
 	AudioManager.play("victory" if winner == LOCAL else "defeat")
 
@@ -2357,7 +2367,14 @@ func _apply_scripted_args() -> void:
 		"ministers":
 			hud.show_ministers(world.players[LOCAL].age + 1, world.players[LOCAL].faction)
 		"menu":
-			hud.show_start_menu()
+			hud.show_start_menu(GameConfig.faction)
+		"newgame":
+			hud.show_start_menu(GameConfig.faction, "new")
+		"pause":
+			hud.show_pause_menu(_clock())
+		"victory", "defeat":
+			hud.show_game_over(_args["dialog"] == "victory", {"time": "24:10", "kills": 86, "losses": 12,
+				"gathered": 14820, "enemy": Defs.FACTIONS[1]["name"]})
 		"settings":
 			hud.show_settings(true)
 		"deck":

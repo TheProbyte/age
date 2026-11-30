@@ -18,6 +18,7 @@ signal group_pressed(idx: int)
 signal group_assign(idx: int)
 signal settings_changed
 signal continue_pressed
+signal quit_to_menu(save: bool)
 
 const T := preload("res://ui/ui_theme.gd")
 
@@ -1203,6 +1204,9 @@ func _build_toast() -> void:
 
 
 func toast(text: String, secs: float = 2.6) -> void:
+	if front_end_open():
+		_front.flash(text, secs)
+		return
 	_toast.text = text
 	_toast_t = secs
 	_toast_panel.visible = true
@@ -1682,7 +1686,7 @@ func set_place_text(t: String) -> void:
 ## True if a screen position is over an interactive HUD element (or a dialog
 ## is open), so world input should ignore it.
 func is_over_ui(pos: Vector2) -> bool:
-	if _dialog != null:
+	if _dialog != null or front_end_open():
 		return true
 	if _tip != null and _tip.visible and not _tip.get_global_rect().has_point(pos):
 		_tip.visible = false
@@ -1717,12 +1721,126 @@ func set_group_counts(counts: Array) -> void:
 
 func close_dialog() -> void:
 	_dialog_pauses = false
+	_dialog_head = null
 	if _dialog != null:
 		_dialog.queue_free()
 		_dialog = null
 
 
+var _dialog_head: HBoxContainer = null ## the open dialog's title row
+
+
+## Size factor for the sheet widgets (UI units per mockup pixel).
+func ui_k() -> float:
+	if _desktop:
+		return 1.3
+	return 2.0 if portrait else 1.5
+
+
+## Opens a dialog and returns the box to fill. On touch screens it is a sheet
+## that slides up from the bottom (grab handle, title, close); on desktop a
+## centred card.
 func _open_dialog(title: String, subtitle: String = "", closable: bool = true) -> VBoxContainer:
+	if _desktop:
+		return _open_card(title, subtitle, closable)
+	close_dialog()
+	var k := ui_k()
+	var vp := get_viewport().get_visible_rect().size
+	var dim := ColorRect.new()
+	dim.color = Color(0.03, 0.02, 0.01, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.add_child(dim)
+	_dialog = dim
+	AudioManager.play("open", null, -8.0)
+	var slide := Control.new()
+	slide.set_anchors_preset(Control.PRESET_FULL_RECT)
+	slide.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dim.add_child(slide)
+	var sheet := PanelContainer.new()
+	var w := minf(vp.x, 500.0 * k)
+	sheet.anchor_left = 0.5
+	sheet.anchor_right = 0.5
+	sheet.anchor_top = 1.0
+	sheet.anchor_bottom = 1.0
+	sheet.offset_left = -w * 0.5
+	sheet.offset_right = w * 0.5
+	sheet.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("1c120c")
+	sb.border_color = T.BRASS
+	sb.border_width_top = roundi(2 * k)
+	sb.corner_radius_top_left = roundi(20 * k)
+	sb.corner_radius_top_right = roundi(20 * k)
+	sb.corner_detail = 10
+	sb.anti_aliasing = true
+	sb.shadow_color = Color(0, 0, 0, 0.6)
+	sb.shadow_size = roundi(14 * k)
+	var bottom_inset := maxf(vp.y - _safe.get_global_rect().end.y, 0.0)
+	sb.content_margin_left = 18 * k + maxf(_safe.offset_left - (vp.x - w) * 0.5, 0.0)
+	sb.content_margin_right = 18 * k + maxf(-_safe.offset_right - (vp.x - w) * 0.5, 0.0)
+	sb.content_margin_top = 8 * k
+	sb.content_margin_bottom = 20 * k + bottom_inset
+	sheet.add_theme_stylebox_override("panel", sb)
+	slide.add_child(sheet)
+	if closable:
+		dim.gui_input.connect(func(e: InputEvent) -> void:
+			if e is InputEventMouseButton and not e.pressed and not sheet.get_global_rect().has_point((e as InputEventMouseButton).global_position):
+				close_dialog())
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", roundi(8 * k))
+	sheet.add_child(outer)
+	var grab := Panel.new()
+	grab.custom_minimum_size = Vector2(54, 5) * k
+	grab.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var gsb := StyleBoxFlat.new()
+	gsb.bg_color = Color("6b5536")
+	gsb.set_corner_radius_all(roundi(3 * k))
+	grab.add_theme_stylebox_override("panel", gsb)
+	grab.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	outer.add_child(grab)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", roundi(10 * k))
+	outer.add_child(head)
+	_dialog_head = head
+	var t := T.label(title, roundi(22 * k), T.INK, T.title_font())
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	head.add_child(t)
+	if closable:
+		var x := CloseX.new(k)
+		x.pressed.connect(close_dialog)
+		head.add_child(x)
+	if subtitle != "":
+		var s2 := T.label(subtitle, roundi(13.5 * k), T.INK_SOFT)
+		s2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		s2.custom_minimum_size = Vector2(w - 40 * k, 0)
+		outer.add_child(s2)
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer.add_child(sc)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", roundi(10 * k))
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(v)
+	_fit_sheet.call_deferred(sc, v, vp.y * 0.86 - 140 * k)
+	# Slide up.
+	slide.position.y = vp.y * 0.35
+	dim.modulate.a = 0.0
+	var tw := dim.create_tween().set_parallel(true)
+	tw.tween_property(slide, "position:y", 0.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(dim, "modulate:a", 1.0, 0.15)
+	return v
+
+
+func _fit_sheet(sc: ScrollContainer, v: Control, cap: float) -> void:
+	if not is_instance_valid(sc) or not is_instance_valid(v):
+		return
+	sc.custom_minimum_size = Vector2(0, minf(v.get_combined_minimum_size().y, cap))
+
+
+func _open_card(title: String, subtitle: String = "", closable: bool = true) -> VBoxContainer:
 	close_dialog()
 	var dim := ColorRect.new()
 	dim.color = Color(0.06, 0.04, 0.02, 0.6)
@@ -1751,6 +1869,7 @@ func _open_dialog(title: String, subtitle: String = "", closable: bool = true) -
 	var head := HBoxContainer.new()
 	head.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(head)
+	_dialog_head = head
 	var t := T.label(title, 32, T.INK, T.title_font())
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1764,6 +1883,25 @@ func _open_dialog(title: String, subtitle: String = "", closable: bool = true) -
 		s.custom_minimum_size = Vector2(minf(620, _safe.size.x - 120), 0)
 		v.add_child(s)
 	return v
+
+
+## The round ✕ at the top right of a sheet.
+class CloseX:
+	extends FrontEnd.Drawn
+
+	func _init(p_k: float) -> void:
+		super(p_k)
+		custom_minimum_size = Vector2(40, 40) * k
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var rr := minf(size.x, size.y) * 0.5 - k
+		draw_circle(c, rr, Color("120c08") if not _down else Color("2a1411"))
+		draw_arc(c, rr, 0, TAU, 40, Color("6b5536"), 1.5 * k, true)
+		var a := 6.0 * k
+		draw_line(c + Vector2(-a, -a), c + Vector2(a, a), T.RED, 2.4 * k, true)
+		draw_line(c + Vector2(a, -a), c + Vector2(-a, a), T.RED, 2.4 * k, true)
 
 
 ## Sizes a dialog's scroll area to its content, capped to the screen.
@@ -1786,164 +1924,218 @@ func _row(v: Control, sep: int = 14) -> HBoxContainer:
 var _menu_faction := 0
 
 
-func show_start_menu(faction: int = 0) -> void:
+var _front: FrontEnd = null
+
+
+## The war-table title screen (and its New Campaign page). It stays up while
+## Settings or the deck builder open over it.
+func show_start_menu(faction: int = 0, page: String = "") -> void:
+	close_dialog()
+	if _front != null and is_instance_valid(_front):
+		_front.refresh()
+		if page != "":
+			_front.show_page(page)
+		return
 	_menu_faction = faction
-	var v := _open_dialog("Iron Frontier",
-		"Claim the Verdant Expanse. Gather, build and advance through the Ages, claim treasures with your Pathfinder, ally with native tribes, run the Aether Rail - and bring down the rival Town Hall.",
-		false)
-	v.add_child(T.label("Choose your faction", 18, T.INK, T.bold_font()))
-	(v.get_child(v.get_child_count() - 1) as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var fr := _row(v)
-	var reps := ["u%d" % Defs.U_FUSILIER, "u%d" % Defs.U_K_SABER]
-	for f in Defs.FACTIONS.size():
-		var ff := f
-		var fac: Dictionary = Defs.FACTIONS[f]
-		var tile := Button.new()
-		tile.custom_minimum_size = Vector2(330, 128)
-		tile.focus_mode = Control.FOCUS_NONE
-		if f == faction:
-			tile.add_theme_stylebox_override("normal", T.box(T.HOVER, T.BRASS, 2, 4, 4, 8))
-			tile.add_theme_stylebox_override("hover", T.box(T.HOVER, T.BRASS, 2, 4, 4, 8))
-		tile.pressed.connect(func() -> void: show_start_menu(ff))
-		_block(tile)
-		var h := HBoxContainer.new()
-		h.set_anchors_preset(Control.PRESET_FULL_RECT)
-		h.offset_left = 8
-		h.offset_right = -8
-		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tile.add_child(h)
-		var tr := TextureRect.new()
-		tr.texture = Portraits.get_tex(reps[f])
-		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		tr.custom_minimum_size = Vector2(96, 110)
-		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		h.add_child(tr)
-		var tv := VBoxContainer.new()
-		tv.alignment = BoxContainer.ALIGNMENT_CENTER
-		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		h.add_child(tv)
-		tv.add_child(T.label(fac["name"], 20, T.INK, T.title_font()))
-		var d := T.label(fac["desc"], 13, T.INK_SOFT)
-		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		d.custom_minimum_size = Vector2(180, 0)
-		tv.add_child(d)
-		fr.add_child(tile)
-	# Map options.
-	var mo := _row(v, 10)
-	mo.add_child(T.label("Map:", 18, T.INK, T.bold_font()))
-	mo.add_child(text_button(SimMap.BIOME_NAMES[GameConfig.biome], Vector2(170, 52), func() -> void:
-		GameConfig.biome = (GameConfig.biome + 1) % SimMap.BIOME_NAMES.size()
-		GameConfig.save_settings()
-		show_start_menu(_menu_faction), 17))
-	var sizes := {112: "Small", 144: "Medium", 176: "Large"}
-	mo.add_child(text_button(sizes.get(GameConfig.map_size, "Medium"), Vector2(140, 52), func() -> void:
-		GameConfig.map_size = {112: 144, 144: 176, 176: 112}.get(GameConfig.map_size, 144)
-		GameConfig.save_settings()
-		show_start_menu(_menu_faction), 17))
-	mo.add_child(text_button("Deck", Vector2(110, 52), func() -> void: show_deck_builder(_menu_faction), 17))
-	mo.add_child(round_button("settings", 52, func() -> void: show_settings(true), false))
-	if SaveGame.exists():
-		var cr := _row(v)
-		cr.add_child(text_button("Continue saved game", Vector2(300, 60), func() -> void:
-			close_dialog()
-			continue_pressed.emit(), 20))
-	v.add_child(T.label("Choose your opponent", 18, T.INK, T.bold_font()))
-	(v.get_child(v.get_child_count() - 1) as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var h2 := _row(v)
-	var names := ["Easy", "Normal", "Hard"]
-	for d in 3:
-		var dd := d
-		var tile := Button.new()
-		tile.custom_minimum_size = Vector2(150, 96)
-		tile.focus_mode = Control.FOCUS_NONE
-		tile.pressed.connect(func() -> void:
-			close_dialog()
-			start_game.emit(dd, _menu_faction))
-		_block(tile)
-		var tv := VBoxContainer.new()
-		tv.set_anchors_preset(Control.PRESET_FULL_RECT)
-		tv.alignment = BoxContainer.ALIGNMENT_CENTER
-		tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tile.add_child(tv)
-		var icons := HBoxContainer.new()
-		icons.alignment = BoxContainer.ALIGNMENT_CENTER
-		icons.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tv.add_child(icons)
-		for k in d + 1:
-			icons.add_child(Icons.IconRect.new("sword", 30))
-		var l := T.label(names[d], 22, T.INK, T.title_font())
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		tv.add_child(l)
-		h2.add_child(tile)
+	_front = FrontEnd.new()
+	_front.safe_src = _safe
+	if page != "":
+		_front.page = page
+	_root.add_child(_front)
+	_root.move_child(_front, _safe.get_index() + 1)
+	_front.begin.connect(func(d: int, f: int) -> void:
+		_menu_faction = f
+		_front.leave()
+		_front = null
+		start_game.emit(d, f))
+	_front.continue_game.connect(func() -> void:
+		continue_pressed.emit())
+	_front.open_decks.connect(func(f: int) -> void:
+		_menu_faction = f
+		show_deck_builder(f))
+	_front.open_settings.connect(func() -> void: show_settings(true))
 
 
-func show_pause_menu() -> void:
-	var v := _open_dialog("Paused")
+func front_end_open() -> bool:
+	return _front != null and is_instance_valid(_front)
+
+
+func show_pause_menu(clock: String = "") -> void:
+	var k := ui_k()
+	var v := _open_dialog("Paused", "", _desktop)
 	_dialog_pauses = true
-	var h := _row(v)
-	h.add_child(text_button("Resume", Vector2(150, 64), func() -> void: close_dialog()))
-	h.add_child(text_button("Settings", Vector2(150, 64), func() -> void: show_settings(false)))
-	h.add_child(text_button("Restart", Vector2(160, 64), func() -> void:
+	if clock != "" and _dialog_head != null:
+		var c := T.label(clock, roundi(15 * k), T.INK_SOFT, T.bold_font())
+		c.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_dialog_head.add_child(c)
+		_dialog_head.move_child(c, 1)
+	v.add_theme_constant_override("separation", roundi(12 * k))
+	var res := FrontEnd.Plaque.new("Resume", k, true)
+	res.pressed.connect(close_dialog)
+	v.add_child(res)
+	var r2 := HBoxContainer.new()
+	r2.add_theme_constant_override("separation", roundi(10 * k))
+	v.add_child(r2)
+	var st := FrontEnd.Plaque.new("Settings", k, false, "settings")
+	st.small = true
+	st.pressed.connect(func() -> void: show_settings(false))
+	var rs := FrontEnd.Plaque.new("Restart", k, false, "age")
+	rs.small = true
+	rs.pressed.connect(func() -> void:
 		close_dialog()
-		restart_pressed.emit()))
-	h.add_child(text_button("Resign", Vector2(160, 64), func() -> void:
+		restart_pressed.emit())
+	for b2: Control in [st, rs]:
+		b2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		r2.add_child(b2)
+	var q := FrontEnd.Plaque.new("Save & quit to menu", k)
+	q.pressed.connect(func() -> void:
 		close_dialog()
-		resign_pressed.emit()))
+		quit_to_menu.emit(true))
+	v.add_child(q)
+	var rg := TextLink.new(k, "Resign")
+	rg.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	rg.pressed.connect(func() -> void:
+		close_dialog()
+		resign_pressed.emit())
+	v.add_child(rg)
+	if _desktop:
+		for c2 in v.get_children():
+			if c2 is Control and not c2 == _dialog_head:
+				(c2 as Control).custom_minimum_size.x = maxf((c2 as Control).custom_minimum_size.x, 420)
+
+
+## A quiet underlined text button (for Resign, so it is hard to hit by accident).
+class TextLink:
+	extends FrontEnd.Drawn
+	var label := ""
+
+	func _init(p_k: float, p_text: String) -> void:
+		super(p_k)
+		label = p_text
+		var w := T.bold_font().get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(15 * k)).x
+		custom_minimum_size = Vector2(w + 32 * k, 40 * k)
+
+	func _draw() -> void:
+		var fs := roundi(15 * k)
+		var f := T.bold_font()
+		var col := T.RED if not _down else T.RED.darkened(0.3)
+		var r := Rect2(Vector2.ZERO, size)
+		FrontEnd.center_text(self, f, label, fs, r, col)
+		var w := f.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var y := r.get_center().y + f.get_descent(fs) + 2 * k
+		draw_line(Vector2((r.size.x - w) * 0.5, y), Vector2((r.size.x + w) * 0.5, y), Color(col, 0.7), maxf(1.0, k * 0.7))
 
 
 # --- Settings ------------------------------------------------------------------
 
 func show_settings(from_menu: bool) -> void:
-	var v := _open_dialog("Settings")
-	_dialog_pauses = not from_menu
+	var k := ui_k()
 	var back := func() -> void:
 		if from_menu:
 			show_start_menu(_menu_faction)
 		else:
 			show_pause_menu()
-	var opt := func(label: String, text: String, cb: Callable) -> void:
-		var r := _row(v, 12)
-		var l := T.label(label, 18, T.INK, T.bold_font())
-		l.custom_minimum_size = Vector2(190, 0)
-		r.add_child(l)
-		r.add_child(text_button(text, Vector2(220, 50), func() -> void:
-			cb.call()
-			GameConfig.save_settings()
-			settings_changed.emit()
-			show_settings(from_menu), 17))
-	opt.call("Graphics", ["Low", "Medium", "High"][GameConfig.quality], func() -> void:
-		GameConfig.quality = (GameConfig.quality + 2) % 3)
-	opt.call("Art style", ArtStyle.PRESETS[GameConfig.art_style]["name"] if ArtStyle.PRESETS.has(GameConfig.art_style) else "Toybox", func() -> void:
-		var i := ArtStyle.ORDER.find(GameConfig.art_style)
-		GameConfig.art_style = ArtStyle.ORDER[(i + 1) % ArtStyle.ORDER.size()])
-	opt.call("Frame cap", "%d FPS" % GameConfig.fps_cap, func() -> void:
-		GameConfig.fps_cap = 30 if GameConfig.fps_cap == 60 else 60)
-	opt.call("Interface size", "Auto" if is_equal_approx(GameConfig.ui_scale, 1.0) else "Auto %+d%%" % roundi((GameConfig.ui_scale - 1.0) * 100), func() -> void:
-		var steps := [0.85, 1.0, 1.15, 1.3]
-		var i := steps.find(GameConfig.ui_scale)
-		GameConfig.ui_scale = steps[(i + 1) % steps.size()])
-	opt.call("Tap on ground", "Moves units" if GameConfig.tap_ground_moves else "Deselects", func() -> void:
-		GameConfig.tap_ground_moves = not GameConfig.tap_ground_moves)
-	opt.call("Settlers after a job", "Deselect" if GameConfig.deselect_after_job else "Stay selected", func() -> void:
-		GameConfig.deselect_after_job = not GameConfig.deselect_after_job)
-	opt.call("Handedness", "Left-handed" if GameConfig.left_handed else "Right-handed", func() -> void:
-		GameConfig.left_handed = not GameConfig.left_handed)
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 6)
-	var vc := CenterContainer.new()
-	vc.add_child(vb)
-	v.add_child(vc)
-	_volume_rows(vb)
-	opt.call("Vibration", "On" if GameConfig.haptics else "Off", func() -> void:
-		GameConfig.haptics = not GameConfig.haptics)
-	opt.call("Show FPS", "On" if GameConfig.show_fps else "Off", func() -> void:
-		GameConfig.show_fps = not GameConfig.show_fps)
-	opt.call("Touch size check", "On" if GameConfig.size_check else "Off", func() -> void:
-		GameConfig.size_check = not GameConfig.size_check)
-	var h := _row(v)
-	h.add_child(text_button("Done", Vector2(180, 60), back))
+	var v := _open_dialog("Settings")
+	_dialog_pauses = not from_menu
+	v.add_theme_constant_override("separation", roundi(4 * k))
+	# Closing the sheet goes back where it came from.
+	if _dialog_head != null and _dialog_head.get_child_count() > 1:
+		var x := _dialog_head.get_child(_dialog_head.get_child_count() - 1)
+		if x is BaseButton:
+			for cn in (x as BaseButton).pressed.get_connections():
+				(x as BaseButton).pressed.disconnect(cn["callable"])
+			(x as BaseButton).pressed.connect(back)
+	var changed := func() -> void:
+		GameConfig.save_settings()
+		settings_changed.emit()
+	var grp := func(text: String) -> void:
+		var m := MarginContainer.new()
+		m.add_theme_constant_override("margin_top", roundi(8 * k))
+		var gv := VBoxContainer.new()
+		gv.add_theme_constant_override("separation", roundi(4 * k))
+		m.add_child(gv)
+		gv.add_child(T.label(text.to_upper(), roundi(11.5 * k), T.BRASS, T.title_font()))
+		var line := ColorRect.new()
+		line.color = Color("3a2c1c")
+		line.custom_minimum_size = Vector2(0, maxf(1.0, k * 0.75))
+		gv.add_child(line)
+		v.add_child(m)
+	var row := func(text: String, ctl: Control) -> void:
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", roundi(12 * k))
+		h.custom_minimum_size.y = 44 * k
+		var l := T.label(text, roundi(15 * k), T.INK, T.body_font())
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		h.add_child(l)
+		ctl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(ctl)
+		v.add_child(h)
+	var seg := func(opts: Array, sel: int, cb: Callable) -> Control:
+		var sg := FrontEnd.Segment.new(k, opts, sel)
+		sg.custom_minimum_size.y = 36 * k
+		sg.changed.connect(func(i: int) -> void:
+			cb.call(i)
+			changed.call())
+		return sg
+	var tog := func(on: bool, cb: Callable) -> Control:
+		var tg := FrontEnd.Toggle.new(k, on)
+		tg.toggled.connect(func(o: bool) -> void:
+			cb.call(o)
+			changed.call())
+		return tg
+
+	grp.call("Display")
+	row.call("Graphics", seg.call(["Low", "Med", "High"], GameConfig.quality, func(i: int) -> void: GameConfig.quality = i))
+	var names: Array = []
+	for id in ArtStyle.ORDER:
+		names.append(ArtStyle.PRESETS[id]["name"])
+	var cy := FrontEnd.Cycle.new(k, names, maxi(0, ArtStyle.ORDER.find(GameConfig.art_style)))
+	cy.changed.connect(func(i: int) -> void:
+		GameConfig.art_style = ArtStyle.ORDER[i]
+		changed.call())
+	row.call("Art style", cy)
+	row.call("Frame cap", seg.call(["30", "60"], 1 if GameConfig.fps_cap == 60 else 0, func(i: int) -> void: GameConfig.fps_cap = [30, 60][i]))
+	var steps := [0.85, 1.0, 1.15, 1.3]
+	var si := steps.find(GameConfig.ui_scale)
+	row.call("Interface size", seg.call(["S", "Auto", "L", "XL"], si if si >= 0 else 1, func(i: int) -> void:
+		GameConfig.ui_scale = steps[i]))
+	row.call("Show FPS", tog.call(GameConfig.show_fps, func(o: bool) -> void: GameConfig.show_fps = o))
+
+	grp.call("Sound")
+	for kind in ["Music", "Effects"]:
+		var is_music: bool = kind == "Music"
+		var sl := _slider(GameConfig.music if is_music else GameConfig.sfx)
+		sl.custom_minimum_size = Vector2(150 * k, 30 * k)
+		sl.value_changed.connect(func(val: float) -> void:
+			if is_music:
+				GameConfig.music = val
+			else:
+				GameConfig.sfx = val
+			_push_audio()
+			if not is_music:
+				AudioManager.play("tap", null, 0.0, 120))
+		sl.drag_ended.connect(func(_c: bool) -> void: GameConfig.save_settings())
+		row.call(kind, sl)
+	row.call("Mute all", tog.call(GameConfig.muted, func(o: bool) -> void:
+		GameConfig.muted = o
+		_push_audio()))
+	row.call("Vibration", tog.call(GameConfig.haptics, func(o: bool) -> void: GameConfig.haptics = o))
+
+	grp.call("Controls")
+	row.call("Tap on ground", seg.call(["Moves", "Deselects"], 0 if GameConfig.tap_ground_moves else 1, func(i: int) -> void:
+		GameConfig.tap_ground_moves = i == 0))
+	row.call("Settlers after a job", seg.call(["Deselect", "Stay"], 0 if GameConfig.deselect_after_job else 1, func(i: int) -> void:
+		GameConfig.deselect_after_job = i == 0))
+	row.call("Left-handed", tog.call(GameConfig.left_handed, func(o: bool) -> void: GameConfig.left_handed = o))
+	row.call("Touch size check", tog.call(GameConfig.size_check, func(o: bool) -> void: GameConfig.size_check = o))
+	var done := FrontEnd.Plaque.new("Done", k, true)
+	done.pressed.connect(back)
+	var dm := MarginContainer.new()
+	dm.add_theme_constant_override("margin_top", roundi(10 * k))
+	dm.add_child(done)
+	v.add_child(dm)
 
 
 # --- Deck builder -------------------------------------------------------------
@@ -2136,13 +2328,96 @@ func show_ministers(next_age: int, faction: int = 0) -> void:
 		h.add_child(b)
 
 
-func show_game_over(won: bool, summary: String) -> void:
-	var v := _open_dialog("Victory!" if won else "Defeat", summary, false)
-	var h := _row(v)
-	h.add_child(text_button("Play Again", Vector2(190, 66), func() -> void:
+## The end of a match: a ribbon and wax seal over the field, four stats and
+## two clear choices. `stats` holds time, kills, gathered, losses and the
+## enemy's name.
+func show_game_over(won: bool, stats: Dictionary) -> void:
+	close_dialog()
+	var k := ui_k()
+	var dim := Control.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	dim.draw.connect(func() -> void:
+		var r := dim.get_rect()
+		dim.draw_rect(r, Color(0.03, 0.02, 0.01, 0.62)))
+	_root.add_child(dim)
+	_dialog = dim
+	var vp := get_viewport().get_visible_rect().size
+	k = minf(k, (vp.y - 40.0) / 560.0)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dim.add_child(center)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", roundi(12 * k))
+	center.add_child(col)
+	var cw := minf(_safe.size.x - 24 * k, 340 * k)
+	col.custom_minimum_size.x = cw
+	var rb := FrontEnd.Ribbon.new(k, "Victory" if won else "Defeat", won)
+	col.add_child(rb)
+	var line := T.label(("The %s have fallen. The Expanse is yours." if won else "Your Town Hall has fallen to the %s.") % stats.get("enemy", "enemy"),
+		roundi(15 * k), Color("2e2014"), T.body_font())
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var lsb := T.box(Color(0.92, 0.85, 0.68, 0.94), Color(0, 0, 0, 0), 0, 4, 3, roundi(12 * k))
+	lsb.set_corner_radius_all(roundi(6 * k))
+	line.add_theme_stylebox_override("normal", lsb)
+	col.add_child(line)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", roundi(8 * k))
+	grid.add_theme_constant_override("v_separation", roundi(8 * k))
+	col.add_child(grid)
+	var items := [["idle", stats.get("time", "0:00"), "Time"], ["attack", str(stats.get("kills", 0)), "Enemies beaten"],
+		["gold", _thousands(int(stats.get("gathered", 0))), "Gathered"], ["cancel", str(stats.get("losses", 0)), "Units lost"]]
+	for it: Array in items:
+		var p := PanelContainer.new()
+		var psb := T.box(Color(0.08, 0.05, 0.035, 0.9), Color("5a4a30"), 1, 4, 0, roundi(10 * k))
+		psb.set_corner_radius_all(roundi(8 * k))
+		p.add_theme_stylebox_override("panel", psb)
+		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", roundi(8 * k))
+		p.add_child(h)
+		h.add_child(Icons.IconRect.new(it[0], 34 * k))
+		var tv := VBoxContainer.new()
+		tv.add_theme_constant_override("separation", 0)
+		tv.add_child(T.label(it[1], roundi(18 * k), T.INK, T.title_font()))
+		tv.add_child(T.label(it[2], roundi(12.5 * k), T.INK_SOFT, T.body_font()))
+		h.add_child(tv)
+		grid.add_child(p)
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 6 * k
+	col.add_child(gap)
+	var again := FrontEnd.Plaque.new("Play again", k, true)
+	again.pressed.connect(func() -> void:
 		close_dialog()
-		restart_pressed.emit()))
-	h.add_child(text_button("Keep Watching", Vector2(190, 66), func() -> void: close_dialog()))
+		restart_pressed.emit())
+	col.add_child(again)
+	var menu := FrontEnd.Plaque.new("Main menu", k)
+	menu.pressed.connect(func() -> void:
+		close_dialog()
+		quit_to_menu.emit(false))
+	col.add_child(menu)
+	var watch := TextLink.new(k, "Keep watching")
+	watch.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	watch.pressed.connect(close_dialog)
+	col.add_child(watch)
+	# Drop in.
+	col.modulate.a = 0.0
+	center.position.y = -40 * k
+	var tw := col.create_tween().set_parallel(true)
+	tw.tween_property(col, "modulate:a", 1.0, 0.35)
+	tw.tween_property(center, "position:y", 0.0, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+static func _thousands(n: int) -> String:
+	var s := str(absi(n))
+	var out := ""
+	while s.length() > 3:
+		out = "," + s.substr(s.length() - 3) + out
+		s = s.substr(0, s.length() - 3)
+	return ("-" if n < 0 else "") + s + out
 
 
 # --- Custom controls --------------------------------------------------------------
