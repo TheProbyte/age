@@ -2097,19 +2097,23 @@ func _apply_scripted_args() -> void:
 						bd = d
 						best = n
 			return best
+		if _args.get("jobs", "") == "mine":
+			# Everyone on the nearest gold mine (work spot check).
+			world.queue_command({"t": "gather", "p": LOCAL, "u": vs, "e": near.call(Defs.N_MINE)}, world.tick)
 		var cmds := [
 			{"t": "gather", "e": near.call(Defs.N_BERRY)},
 			{"t": "gather", "e": near.call(Defs.N_DEER)},
 			{"t": "gather", "e": near.call(Defs.N_MINE)},
 			{"t": "build", "b": Defs.B_HOUSE, "tx": world.e_tx[hall] - 4, "ty": world.e_ty[hall] + 5},
 		]
-		for k in mini(vs.size(), cmds.size()):
+		var mine_mode: bool = _args.get("jobs", "") == "mine"
+		for k in (0 if mine_mode else mini(vs.size(), cmds.size())):
 			var c: Dictionary = cmds[k]
 			c["p"] = LOCAL
 			c["u"] = [vs[k]]
 			world.queue_command(c, world.tick)
 		# The rest go chop the nearest wood.
-		for k in range(cmds.size(), vs.size()):
+		for k in range(cmds.size(), 0 if mine_mode else vs.size()):
 			var tx := world.e_x[vs[k]] / 1000
 			var ty := world.e_y[vs[k]] / 1000
 			for r in range(1, 30):

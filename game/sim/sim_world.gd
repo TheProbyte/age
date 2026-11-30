@@ -171,6 +171,7 @@ var wall_seg: Dictionary = {} ## wall entity -> segment key (posts have none)
 var next_wall_line := 1
 var breaching: Dictionary = {} ## unit -> true while routed through enemy walls
 var _mask_cache: Dictionary = {} ## (version, player, breach) -> neighbor mask
+var work_spot: Dictionary = {} ## villager -> [target, spot index] around a node or building
 var town_halls: Array[int] = []
 var node_ids: Array[int] = []
 var building_ids: Array[int] = []
@@ -751,8 +752,31 @@ func _cmd_gather(player: int, members: Array[int], target: int, tx: int, ty: int
 			_set_idle(id)
 			e_task[id] = TK_GATHER
 			e_target[id] = NO_ID
-			e_tx[id] = tx
-			e_ty[id] = ty
+			# Two to a tree: the rest spread to the trees around it.
+			var pick := Vector2i(tx, ty)
+			if _choppers(tx, ty, id) >= 2:
+				pick = _tree_near(tx, ty, id)
+			e_tx[id] = pick.x
+			e_ty[id] = pick.y
+
+
+## The nearest workable tree to (x, y) with fewer than two choppers.
+func _tree_near(x: int, y: int, i: int) -> Vector2i:
+	for r in range(1, 5):
+		var best := Vector2i(-1, -1)
+		var best_d := 0x7FFFFFFF
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if absi(dx) != r and absi(dy) != r:
+					continue
+				if map.is_tree(x + dx, y + dy) and _tree_open(x + dx, y + dy) and _choppers(x + dx, y + dy, i) < 2:
+					var d := dx * dx + dy * dy
+					if d < best_d:
+						best_d = d
+						best = Vector2i(x + dx, y + dy)
+		if best.x >= 0:
+			return best
+	return Vector2i(x, y)
 
 
 func can_place(player: int, btype: int, tx: int, ty: int) -> bool:
@@ -1158,6 +1182,7 @@ func _cmd_rally(player: int, b: int, x: int, y: int) -> void:
 
 func _set_idle(id: int) -> void:
 	breaching.erase(id)
+	work_spot.erase(id)
 	_release_order(id)
 	e_task[id] = TK_IDLE
 	e_mv[id] = MV_NONE
@@ -1913,6 +1938,8 @@ func _think_gather(i: int) -> void:
 		dist = Fx.length(dx, dy)
 	else:
 		dist = dist_to(e_target[i], e_x[i], e_y[i])
+	if e_target[i] != NO_ID and _go_to_spot(i, e_target[i]):
+		return
 	if dist > reach:
 		if e_mv[i] == MV_NONE or e_repath[i] <= tick:
 			e_repath[i] = tick + 30
@@ -1963,7 +1990,7 @@ func _find_new_gather(i: int, src: int) -> bool:
 					var cx := tx + dx
 					var cy := ty + dy
 					if map.is_tree(cx, cy) and _tree_open(cx, cy):
-						var d := dx * dx + dy * dy
+						var d := dx * dx + dy * dy + _choppers(cx, cy, i) * 6
 						if d < best_d:
 							best_d = d
 							best = Vector2i(cx, cy)
@@ -1996,6 +2023,78 @@ func _find_new_gather(i: int, src: int) -> bool:
 	e_target[i] = best_n
 	e_mv[i] = MV_NONE
 	return true
+
+
+## How many other villagers are chopping the tree at (x, y).
+func _choppers(x: int, y: int, except: int) -> int:
+	var n := 0
+	for j in entity_count:
+		if j != except and e_alive[j] == 1 and e_kind[j] == Defs.K_UNIT and e_task[j] == TK_GATHER \
+				and e_target[j] == NO_ID and e_tx[j] == x and e_ty[j] == y:
+			n += 1
+	return n
+
+
+# --- Work spots -------------------------------------------------------------------
+
+## Spots around a node or building where workers stand, evenly spaced on a
+## ring just outside its footprint.
+func _spot_count(t: int) -> int:
+	if e_kind[t] == Defs.K_BUILDING:
+		return 4 * int(Defs.BUILDINGS[e_type[t]]["size"]) + 4
+	var sz := int(Defs.NODES[e_type[t]]["size"])
+	if e_type[t] == Defs.N_DEER:
+		return 5
+	return 6 if sz <= 1 else 12
+
+
+## Unit directions (x1000) for 64 steps around a circle: integer math keeps
+## the sim identical on every device.
+const RING64: Array[Vector2i] = [Vector2i(955, 296), Vector2i(922, 388), Vector2i(879, 476), Vector2i(828, 560), Vector2i(770, 639), Vector2i(703, 711), Vector2i(630, 776), Vector2i(551, 834), Vector2i(467, 884), Vector2i(378, 926), Vector2i(285, 959), Vector2i(190, 982), Vector2i(93, 996), Vector2i(-5, 1000), Vector2i(-103, 995), Vector2i(-200, 980), Vector2i(-296, 955), Vector2i(-388, 922), Vector2i(-476, 879), Vector2i(-560, 828), Vector2i(-639, 770), Vector2i(-711, 703), Vector2i(-776, 630), Vector2i(-834, 551), Vector2i(-884, 467), Vector2i(-926, 378), Vector2i(-959, 285), Vector2i(-982, 190), Vector2i(-996, 93), Vector2i(-1000, -5), Vector2i(-995, -103), Vector2i(-980, -200), Vector2i(-955, -296), Vector2i(-922, -388), Vector2i(-879, -476), Vector2i(-828, -560), Vector2i(-770, -639), Vector2i(-703, -711), Vector2i(-630, -776), Vector2i(-551, -834), Vector2i(-467, -884), Vector2i(-378, -926), Vector2i(-285, -959), Vector2i(-190, -982), Vector2i(-93, -996), Vector2i(5, -1000), Vector2i(103, -995), Vector2i(200, -980), Vector2i(296, -955), Vector2i(388, -922), Vector2i(476, -879), Vector2i(560, -828), Vector2i(639, -770), Vector2i(711, -703), Vector2i(776, -630), Vector2i(834, -551), Vector2i(884, -467), Vector2i(926, -378), Vector2i(959, -285), Vector2i(982, -190), Vector2i(996, -93), Vector2i(1000, 5), Vector2i(995, 103), Vector2i(980, 200)]
+
+
+func _spot_pos(t: int, k: int, unit_r: int) -> Vector2i:
+	var n := _spot_count(t)
+	var dv: Vector2i = RING64[(k * 64 / n) % 64]
+	# Distance from the center to the square footprint's edge along dv.
+	var edge := e_radius[t] * 1000 / maxi(absi(dv.x), absi(dv.y))
+	var r := edge + unit_r + 70
+	return Vector2i(e_x[t] + dv.x * r / 1000, e_y[t] + dv.y * r / 1000)
+
+
+## Claims (once) the free spot nearest the worker, then walks there.
+## Returns true while still on the way.
+func _go_to_spot(i: int, t: int) -> bool:
+	var cur: Array = work_spot.get(i, [])
+	if cur.is_empty() or int(cur[0]) != t:
+		var n := _spot_count(t)
+		var used := {}
+		for j: int in work_spot:
+			var wj: Array = work_spot[j]
+			if j != i and int(wj[0]) == t and e_alive[j] == 1:
+				used[int(wj[1])] = int(used.get(int(wj[1]), 0)) + 1
+		var best := -1
+		var best_score := 0x7FFFFFFF
+		for k in n:
+			var p := _spot_pos(t, k, e_radius[i])
+			if not map.passable_milli(p.x, p.y):
+				continue
+			var score := Fx.length(p.x - e_x[i], p.y - e_y[i]) / 10 + int(used.get(k, 0)) * 100000
+			if score < best_score:
+				best_score = score
+				best = k
+		if best < 0:
+			return false # boxed in: fall back to the nearest edge
+		cur = [t, best]
+		work_spot[i] = cur
+	var sp := _spot_pos(t, int(cur[1]), e_radius[i])
+	if Fx.length(sp.x - e_x[i], sp.y - e_y[i]) > 160:
+		if e_mv[i] == MV_NONE or e_repath[i] <= tick:
+			e_repath[i] = tick + 30
+			nav_to(i, sp.x, sp.y, 60)
+		return true
+	e_mv[i] = MV_NONE
+	return false
 
 
 ## A tree can be worked if an open tile touches it.
@@ -2033,6 +2132,8 @@ func _think_build(i: int) -> void:
 		_set_idle(i)
 		return
 	var reach := e_radius[i] + 250
+	if _go_to_spot(i, t):
+		return
 	if dist_to(t, e_x[i], e_y[i]) > reach:
 		if e_mv[i] == MV_NONE or e_repath[i] <= tick:
 			e_repath[i] = tick + 30

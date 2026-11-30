@@ -30,6 +30,7 @@ func _init() -> void:
 	_test_systems()
 	_test_hunting()
 	_test_walls()
+	_test_work_spots()
 	_test_save_load()
 	_test_determinism()
 	if not _quick:
@@ -859,3 +860,31 @@ func _test_walls() -> void:
 	check(aig >= 1, "and puts a gate in it (%d)" % aig)
 	check(w.find_enemy(1, w.e_x[ring_ids[0]], w.e_y[ring_ids[0]], 2000) == SimWorld.NO_ID or w.e_type[w.find_enemy(1, w.e_x[ring_ids[0]], w.e_y[ring_ids[0]], 2000)] != Defs.B_WALL,
 		"idle units don't auto-target walls")
+
+
+func _test_work_spots() -> void:
+	print("Work spots")
+	var w := _world(7)
+	var vills := _units_of(w, 0, Defs.U_VILLAGER)
+	var hall := w._first_hall(0)
+	var mine := -1
+	var md := 1 << 30
+	for n in w.node_ids:
+		if w.e_type[n] == Defs.N_MINE and w.dist_to(n, w.e_x[hall], w.e_y[hall]) < md:
+			md = w.dist_to(n, w.e_x[hall], w.e_y[hall])
+			mine = n
+	w.queue_command({"t": "gather", "p": 0, "u": vills, "e": mine}, w.tick)
+	_run(w, 400)
+	var spots := {}
+	var closest := 1 << 30
+	for a in vills.size():
+		var ws: Array = w.work_spot.get(vills[a], [])
+		if not ws.is_empty():
+			spots[int(ws[1])] = true
+		for b in range(a + 1, vills.size()):
+			closest = mini(closest, Fx.length(w.e_x[vills[a]] - w.e_x[vills[b]], w.e_y[vills[a]] - w.e_y[vills[b]]))
+	check(spots.size() == vills.size(), "each of %d miners takes their own spot (%d)" % [vills.size(), spots.size()])
+	check(closest > 400, "miners spread around the mine (closest pair %d milli-tiles apart)" % closest)
+	var g0 := w.players[0].res[Defs.R_GOLD]
+	_run(w, 20)
+	check(w.players[0].res[Defs.R_GOLD] - g0 >= vills.size() * 20 * 40, "all of them are mining")
