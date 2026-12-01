@@ -2224,6 +2224,15 @@ func _open_dialog(title: String, subtitle: String = "", closable: bool = true) -
 	sb.content_margin_bottom = 20 * k + bottom_inset
 	sheet.add_theme_stylebox_override("panel", sb)
 	slide.add_child(sheet)
+	if OS.get_cmdline_user_args().has("--debugwidth"):
+		get_tree().create_timer(0.6).timeout.connect(func() -> void:
+			if is_instance_valid(sheet):
+				print("DEBUGSHEET %s sheet=%d screen=%d %s" % [title, sheet.size.x, vp.x, "OVERFLOW" if sheet.size.x > vp.x + 1 else "ok"])
+				if sheet.size.x > vp.x + 1:
+					for c in sheet.find_children("*", "Control", true, false):
+						var cc := c as Control
+						if cc.get_combined_minimum_size().x > vp.x - 80:
+							print("DEBUGWIDE %d %s %s %s" % [cc.get_combined_minimum_size().x, cc.get_class(), cc.name, (cc as Label).text.substr(0, 30) if cc is Label else ""]))
 	_sheet_slide = slide
 	_sheet_dismiss = close_dialog if closable else Callable()
 	_sheet_drag0 = INF
@@ -2260,7 +2269,9 @@ func _open_dialog(title: String, subtitle: String = "", closable: bool = true) -
 	if subtitle != "":
 		var s2 := T.label(subtitle, roundi(13.5 * k), T.INK_SOFT)
 		s2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		s2.custom_minimum_size = Vector2(w - 40 * k, 0)
+		# Wraps to whatever width the sheet has (a fixed width overflowed
+		# narrow screens).
+		s2.custom_minimum_size = Vector2(minf(w - 40 * k, _sheet_avail()), 0)
 		outer.add_child(s2)
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -2386,6 +2397,31 @@ func _fit_dialog(sc: ScrollContainer, v: Control) -> void:
 	sc.custom_minimum_size = Vector2(need.x, minf(need.y, avail))
 
 
+## The width a sheet's contents have on this screen: the sheet, less its
+## margins (and a scroll bar), and the rounded-corner insets. Unlimited on
+## desktop, where dialogs are cards that size to fit.
+func _sheet_avail(scrolls: bool = false) -> float:
+	if _desktop:
+		return 100000.0
+	var k := ui_k()
+	var vp := get_viewport().get_visible_rect().size
+	var sheet_w := minf(vp.x, 500.0 * k)
+	var avail := sheet_w - (52.0 if scrolls else 37.0) * k
+	if sheet_w >= vp.x - 1.0:
+		avail -= maxf(_safe.offset_left, 0.0) + maxf(-_safe.offset_right, 0.0)
+	return avail
+
+
+## How many tiles of a given width fit across a sheet, and how wide each can
+## be (they shrink a little rather than drop a column).
+func _fit_columns(avail: float, tile: float, sep: float, most: int, least_w: float) -> Vector2:
+	var cols := most
+	while cols > 1 and cols * least_w + (cols - 1) * sep > avail:
+		cols -= 1
+	var w := minf(tile, floorf((avail - (cols - 1) * sep) / cols))
+	return Vector2(cols, w)
+
+
 func _row(v: Control, sep: int = 14) -> HBoxContainer:
 	var h := HBoxContainer.new()
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -2449,14 +2485,16 @@ func show_pause_menu(clock: String = "") -> void:
 	var res := FrontEnd.Plaque.new("Resume", k, true)
 	res.pressed.connect(close_dialog)
 	v.add_child(res)
-	var r2 := HBoxContainer.new()
-	r2.add_theme_constant_override("separation", roundi(10 * k))
-	v.add_child(r2)
 	var st := FrontEnd.Plaque.new("Settings", k, false, "settings")
 	st.small = true
 	st.pressed.connect(func() -> void: show_settings(false))
 	var rs := FrontEnd.Plaque.new("Restart", k, false, "age")
 	rs.small = true
+	# Side by side, or one above the other on a narrow screen.
+	var side := st.get_combined_minimum_size().x + rs.get_combined_minimum_size().x + 10 * k <= _sheet_avail()
+	var r2: BoxContainer = HBoxContainer.new() if side else VBoxContainer.new()
+	r2.add_theme_constant_override("separation", roundi((10 if side else 12) * k))
+	v.add_child(r2)
 	rs.pressed.connect(func() -> void:
 		close_dialog()
 		restart_pressed.emit())
@@ -2464,6 +2502,9 @@ func show_pause_menu(clock: String = "") -> void:
 		b2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		r2.add_child(b2)
 	var q := FrontEnd.Plaque.new("Save & quit to menu", k)
+	if q.get_combined_minimum_size().x > _sheet_avail():
+		q.label = "Save & quit"
+		q._size()
 	q.pressed.connect(func() -> void:
 		close_dialog()
 		quit_to_menu.emit(true))
@@ -2537,13 +2578,32 @@ func show_settings(from_menu: bool) -> void:
 		line.custom_minimum_size = Vector2(0, maxf(1.0, k * 0.75))
 		gv.add_child(line)
 		v.add_child(m)
+	var avail := _sheet_avail(true)
 	var row := func(text: String, ctl: Control) -> void:
+		var l := T.label(text, roundi(15 * k), T.INK, T.body_font())
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		var lw := l.get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1,
+			l.get_theme_font_size("font_size")).x
+		if lw + 12 * k + ctl.get_combined_minimum_size().x > avail:
+			# Too narrow for both side by side: the label goes above its control.
+			var vb := VBoxContainer.new()
+			vb.add_theme_constant_override("separation", roundi(4 * k))
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			vb.add_child(l)
+			ctl.size_flags_horizontal = Control.SIZE_SHRINK_END
+			if ctl is FrontEnd.Segment and ctl.custom_minimum_size.x > avail:
+				ctl.custom_minimum_size.x = avail # options squeeze closer
+			vb.add_child(ctl)
+			var pad := MarginContainer.new()
+			pad.add_theme_constant_override("margin_top", roundi(6 * k))
+			pad.add_theme_constant_override("margin_bottom", roundi(4 * k))
+			pad.add_child(vb)
+			v.add_child(pad)
+			return
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", roundi(12 * k))
 		h.custom_minimum_size.y = 44 * k
-		var l := T.label(text, roundi(15 * k), T.INK, T.body_font())
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		h.add_child(l)
 		ctl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -2628,6 +2688,7 @@ func show_settings(from_menu: bool) -> void:
 
 	grp.call("Updates")
 	_updates_section(v, k)
+
 	var done := FrontEnd.Plaque.new("Done", k, true)
 	done.pressed.connect(back)
 	var dm := MarginContainer.new()
@@ -2658,6 +2719,8 @@ func _updates_section(v: VBoxContainer, k: float) -> void:
 	info.alignment = BoxContainer.ALIGNMENT_CENTER
 	var ver := T.label("", roundi(15 * k), T.INK, T.body_font())
 	var msg := T.label("", roundi(13 * k), T.INK_SOFT, T.body_font())
+	# Both wrap, so the row never gets wider than a narrow screen.
+	ver.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info.add_child(ver)
 	info.add_child(msg)
@@ -2715,11 +2778,12 @@ func show_deck_builder(faction: int, keep: bool = false) -> void:
 	var v := _open_dialog("Deck  %d/%d" % [_deck_edit.size(), Defs.DECK_SIZE],
 		"%s: tap cards to add or remove them. You ship from these %d cards during a match." % [Defs.FACTIONS[faction]["name"], Defs.DECK_SIZE])
 	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = Vector2(624 if tall else 960, 640 if tall else 330)
+	var fit := _fit_columns(minf(_sheet_avail(true) - 12.0, 624.0 if tall else 960.0), 150.0, 6.0, 4 if tall else 6, 128.0)
+	sc.custom_minimum_size = Vector2(fit.x * fit.y + (fit.x - 1) * 6 + 12, 640 if tall else 330)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	v.add_child(sc)
 	var grid := GridContainer.new()
-	grid.columns = 4 if tall else 6
+	grid.columns = int(fit.x)
 	grid.add_theme_constant_override("h_separation", 6)
 	grid.add_theme_constant_override("v_separation", 6)
 	sc.add_child(grid)
@@ -2728,7 +2792,7 @@ func show_deck_builder(faction: int, keep: bool = false) -> void:
 		var card: Dictionary = Defs.CARDS[id]
 		var on := _deck_edit.has(id)
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(150, 80)
+		b.custom_minimum_size = Vector2(fit.y, 80)
 		b.focus_mode = Control.FOCUS_NONE
 		if on:
 			b.add_theme_stylebox_override("normal", T.box(T.HOVER, T.BRASS, 2, 4, 4, 6))
@@ -2762,16 +2826,17 @@ func show_deck_builder(faction: int, keep: bool = false) -> void:
 		cv.add_child(d)
 		grid.add_child(b)
 	var h := _row(v)
-	h.add_child(text_button("Default", Vector2(150, 58), func() -> void:
+	var bw := minf(150.0, floorf((_sheet_avail() - 28.0) / 3.0))
+	h.add_child(text_button("Default", Vector2(bw, 58), func() -> void:
 		_deck_edit = (Defs.FACTIONS[faction]["deck"] as Array).duplicate()
 		show_deck_builder(faction, true)))
-	var save := text_button("Save", Vector2(150, 58), func() -> void:
+	var save := text_button("Save", Vector2(bw, 58), func() -> void:
 		GameConfig.save_deck(faction, _deck_edit.duplicate())
 		toast("Deck saved")
 		show_start_menu(_menu_faction))
 	save.disabled = _deck_edit.size() != Defs.DECK_SIZE
 	h.add_child(save)
-	h.add_child(text_button("Back", Vector2(150, 58), func() -> void: show_start_menu(_menu_faction)))
+	h.add_child(text_button("Back", Vector2(bw, 58), func() -> void: show_start_menu(_menu_faction)))
 
 
 func _restore_scroll(sv: int) -> void:
@@ -2804,7 +2869,8 @@ func _card_art(card: Dictionary) -> Control:
 func show_cards(pl: SimWorld.Player) -> void:
 	var v := _open_dialog("Capital Shipment", "Choose a card - it arrives at your Town Hall shortly.")
 	var grid := GridContainer.new()
-	grid.columns = 4 if _safe.size.y > _safe.size.x else 6
+	var fit := _fit_columns(_sheet_avail(true), 150.0, 8.0, 4 if _safe.size.y > _safe.size.x else 6, 128.0)
+	grid.columns = int(fit.x)
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	v.add_child(grid)
@@ -2813,7 +2879,7 @@ func show_cards(pl: SimWorld.Player) -> void:
 		var idx := k
 		var age: int = card["age"]
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(150, 150)
+		b.custom_minimum_size = Vector2(fit.y, 150)
 		b.focus_mode = Control.FOCUS_NONE
 		b.disabled = pl.used[k] == 1 or age > pl.age
 		b.pressed.connect(func() -> void:
@@ -2862,13 +2928,25 @@ func show_ministers(next_age: int, faction: int = 0) -> void:
 	var v := _open_dialog("Advance to the %s Age" % Defs.AGE_NAMES[next_age],
 		"Cost: %s. Choose an %s - their reward arrives when the Age is reached." % [Defs.cost_text(cost), leader] if leader == "Ataman"
 		else "Cost: %s. Choose a %s - their reward arrives when the Age is reached." % [Defs.cost_text(cost), leader])
-	var h := _row(v)
 	var opts: Array = Defs.leaders(faction)[next_age]
+	# Side by side when they fit, otherwise in a grid of two.
+	var fit := _fit_columns(_sheet_avail(), 210.0, 14.0, opts.size(), 170.0)
+	var h: Container
+	if int(fit.x) >= opts.size():
+		h = _row(v)
+	else:
+		var g := GridContainer.new()
+		g.columns = int(fit.x)
+		g.add_theme_constant_override("h_separation", 14)
+		g.add_theme_constant_override("v_separation", 14)
+		g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		v.add_child(g)
+		h = g
 	for k in opts.size():
 		var m: Dictionary = opts[k]
 		var idx := k
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(210, 170)
+		b.custom_minimum_size = Vector2(fit.y, 170)
 		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(func() -> void:
 			close_dialog()
@@ -2902,7 +2980,7 @@ func show_bench_results(text: String) -> void:
 	_dialog_pauses = true
 	var l := T.label(text, roundi(14 * k), T.INK, T.body_font())
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size.x = 280 * k
+	l.custom_minimum_size.x = minf(280 * k, get_viewport().get_visible_rect().size.x - 60 * k)
 	v.add_child(l)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", roundi(10 * k))

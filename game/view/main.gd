@@ -214,7 +214,7 @@ func _on_window_resized() -> void:
 	var win := DisplayServer.window_get_size()
 	var tall := win.y > win.x
 	get_tree().root.content_scale_size = Vector2i(720, 1280) if tall else Vector2i(1280, 720)
-	get_tree().root.content_scale_factor = auto_ui_scale(win, tall) * GameConfig.ui_scale
+	get_tree().root.content_scale_factor = auto_ui_scale(win, tall) * GameConfig.ui_scale * float(_args.get("uiscale", "1"))
 	rig.set_portrait(tall)
 
 

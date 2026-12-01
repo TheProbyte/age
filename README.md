@@ -6,7 +6,14 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.15.6, ready for playtesting
+## Status: v0.15.7, ready for playtesting
+
+**v0.15.7** (an in-game update)
+- Sheets fit narrow and high-density screens: settings rows stack their label above
+  the control when needed, card grids pick their column count from the width
+  (`Hud._sheet_avail`, `_fit_columns`), subtitles and update text wrap.
+  `--layout=touch --uiscale=1.34 --debugwidth` reports any sheet wider than the screen.
+
 
 **v0.15.6: phone performance** (an in-game update)
 - Shadow stand-ins: trees, rocks and units cast shadows from low-detail twins
