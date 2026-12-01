@@ -1,23 +1,23 @@
 {
-  "version": "0.15.9",
+  "version": "0.15.10",
   "base": "0.15.1",
   "base_commit": "f5ad8f5eb2ac993811021d02f09223fb08658892",
-  "notes": "Cheaper sky and wildlife.\n\n- Cloud shadows are now worked out per vertex instead of per pixel. They look the\n  same, at a fraction of the cost on high-resolution screens.\n- Wildlife off screen is left alone until the camera comes back, and rabbits and\n  birds look for nearby soldiers through a grid instead of checking every unit on\n  the map.\n- The performance test now measures grass and flowers, weather and sky, and wildlife\n  separately.",
+  "notes": "Lighter grass and a fairer performance test.\n\n- Models no longer contain zero-area triangles (the tips of cones and the poles of\n  round shapes). They drew nothing but still cost time. Grass tufts are now 44%\n  lighter, trees 20-25% and soldiers about 8%, with no visible change.\n- Grass and flowers has a middle setting: Off, Some or Lots. Some keeps about half,\n  thinned evenly. Medium graphics now uses Some.\n- The performance test clears the battle's gun smoke before comparing settings, adds\n  Some grass, and measures your own settings both first and last. That smoke was\n  making the first comparison slower, so every other option looked better than it\n  really was.\n- Effects skip their per-frame work when there's nothing to draw.",
   "patches": {
     "android": {
-      "name": "patches/0.15.9-android.pck",
-      "size": 595828,
-      "sha256": "c24c2b6a86f9c9258c81b362dc74e3168d4b9a359a1c4ef96a044e062899276c"
+      "name": "patches/0.15.10-android.pck",
+      "size": 597172,
+      "sha256": "a19500fe1fcdb3ee865b68595e769fc9bb2044de580bd6f95cd1a87df57dd882"
     },
     "windows": {
-      "name": "patches/0.15.9-windows.pck",
-      "size": 595828,
-      "sha256": "c24c2b6a86f9c9258c81b362dc74e3168d4b9a359a1c4ef96a044e062899276c"
+      "name": "patches/0.15.10-windows.pck",
+      "size": 597172,
+      "sha256": "a19500fe1fcdb3ee865b68595e769fc9bb2044de580bd6f95cd1a87df57dd882"
     },
     "linux": {
-      "name": "patches/0.15.9-linux.pck",
-      "size": 595828,
-      "sha256": "c24c2b6a86f9c9258c81b362dc74e3168d4b9a359a1c4ef96a044e062899276c"
+      "name": "patches/0.15.10-linux.pck",
+      "size": 597172,
+      "sha256": "a19500fe1fcdb3ee865b68595e769fc9bb2044de580bd6f95cd1a87df57dd882"
     }
   },
   "full": {}
