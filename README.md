@@ -6,7 +6,12 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.15.10, ready for playtesting
+## Status: v0.15.11, ready for playtesting
+
+**v0.15.11** (an in-game update)
+- Frame cap 30 / 60 / 90 / 120 / Max (0 = the display's refresh, vsync stays on).
+- `_ambient_fx` runs on a fixed 15 Hz clock (`_fx_tick`) instead of frame counts.
+
 
 **v0.15.10** (an in-game update)
 - `MeshKit.combine` drops zero-area triangles (cone tips, sphere poles).

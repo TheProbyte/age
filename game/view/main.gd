@@ -727,7 +727,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func _adapt_quality(delta: float) -> void:
 	if _auto_drop >= 3 or not running or bench != null or _frame < 300 or hud.game_paused():
 		return
-	if Engine.get_frames_per_second() < mini(GameConfig.fps_cap, 60) * 0.85:
+	# Aim for 60 (or a lower cap); a higher cap or Max never costs graphics.
+	var target := 60 if GameConfig.fps_cap <= 0 else mini(GameConfig.fps_cap, 60)
+	if Engine.get_frames_per_second() < target * 0.85:
 		_low_fps_t += delta
 		if _low_fps_t > 8.0:
 			_low_fps_t = 0.0
@@ -741,10 +743,20 @@ func _adapt_quality(delta: float) -> void:
 var _chimney_t := 0.0
 
 
-## Chimney smoke, fires on damaged buildings, and work sounds.
+var _fx_acc := 0.0
+var _fx_tick := 0 ## counts a steady 15 per second, whatever the frame rate
+
+
+## Chimney smoke, fires on damaged buildings, and work sounds. Runs on a
+## steady 15-a-second clock, so 120 fps doesn't mean twice the smoke.
 func _ambient_fx(delta: float) -> void:
+	_fx_acc += delta
+	if _fx_acc < 1.0 / 15.0:
+		return
+	_fx_acc = minf(_fx_acc - 1.0 / 15.0, 0.2)
+	_fx_tick += 1
 	for b in world.building_ids:
-		if world.e_alive[b] == 1 and world.e_state[b] == SimWorld.BS_FOUNDATION and (b + _frame) % 20 == 0 \
+		if world.e_alive[b] == 1 and world.e_state[b] == SimWorld.BS_FOUNDATION and (b + _fx_tick) % 5 == 0 \
 				and world.e_prog[b] > 0 and fog.is_visible(world.e_x[b], world.e_y[b]):
 			# Building sites kick up a little dust while work goes on.
 			var fs: float = Defs.BUILDINGS[world.e_type[b]]["size"]
@@ -753,17 +765,17 @@ func _ambient_fx(delta: float) -> void:
 		if world.e_alive[b] == 0 or world.e_state[b] != SimWorld.BS_ACTIVE or world.e_owner[b] == Defs.GAIA:
 			continue
 		# Below half health a damaged building smokes; below a quarter it burns.
-		if world.e_hp[b] * 2 < world.e_maxhp[b] and (b + _frame) % 4 == 0 and fog.is_visible(world.e_x[b], world.e_y[b]):
+		if world.e_hp[b] * 2 < world.e_maxhp[b] and fog.is_visible(world.e_x[b], world.e_y[b]):
 			if world.e_hp[b] * 4 < world.e_maxhp[b]:
 				effects.fire(structure_view.roof_point(b), world.e_hp[b] * 8 < world.e_maxhp[b])
 			else:
 				effects.damage_smoke(structure_view.roof_point(b))
-	_chimney_t -= delta
+	_chimney_t -= 1.0 / 15.0
 	if _chimney_t > 0.0:
 		return
 	_chimney_t = 0.35
 	for b in world.building_ids:
-		if world.e_alive[b] == 0 or world.e_state[b] != SimWorld.BS_ACTIVE or (b + _frame) % 4 != 0:
+		if world.e_alive[b] == 0 or world.e_state[b] != SimWorld.BS_ACTIVE or (b + _fx_tick) % 4 != 0:
 			continue
 		if not fog.is_visible(world.e_x[b], world.e_y[b]):
 			continue

@@ -2654,7 +2654,11 @@ func show_settings(from_menu: bool) -> void:
 		GameConfig.art_style = ArtStyle.ORDER[i]
 		changed.call())
 	row.call("Art style", cy)
-	row.call("Frame cap", seg.call(["30", "60"], 1 if GameConfig.fps_cap == 60 else 0, func(i: int) -> void: GameConfig.fps_cap = [30, 60][i]))
+	# Max: as fast as the screen refreshes. Higher caps use more battery.
+	var caps := [30, 60, 90, 120, 0]
+	var ci := caps.find(GameConfig.fps_cap)
+	row.call("Frame cap", seg.call(["30", "60", "90", "120", "Max"], ci if ci >= 0 else 1, func(i: int) -> void:
+		GameConfig.fps_cap = caps[i]))
 	var steps := [0.85, 1.0, 1.15, 1.3]
 	var si := steps.find(GameConfig.ui_scale)
 	row.call("Interface size", seg.call(["S", "Auto", "L", "XL"], si if si >= 0 else 1, func(i: int) -> void:
