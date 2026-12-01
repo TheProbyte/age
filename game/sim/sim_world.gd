@@ -202,6 +202,8 @@ const FIELD_CAP := 10
 var town_halls: Array[int] = []
 ## Settlers sent to build: the gathering job to go back to afterwards.
 var work_prev: Dictionary = {} ## unit -> [task, target, tx, ty]
+## Treaty: until this tick, players can't harm each other (wildlife still can).
+var treaty_until := 0
 var node_ids: Array[int] = []
 var building_ids: Array[int] = []
 var treasure_ids: Array[int] = []
@@ -1579,6 +1581,7 @@ func find_enemy(owner: int, x: int, y: int, radius: int, units_only: bool = fals
 	var best_bd := 0x7FFFFFFF
 	if owner == Defs.GAIA:
 		return NO_ID # Gaia has no enemies (is_enemy)
+	var peace := tick < treaty_until and owner < players.size()
 	var cr := radius / (COARSE * Fx.ONE) + 1
 	var ccx := x / Fx.ONE / COARSE
 	var ccy := y / Fx.ONE / COARSE
@@ -1590,7 +1593,7 @@ func find_enemy(owner: int, x: int, y: int, radius: int, units_only: bool = fals
 				# Hot in battles: is_enemy and dist_to written out, and anything
 				# outside the search square skipped before any square root.
 				var oj := e_owner[j]
-				if oj != owner and oj != Defs.GAIA and e_hp[j] > 0:
+				if oj != owner and oj != Defs.GAIA and e_hp[j] > 0 and not (peace and oj < players.size()):
 					var dx := e_x[j] - x
 					var dy := e_y[j] - y
 					var rj := e_radius[j]
@@ -2067,6 +2070,8 @@ func _best_counter(i: int, cur: int, reach: int, mult: Dictionary) -> int:
 
 
 func _hit(attacker: int, target: int, base: int, mult: Dictionary, ranged: bool) -> void:
+	if at_peace(e_owner[attacker], e_owner[target]):
+		return
 	var tags := tags_of(target)
 	var dmg := base * Defs.mult_vs(mult, tags) / 100
 	var resist := 0
@@ -3182,6 +3187,24 @@ func _defeat(p: int) -> void:
 ## A player with no Town Hall has HALL_GRACE to raise a new one. The clock
 ## stands still while a new Town Hall is actually being built (a foundation
 ## left alone doesn't count). A player with nothing left at all is out at once.
+## New Game options, applied once before the first tick: Quick Frontier
+## starts everyone in the Colony Age with a stockpile; a Treaty keeps the
+## peace for its length.
+func apply_match_options(quick: bool, treaty_ticks: int) -> void:
+	if quick:
+		for pl in players:
+			pl.age = 2
+			pl.res[0] += 600 * Fx.ONE
+			pl.res[1] += 700 * Fx.ONE
+			pl.res[2] += 400 * Fx.ONE
+	treaty_until = tick + maxi(treaty_ticks, 0)
+
+
+## True while a Treaty keeps these two owners from fighting.
+func at_peace(a: int, b: int) -> bool:
+	return tick < treaty_until and a < players.size() and b < players.size() and a != b
+
+
 func _check_victory() -> void:
 	if game_over:
 		return

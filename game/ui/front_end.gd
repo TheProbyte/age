@@ -1,6 +1,6 @@
 class_name FrontEnd
 extends Control
-## The war-table front end: a title page and a New Campaign page drawn over a
+## The war-table front end: a title page and a New Game page drawn over a
 ## painted map on a table. It covers the whole screen (the match HUD sits
 ## hidden behind it) and only emits signals; the HUD wires them up.
 ##
@@ -11,6 +11,7 @@ signal begin(difficulty: int, faction: int)
 signal continue_game
 signal open_decks(faction: int)
 signal open_settings
+signal open_help
 
 const T := preload("res://ui/ui_theme.gd")
 const TABLE_TALL := preload("res://ui/brand/table_portrait.jpg")
@@ -151,7 +152,7 @@ func _rebuild() -> void:
 		return
 	var vp := get_viewport_rect().size
 	_tall = vp.y > vp.x
-	k = minf(vp.x / 360.0, vp.y / 780.0) if _tall else clampf(vp.y / 500.0, 1.0, 2.0)
+	k = minf(vp.x / 360.0, vp.y / 780.0) if _tall else clampf(vp.y / (640.0 if Hud.pc_layout() else 500.0), 1.0, 2.0)
 	_bg.texture = TABLE_TALL if _tall else TABLE_WIDE
 	if _content != null:
 		_content.queue_free()
@@ -204,7 +205,7 @@ func _build_title() -> void:
 	if _has_save:
 		cont = Plaque.new("Continue", k, true, "", _save_sub)
 		cont.pressed.connect(func() -> void: continue_game.emit())
-	var newc := Plaque.new("New Campaign", k, not _has_save)
+	var newc := Plaque.new("New Game", k, not _has_save)
 	newc.pressed.connect(func() -> void: show_page("new"))
 	if _tall:
 		if cont != null:
@@ -238,6 +239,10 @@ func _build_title() -> void:
 	for b: Plaque in row_btns:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		r2.add_child(b)
+	var help := Plaque.new("How to play", k, false)
+	help.small = true
+	help.pressed.connect(func() -> void: open_help.emit())
+	stack.add_child(help)
 	var ver := T.label("v%s" % GameVersion.VERSION, roundi(12.5 * k), INK_FAINT)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	stack.add_child(ver)
@@ -262,14 +267,14 @@ func _build_new() -> void:
 	var back := BackButton.new(k)
 	back.pressed.connect(func() -> void: show_page("title"))
 	head.add_child(back)
-	var ht := T.label("New Campaign", roundi(22 * k), T.INK, T.title_font())
+	var ht := T.label("New Game", roundi(22 * k), T.INK, T.title_font())
 	ht.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	ht.add_theme_constant_override("shadow_offset_y", roundi(2 * k))
 	ht.add_theme_constant_override("shadow_outline_size", roundi(4 * k))
 	head.add_child(ht)
 
 	# Begin, fixed at the bottom.
-	var start := Plaque.new("Begin Campaign", k, true)
+	var start := Plaque.new("Begin", k, true)
 	start.pressed.connect(func() -> void:
 		GameConfig.faction = faction
 		GameConfig.difficulty = difficulty
@@ -303,10 +308,15 @@ func _build_new() -> void:
 	var v: BoxContainer
 	var left: VBoxContainer
 	var right: VBoxContainer
+	var third: VBoxContainer
+	# Upright: one column. Landscape: side and land; on a wide screen the
+	# opponent gets a third column so nothing needs scrolling.
+	var wide := not _tall and card.size.x >= 1050.0 * k
 	if _tall:
 		left = _vbox()
 		sc.add_child(left)
 		right = left
+		third = left
 		v = left
 	else:
 		v = HBoxContainer.new()
@@ -316,6 +326,11 @@ func _build_new() -> void:
 		right = _vbox()
 		v.add_child(left)
 		v.add_child(right)
+		third = right
+		if wide:
+			third = _vbox()
+			v.add_child(third)
+			third.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -354,19 +369,44 @@ func _build_new() -> void:
 		GameConfig.map_size = SIZES[i]
 		GameConfig.save_settings())
 	right.add_child(seg)
-	right.add_child(_sec("Opponent"))
+	var deck := DeckRow.new(k, faction)
+	deck.pressed.connect(func() -> void: open_decks.emit(faction))
+	(left if wide else right).add_child(deck)
+	third.add_child(_sec("Opponent"))
 	var hint := T.label(OPP_HINT[difficulty], roundi(13.5 * k), T.INK_SOFT, T.body_font())
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var opp := Segment.new(k, ["Easy", "Normal", "Hard"], difficulty)
 	opp.changed.connect(func(i: int) -> void:
 		difficulty = i
 		GameConfig.difficulty = i
+		GameConfig.save_settings()
 		hint.text = OPP_HINT[i])
-	right.add_child(opp)
-	right.add_child(hint)
-	var deck := DeckRow.new(k, faction)
-	deck.pressed.connect(func() -> void: open_decks.emit(faction))
-	right.add_child(deck)
+	third.add_child(opp)
+	third.add_child(hint)
+	# Who they are and how they play, how the match starts, and a Treaty.
+	var opt := func(label: String, names: Array, sel: int, cb: Callable) -> void:
+		third.add_child(_sub(label))
+		var sg := Segment.new(k * 0.85, names, sel)
+		sg.changed.connect(func(i: int) -> void:
+			cb.call(i)
+			GameConfig.save_settings())
+		third.add_child(sg)
+	var fac_names: Array = ["Other side"]
+	for fd: Dictionary in Defs.FACTIONS:
+		fac_names.append(str(fd["name"]).split(" ")[0])
+	opt.call("Their side", fac_names, GameConfig.ai_faction + 1, func(i: int) -> void: GameConfig.ai_faction = i - 1)
+	opt.call("Their style", ["Random", "Rusher", "Boomer", "Turtle"], GameConfig.ai_style + 1,
+		func(i: int) -> void: GameConfig.ai_style = i - 1)
+	opt.call("Start", ["Standard", "Quick Frontier"], GameConfig.start_mode, func(i: int) -> void: GameConfig.start_mode = i)
+	var treaties := [0, 5, 10, 15]
+	opt.call("Treaty (no fighting)", ["None", "5 min", "10 min", "15 min"], maxi(0, treaties.find(GameConfig.treaty_min)),
+		func(i: int) -> void: GameConfig.treaty_min = treaties[i])
+
+
+## A small label above a row of choices.
+func _sub(text: String) -> Control:
+	var l := T.label(text, roundi(12.5 * k), T.INK_SOFT, T.bold_font())
+	return l
 
 
 func _vbox() -> VBoxContainer:

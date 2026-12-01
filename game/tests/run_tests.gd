@@ -680,6 +680,20 @@ func _test_everyday() -> void:
 	_run(w, 2)
 	var q: Array = w.queues[hall]
 	check(q.size() == 1 and Defs.q_count(q[0]) == 2, "a smaller group can be trained when asked for")
+	# Match options: Quick Frontier and a Treaty.
+	var w2 := _world(8)
+	var food0 := w2.players[1].res[0]
+	w2.apply_match_options(true, 300)
+	check(w2.players[0].age == 2 and w2.players[1].age == 2 and w2.players[1].res[0] > food0, "Quick Frontier starts in the Colony Age with supplies")
+	var mid := w2.map.nearest_passable(MAP_W / 2, MAP_H / 2)
+	var a := w2.add_unit(0, Defs.U_FUSILIER, mid.x * Fx.ONE, mid.y * Fx.ONE)
+	var b := w2.add_unit(1, Defs.U_FUSILIER, mid.x * Fx.ONE + 2000, mid.y * Fx.ONE)
+	check(w2.find_enemy(0, w2.e_x[a], w2.e_y[a], 5000, true) == SimWorld.NO_ID, "during a Treaty, units don't look for enemies")
+	var hp := w2.e_hp[b]
+	w2._hit(a, b, 20, {}, true)
+	check(w2.e_hp[b] == hp, "and can't hurt them")
+	_run(w2, 310)
+	check(w2.find_enemy(0, w2.e_x[a], w2.e_y[a], 5000, true) == b, "once it ends, they fight")
 
 
 func _test_frontier() -> void:

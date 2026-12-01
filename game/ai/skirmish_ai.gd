@@ -751,6 +751,9 @@ func _military(w: SimWorld) -> void:
 	var raid_at: Array = [[], [6600, 12000], [5400, 9000, 12600]][difficulty]
 	if difficulty == HARD and personality == RUSHER:
 		raid_at = [3000, 6600, 10800]
+	# A Treaty holds the peace: raids and waves wait for it to end.
+	if w.tick < w.treaty_until:
+		return
 	if raid_n < raid_at.size() and w.tick >= int(raid_at[raid_n]) and idle.size() >= 4:
 		var squad: Array[int] = []
 		for pass_i in 2:

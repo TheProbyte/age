@@ -123,7 +123,11 @@ func _ready() -> void:
 		var map := MapGen.build(mtype, size, size, map_seed) if mtype >= 0 else SimMap.generate(size, size, map_seed, biome)
 		world = SimWorld.new(map, map_seed * 7 + 3)
 		var f := GameConfig.faction
-		world.setup_skirmish(2, [f, 1 - f], [GameConfig.deck_for(f), Defs.FACTIONS[1 - f]["deck"]])
+		# The AI's side: the other one, or the one picked in New Game (mirrors allowed).
+		var af := GameConfig.ai_faction if GameConfig.ai_faction >= 0 and not GameConfig.bench else 1 - f
+		world.setup_skirmish(2, [f, af], [GameConfig.deck_for(f), Defs.FACTIONS[af]["deck"]])
+		if not GameConfig.bench and not _args.has("autostart"):
+			world.apply_match_options(GameConfig.start_mode == 1, GameConfig.treaty_min * 60 * SimWorld.TICK_RATE)
 	MAP_W = world.map.width
 	MAP_H = world.map.height
 	var map := world.map
@@ -429,7 +433,11 @@ func _start(difficulty: int, faction: int = -1) -> void:
 	GameConfig.difficulty = difficulty
 	if faction >= 0:
 		GameConfig.faction = faction
+	var want_ai := GameConfig.ai_faction if GameConfig.ai_faction >= 0 else 1 - GameConfig.faction
 	var stale := world.players[LOCAL].faction != GameConfig.faction \
+			or world.players[1].faction != want_ai \
+			or world.treaty_until != GameConfig.treaty_min * 60 * SimWorld.TICK_RATE \
+			or (world.players[LOCAL].age == 2) != (GameConfig.start_mode == 1) \
 			or world.map.width != GameConfig.map_size \
 			or (world.map.map_type >= 0 and world.map.map_type != GameConfig.map_type)
 	if stale and not _args.has("maptype") and not _args.has("size"):
@@ -447,9 +455,16 @@ func _begin(difficulty: int) -> void:
 	GameConfig.difficulty = difficulty
 	AudioManager.set_mode("match")
 	ai = SkirmishAI.new(1, world.rng.state ^ 0x5bd1e995, difficulty)
+	if GameConfig.ai_style >= 0 and not GameConfig.bench:
+		ai.personality = GameConfig.ai_style
 	running = true
 	SaveGame.delete()
+	var opp := "Your opponent plays as a %s (%s)" % [SkirmishAI.PERSONALITY_NAMES[ai.personality],
+		["Easy", "Normal", "Hard"][clampi(difficulty, 0, 2)]]
+	if world.treaty_until > world.tick:
+		opp += " · Treaty for %d minutes" % (world.treaty_until / 600)
 	hud.toast("Gather resources, build up, and destroy the enemy Town Hall!", 4.0)
+	hud.toast(opp, 5.0)
 
 
 func _restart() -> void:
@@ -577,7 +592,8 @@ func _process(delta: float) -> void:
 		_econ_t = 0.5
 		_update_econ()
 		_update_coach()
-		hud.set_clock(_clock())
+		var tl := world.treaty_until - world.tick
+		hud.set_clock(_clock() if tl <= 0 else "%s · peace %d:%02d" % [_clock(), tl / 600, (tl / 10) % 60])
 		_check_alerts()
 	_ui_t -= delta
 	if _ui_t <= 0.0:
@@ -2584,6 +2600,10 @@ const COACH_PC := [
 	["Build a House", "Select a Settler, press House (Q) and left-click a spot. Each House makes room for 10 more people."],
 	["Train Settlers", "Click your Town Hall, then Settler ×3 (Q). More Settlers means a faster economy."],
 	["Reach the Colony Age", "Gather 800 food, then advance to the Colony Age on the Town Hall. New buildings and shipments open up."],
+	["Raise an army", "Build a Barracks (A on the Settlers' card) and train five soldiers. Hover a unit's tile to see what it beats."],
+	["Ship from the Capital", "Gathering earns Renown. When the crate at the top right fills, click it (or press B) and pick a card."],
+	["Send your Pathfinder", "Press C for your hero. Clear the guards around a treasure on the map, then walk the Pathfinder onto it."],
+	["Guard the Town Hall", "If it falls you have 60 seconds to raise a new one. Ring the Town Bell when raiders come: Settlers shelter inside."],
 ]
 
 const COACH := [
@@ -2591,6 +2611,10 @@ const COACH := [
 	["Build a House", "Select a Settler and tap House in the tray. Each House makes room for 10 more people."],
 	["Train Settlers", "Tap your Town Hall, then Settler ×3. More Settlers means a faster economy."],
 	["Reach the Colony Age", "Gather 800 food, then tap Colony Age on the Town Hall. New buildings and shipments open up."],
+	["Raise an army", "Build a Barracks and train five soldiers. Muskets beat horsemen, skirmishers beat muskets, cavalry ride down skirmishers and guns."],
+	["Ship from the Capital", "Gathering earns Renown. When the crate at the top fills, tap it and pick a card - help sails in from home."],
+	["Send your Pathfinder", "Tap Pathfinder below. Clear the guards around a treasure on the map, then walk your hero onto it."],
+	["Guard the Town Hall", "If it falls you have 60 seconds to raise a new one. Ring the Town Bell when raiders come: Settlers shelter inside."],
 ]
 
 
@@ -2624,8 +2648,28 @@ func _update_coach() -> void:
 			done = pl.pop >= int(_coach_base["pop"]) + 3 or (hall >= 0 and not (world.queues.get(hall, []) as Array).is_empty())
 		3:
 			done = pl.aging_left > 0 or pl.age >= 2
+		4:
+			done = _military_count() >= 5
+		5:
+			done = pl.ships_sent >= 1
+		6:
+			done = pl.treasures >= 1
+		7:
+			# The last card just needs reading: it goes on its own after a while.
+			if not _coach_base.has("t7"):
+				_coach_base["t7"] = world.tick
+			done = world.tick - int(_coach_base["t7"]) > 250
 	if done:
 		_coach_advance()
+
+
+func _military_count() -> int:
+	var n := 0
+	for i in world.entity_count:
+		if world.e_alive[i] == 1 and world.e_owner[i] == LOCAL and world.e_kind[i] == Defs.K_UNIT \
+				and not Defs.is_villager(world.e_type[i]) and world.e_type[i] != Defs.U_PATHFINDER:
+			n += 1
+	return n
 
 
 func _coach_advance() -> void:
@@ -3424,6 +3468,8 @@ func _apply_scripted_args() -> void:
 			hud.show_pause_menu(_clock())
 		"controls":
 			hud.show_controls()
+		"howto":
+			hud.show_how_to_play()
 		"attack":
 			_alert_t = 9999.0
 			_attack_what = "Mill"

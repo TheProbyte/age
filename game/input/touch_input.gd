@@ -113,7 +113,7 @@ func _process(delta: float) -> void:
 			elif mp.y > sz.y - m:
 				v.y += 1
 	if v != Vector2.ZERO:
-		rig.pan_world(rig.screen_dir_to_world(v.normalized()) * rig.zoom * delta)
+		rig.pan_world(rig.screen_dir_to_world(v.normalized()) * rig.zoom * delta * GameConfig.pan_speed)
 
 
 func _input(event: InputEvent) -> void:

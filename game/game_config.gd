@@ -11,6 +11,13 @@ static var map_type := 0 ## MapGen type chosen in New Campaign
 static var map_size := 144
 static var resume := false
 static var bench := false ## the next match is the performance test
+## Match options (New Game): the AI's side (-1 = the other one), its style
+## (-1 random, else SkirmishAI.RUSHER / BOOMER / TURTLE), how the match starts
+## (0 standard, 1 Quick Frontier) and a Treaty (minutes with no fighting).
+static var ai_faction := -1
+static var ai_style := -1
+static var start_mode := 0
+static var treaty_min := 0
 ## Saved decks per faction (Array of card ids); empty = default deck.
 static var decks: Dictionary = {}
 ## Settings (persisted in user://settings.cfg).
@@ -39,6 +46,11 @@ static var show_fps := false
 static var coach_done := false ## first-match step cards dismissed or finished
 static var size_check := false ## debug: outline touch targets with their size in mm
 ## PC display: 0 windowed, 1 borderless (fills the screen), 2 fullscreen.
+## Accessibility: blue against amber instead of blue against red; health
+## bars over every unit, not just hurt or selected ones; camera pan speed.
+static var team_contrast := false
+static var bars_always := false
+static var pan_speed := 1.0
 static var window_mode := 0
 static var vsync := true
 static var window_rect := Rect2i() ## last windowed size and position (empty = default)
@@ -83,7 +95,15 @@ static func load_all() -> void:
 		biome = int(cfg.get_value("game", "biome", biome))
 		map_size = int(cfg.get_value("game", "map_size", map_size))
 		map_type = clampi(int(cfg.get_value("game", "map_type", map_type)), 0, MapGen.COUNT - 1)
+		ai_faction = clampi(int(cfg.get_value("game", "ai_faction", ai_faction)), -1, 1)
+		ai_style = clampi(int(cfg.get_value("game", "ai_style", ai_style)), -1, 2)
+		start_mode = clampi(int(cfg.get_value("game", "start_mode", start_mode)), 0, 1)
+		treaty_min = clampi(int(cfg.get_value("game", "treaty_min", treaty_min)), 0, 20)
+		difficulty = clampi(int(cfg.get_value("game", "difficulty", difficulty)), 0, 2)
 		window_mode = clampi(int(cfg.get_value("display", "window_mode", window_mode)), 0, 2)
+		team_contrast = bool(cfg.get_value("video", "team_contrast", team_contrast))
+		bars_always = bool(cfg.get_value("video", "bars_always", bars_always))
+		pan_speed = clampf(float(cfg.get_value("input", "pan_speed", pan_speed)), 0.4, 2.0)
 		vsync = bool(cfg.get_value("display", "vsync", vsync))
 		window_rect = cfg.get_value("display", "window_rect", window_rect)
 	elif OS.has_feature("pc") and not OS.has_feature("mobile"):
@@ -125,7 +145,15 @@ static func save_settings() -> void:
 	cfg.set_value("game", "biome", biome)
 	cfg.set_value("game", "map_size", map_size)
 	cfg.set_value("game", "map_type", map_type)
+	cfg.set_value("game", "ai_faction", ai_faction)
+	cfg.set_value("game", "ai_style", ai_style)
+	cfg.set_value("game", "start_mode", start_mode)
+	cfg.set_value("game", "treaty_min", treaty_min)
+	cfg.set_value("game", "difficulty", difficulty)
 	cfg.set_value("display", "window_mode", window_mode)
+	cfg.set_value("video", "team_contrast", team_contrast)
+	cfg.set_value("video", "bars_always", bars_always)
+	cfg.set_value("input", "pan_speed", pan_speed)
 	cfg.set_value("display", "vsync", vsync)
 	cfg.set_value("display", "window_rect", window_rect)
 	cfg.save(SETTINGS_PATH)

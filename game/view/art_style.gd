@@ -76,9 +76,14 @@ static func grade_palette(c: Color) -> Color:
 	return Color(out.r * t.r, out.g * t.g, out.b * t.b, c.a)
 
 
+## High-contrast teams (Settings): told apart by everyone, red-green colour
+## blindness included.
+const CONTRAST_TEAMS := ["2f6fe4", "f2a516", "e8e8e8", "8a3fd1"]
+
+
 static func team_colors() -> Array[Color]:
 	var out: Array[Color] = []
-	for h in get_style()["teams"]:
+	for h in (CONTRAST_TEAMS if GameConfig.team_contrast else get_style()["teams"]):
 		out.append(Color(str(h)))
 	return out
 

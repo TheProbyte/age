@@ -537,7 +537,7 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 				# A chevron above the health bar, not a ring on the ground.
 				_put_ring(mark_buf, marks, p + Vector3(0, 2.0 if rad > 0.4 else 1.75, 0), 0.62 if rad > 0.4 else 0.52, _team_ring(w.e_owner[i]))
 				marks += 1
-			if sel or w.e_hp[i] < w.e_maxhp[i]:
+			if sel or w.e_hp[i] < w.e_maxhp[i] or (GameConfig.bars_always and w.e_owner[i] < 4):
 				_put_bar(bar_buf, bars, p + Vector3(0, 1.45 if rad > 0.4 else 1.25, 0), 0.7 if rad > 0.4 else 0.55,
 					float(w.e_hp[i]) / float(w.e_maxhp[i]), 0.0)
 				bars += 1

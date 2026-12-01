@@ -2754,6 +2754,7 @@ func show_start_menu(faction: int = 0, page: String = "") -> void:
 		_menu_faction = f
 		show_deck_builder(f))
 	_front.open_settings.connect(func() -> void: show_settings(true))
+	_front.open_help.connect(func() -> void: show_how_to_play())
 
 
 func front_end_open() -> bool:
@@ -2805,6 +2806,10 @@ func show_pause_menu(clock: String = "") -> void:
 		qd.small = true
 		qd.pressed.connect(func() -> void: quit_desktop.emit())
 		v.add_child(qd)
+	var htp := TextLink.new(k, "How to play")
+	htp.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	htp.pressed.connect(func() -> void: show_how_to_play())
+	v.add_child(htp)
 	var rg := TextLink.new(k, "Resign")
 	rg.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	rg.pressed.connect(func() -> void:
@@ -2833,6 +2838,43 @@ const CONTROLS := [
 	["Menu", "Esc, P, Pause or F10 (pauses the match)"],
 	["Fullscreen", "F11 or Alt+Enter"],
 ]
+
+
+const HOW_TO_PLAY := [
+	["The goal", "Destroy the enemy Town Hall. Lose yours and you have 60 seconds to raise a new one, or the match is lost."],
+	["Economy", "Settlers gather food (hunts, berries, then Mills), wood (trees) and gold (mines, then Plantations). Houses make room for more people. Keep your Town Hall training Settlers."],
+	["Ages", "Advance on the Town Hall: the Colony Age opens Stables, Markets and more shipments, the Citadel Age guns, Well Towers and the Aether Surge. Each Age-up lets you choose a Minister's reward."],
+	["Counters", "Line infantry beat cavalry; skirmishers beat infantry; heavy cavalry ride down skirmishers and guns; pikes stop cavalry and break buildings; field guns blast infantry; long guns hunt guns. Your troops aim at what they counter best."],
+	["Shipments", "Gathering, treasures and age-ups earn Renown. When the crate fills, pick a card from your deck: Settlers, troops or supplies arrive at the Town Hall."],
+	["Pathfinder", "Your hero scouts, claims treasures (clear the guards first) and builds Trading Lodges and Rail Stations. Knocked out instead of killed: a friendly unit revives them."],
+	["The frontier", "Trading Lodges beside native villages ally a tribe; Rail Stations earn gold and Renown from every caravan; Well Towers draw Aether."],
+	["Defence", "Outposts and walls slow raids. Ring the Town Bell to shelter nearby Settlers: the Town Hall shoots harder for each one."],
+]
+const HOW_TOUCH := ["Touch", "Tap to select, tap the map to give an order. Drag to look around, pinch to zoom, twist to turn. Long-press for details and attack-move. Double-tap selects every unit of a type."]
+
+
+## How the game works, in one scrollable sheet (title page and pause menu).
+func show_how_to_play() -> void:
+	var k := ui_k()
+	var v := _open_dialog("How to play", "", true)
+	var rows: Array = HOW_TO_PLAY.duplicate()
+	if not _desktop:
+		rows.append(HOW_TOUCH)
+	for row: Array in rows:
+		v.add_child(T.label(str(row[0]), roundi(15 * k), T.INK, T.title_font()))
+		var d := T.label(str(row[1]), roundi(13.5 * k), T.INK_SOFT)
+		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		d.custom_minimum_size.x = minf(560.0 * k, _sheet_avail() - 8)
+		v.add_child(d)
+	if _desktop:
+		var keys := FrontEnd.Plaque.new("Keyboard and mouse (F1)", k)
+		keys.small = true
+		keys.pressed.connect(func() -> void: show_controls())
+		v.add_child(keys)
+	var done := FrontEnd.Plaque.new("Done", k, true)
+	done.pressed.connect(close_dialog)
+	v.add_child(done)
+	_dialog_primary = done
 
 
 ## PC: every mouse button and key in one sheet (F1).
@@ -2900,7 +2942,26 @@ func show_settings(from_menu: bool) -> void:
 	var changed := func() -> void:
 		GameConfig.save_settings()
 		settings_changed.emit()
+	# PC: two columns (Display on the left; Sound, Controls and Updates on the
+	# right) so the card fits the screen instead of scrolling.
+	var cur: Array = [v]
+	var col1: VBoxContainer = null
+	var col2: VBoxContainer = null
+	if _desktop:
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", roundi(28 * k))
+		v.add_child(hb)
+		var c1 := VBoxContainer.new()
+		col2 = VBoxContainer.new()
+		for c: VBoxContainer in [c1, col2]:
+			c.add_theme_constant_override("separation", roundi(4 * k))
+			c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			hb.add_child(c)
+		cur[0] = c1
+		col1 = c1
 	var grp := func(text: String) -> void:
+		if col2 != null:
+			cur[0] = col2 if text in ["Screen", "Updates"] else col1
 		var m := MarginContainer.new()
 		m.add_theme_constant_override("margin_top", roundi(8 * k))
 		var gv := VBoxContainer.new()
@@ -2911,7 +2972,7 @@ func show_settings(from_menu: bool) -> void:
 		line.color = Color("3a2c1c")
 		line.custom_minimum_size = Vector2(0, maxf(1.0, k * 0.75))
 		gv.add_child(line)
-		v.add_child(m)
+		(cur[0] as Container).add_child(m)
 	var avail := _sheet_avail(true)
 	var row := func(text: String, ctl: Control) -> void:
 		var l := T.label(text, roundi(15 * k), T.INK, T.body_font())
@@ -2932,7 +2993,7 @@ func show_settings(from_menu: bool) -> void:
 			pad.add_theme_constant_override("margin_top", roundi(6 * k))
 			pad.add_theme_constant_override("margin_bottom", roundi(4 * k))
 			pad.add_child(vb)
-			v.add_child(pad)
+			(cur[0] as Container).add_child(pad)
 			return
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", roundi(12 * k))
@@ -2944,7 +3005,7 @@ func show_settings(from_menu: bool) -> void:
 		h.add_child(l)
 		ctl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		h.add_child(ctl)
-		v.add_child(h)
+		(cur[0] as Container).add_child(h)
 	var seg := func(opts: Array, sel: int, cb: Callable) -> Control:
 		var sg := FrontEnd.Segment.new(k, opts, sel)
 		sg.custom_minimum_size.y = 36 * k
@@ -2989,6 +3050,8 @@ func show_settings(from_menu: bool) -> void:
 	cy.changed.connect(func(i: int) -> void:
 		GameConfig.art_style = ArtStyle.ORDER[i]
 		changed.call())
+	if _desktop:
+		grp.call("Screen")
 	row.call("Art style", cy)
 	# Max: as fast as the screen refreshes. Higher caps use more battery.
 	var caps := [30, 60, 90, 120, 0]
@@ -3016,6 +3079,11 @@ func show_settings(from_menu: bool) -> void:
 		row.call("Interface size", seg.call(["S", "Auto", "L", "XL"], si if si >= 0 else 1, func(i: int) -> void:
 			GameConfig.ui_scale = steps[i]))
 	row.call("Show FPS", tog.call(GameConfig.show_fps, func(o: bool) -> void: GameConfig.show_fps = o))
+	row.call("Team colours", seg.call(["Standard", "High contrast"], 1 if GameConfig.team_contrast else 0, func(i: int) -> void:
+		GameConfig.team_contrast = i == 1
+		toast("Team colours change from the next match")))
+	row.call("Health bars", seg.call(["When hurt", "Always"], 1 if GameConfig.bars_always else 0, func(i: int) -> void:
+		GameConfig.bars_always = i == 1))
 	if _desktop:
 		var wcy := FrontEnd.Cycle.new(k, ["Windowed", "Borderless", "Fullscreen"], GameConfig.window_mode)
 		wcy.changed.connect(func(i: int) -> void:
@@ -3056,6 +3124,18 @@ func show_settings(from_menu: bool) -> void:
 			GameConfig.tap_ground_moves = i == 0))
 	row.call("Settlers after a job", seg.call(["Deselect", "Stay"], 0 if GameConfig.deselect_after_job else 1, func(i: int) -> void:
 		GameConfig.deselect_after_job = i == 0))
+	var speeds := [0.6, 1.0, 1.5]
+	var spi := 1
+	for j in speeds.size():
+		if absf(speeds[j] - GameConfig.pan_speed) < 0.05:
+			spi = j
+	row.call("Camera speed", seg.call(["Slow", "Normal", "Fast"], spi, func(i: int) -> void:
+		GameConfig.pan_speed = speeds[i]))
+	var again := text_button("Show again", Vector2(150 * k / 1.2, 34 * k), func() -> void:
+		GameConfig.coach_done = false
+		GameConfig.save_settings()
+		toast("The first steps will guide you again"), roundi(14 * k))
+	row.call("First steps", again)
 	if _desktop:
 		var keys := text_button("Show keys (F1)", Vector2(200 * k / 1.2, 34 * k), func() -> void: show_controls(), roundi(14 * k))
 		row.call("Keyboard and mouse", keys)
@@ -3064,7 +3144,7 @@ func show_settings(from_menu: bool) -> void:
 		row.call("Touch size check", tog.call(GameConfig.size_check, func(o: bool) -> void: GameConfig.size_check = o))
 
 	grp.call("Updates")
-	_updates_section(v, k)
+	_updates_section(cur[0], k)
 
 	var done := FrontEnd.Plaque.new("Done", k, true)
 	done.pressed.connect(back)
