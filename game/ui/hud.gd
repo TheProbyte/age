@@ -2605,6 +2605,8 @@ func show_settings(from_menu: bool) -> void:
 		h.custom_minimum_size.y = 44 * k
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		if _desktop:
+			l.custom_minimum_size.x = lw # the card grows to fit every label
 		h.add_child(l)
 		ctl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		h.add_child(ctl)
