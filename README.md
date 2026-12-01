@@ -6,7 +6,18 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.16.0, ready for playtesting
+## Status: v0.16.1, ready for playtesting
+
+**v0.16.1** (an in-game update) - Stages F and G of `docs/gameplay-desktop-plan.md`:
+- Sim: `demolish` command (foundations refunded), `SimWorld.work_prev` (builders go
+  back to their gathering job), partial training groups (`"part": 1`), Quick Frontier
+  and Treaty (`apply_match_options`, `treaty_until`, `at_peace`).
+- New Game options (`GameConfig.ai_faction`, `ai_style`, `start_mode`, `treaty_min`),
+  three columns on PC; `Hud.show_how_to_play`; eight first-match steps (`COACH`).
+- HUD: minimap clock, housed / idle Town Hall / spent mine reminders, live resource
+  pop-over, end-screen comparison table and rematch.
+- Accessibility: `GameConfig.team_contrast`, `bars_always`, `pan_speed`.
+
 
 **v0.16.0** (an in-game update) - the first part of the gameplay and PC plan
 (`docs/gameplay-desktop-plan.md`, Stages A-E):

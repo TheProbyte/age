@@ -7,9 +7,15 @@ Two independent reviews were run on v0.15.12. The full reports are in `docs/revi
 The test scripts are in `docs/reviews/scripts/`, so the balance numbers can be measured again after each change. Each stage below ships as its own in-game update, with tests and screenshots.
 
 Progress: **Stages A and B shipped in v0.16.0**, with most of C, D and E (the PC
-scale, panel, tooltips, mouse and keyboard, Quit and window settings). Still open
-there: New Campaign in three columns and Settings in two (D22, D23, done with
-Stage G's new match options), key rebinding. Stages F and G are next.
+scale, panel, tooltips, mouse and keyboard, Quit and window settings). **Stages F
+and G shipped in v0.16.1**, with New Game in three columns and Settings in two (D22,
+D23). Still open:
+- Hard against Normal is about even in AI-vs-AI tests (it used to lose); Hard still
+  needs a clearer edge.
+- A scripted tutorial map (the eight first-match steps and How to play stand in for
+  it), patrol, formation per group, five groups on touch, key rebinding, a faint
+  minimap outline before exploring.
+- "Later" items as listed.
 
 ## The short version
 
