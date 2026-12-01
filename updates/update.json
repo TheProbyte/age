@@ -1,23 +1,23 @@
 {
-  "version": "0.15.8",
+  "version": "0.15.9",
   "base": "0.15.1",
   "base_commit": "f5ad8f5eb2ac993811021d02f09223fb08658892",
-  "notes": "Smoother big battles, and a fuller performance test.\n\n- Soldiers use their simpler models unless you zoom in close. At normal zoom they\n  look the same, and a full battle draws far fewer triangles.\n- Units off screen are skipped when drawing.\n- The enemy's planning and the fog of war now run on the frames between game steps,\n  so frames that do a game step have less extra work.\n- Target searching in battles is quicker. The game plays out exactly as before.\n- If the frame rate stays below about 51 fps, the game now lowers graphics a notch\n  (it used to wait until about 40 fps).\n- The performance test now times the live battle, then pauses it and redraws the\n  same scene with one graphics option changed at a time: 85% and 70% resolution,\n  simple and no shadows, smooth edges off, and no grass, weather or wildlife. That\n  shows which options help most on your phone. It takes about half a minute.",
+  "notes": "Cheaper sky and wildlife.\n\n- Cloud shadows are now worked out per vertex instead of per pixel. They look the\n  same, at a fraction of the cost on high-resolution screens.\n- Wildlife off screen is left alone until the camera comes back, and rabbits and\n  birds look for nearby soldiers through a grid instead of checking every unit on\n  the map.\n- The performance test now measures grass and flowers, weather and sky, and wildlife\n  separately.",
   "patches": {
     "android": {
-      "name": "patches/0.15.8-android.pck",
-      "size": 584148,
-      "sha256": "a12ec915d508cfb7c2dac66506810efdf0af47169f55a91bc49bd3cd06afb3fd"
+      "name": "patches/0.15.9-android.pck",
+      "size": 595828,
+      "sha256": "c24c2b6a86f9c9258c81b362dc74e3168d4b9a359a1c4ef96a044e062899276c"
     },
     "windows": {
-      "name": "patches/0.15.8-windows.pck",
-      "size": 584148,
-      "sha256": "a12ec915d508cfb7c2dac66506810efdf0af47169f55a91bc49bd3cd06afb3fd"
+      "name": "patches/0.15.9-windows.pck",
+      "size": 595828,
+      "sha256": "c24c2b6a86f9c9258c81b362dc74e3168d4b9a359a1c4ef96a044e062899276c"
     },
     "linux": {
-      "name": "patches/0.15.8-linux.pck",
-      "size": 584148,
-      "sha256": "a12ec915d508cfb7c2dac66506810efdf0af47169f55a91bc49bd3cd06afb3fd"
+      "name": "patches/0.15.9-linux.pck",
+      "size": 595828,
+      "sha256": "c24c2b6a86f9c9258c81b362dc74e3168d4b9a359a1c4ef96a044e062899276c"
     }
   },
   "full": {}
