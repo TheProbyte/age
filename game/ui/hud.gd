@@ -17,6 +17,8 @@ signal command_long(action: String, arg: int)
 signal group_pressed(idx: int)
 signal group_assign(idx: int)
 signal settings_changed
+## The player asked for the performance test (from Settings).
+signal bench_requested
 signal continue_pressed
 signal quit_to_menu(save: bool)
 signal coach_next
@@ -2562,7 +2564,25 @@ func show_settings(from_menu: bool) -> void:
 		return tg
 
 	grp.call("Display")
-	row.call("Graphics", seg.call(["Low", "Med", "High"], GameConfig.quality, func(i: int) -> void: GameConfig.quality = i))
+	row.call("Graphics", seg.call(["Low", "Med", "High"], GameConfig.quality, func(i: int) -> void:
+		GameConfig.apply_preset(i)
+		# Show the details the preset just set.
+		show_settings.call_deferred(from_menu)))
+	var scales := [0.7, 0.85, 1.0]
+	var rs := scales.find(GameConfig.render_scale)
+	row.call("3D resolution", seg.call(["70%", "85%", "100%"], rs if rs >= 0 else 2, func(i: int) -> void:
+		GameConfig.render_scale = scales[i]))
+	row.call("Shadows", seg.call(["Off", "Simple", "Soft"], GameConfig.shadows, func(i: int) -> void: GameConfig.shadows = i))
+	row.call("Smooth edges", tog.call(GameConfig.antialias, func(o: bool) -> void: GameConfig.antialias = o))
+	row.call("Grass and flowers", tog.call(GameConfig.ground_cover, func(o: bool) -> void: GameConfig.ground_cover = o))
+	row.call("Weather and sky", tog.call(GameConfig.weather, func(o: bool) -> void: GameConfig.weather = o))
+	row.call("Wildlife", tog.call(GameConfig.wildlife, func(o: bool) -> void: GameConfig.wildlife = o))
+	var test := FrontEnd.Plaque.new("Run", k, false)
+	test.small = true
+	test.pressed.connect(func() -> void:
+		close_dialog()
+		bench_requested.emit())
+	row.call("Performance test", test)
 	var names: Array = []
 	for id in ArtStyle.ORDER:
 		names.append(ArtStyle.PRESETS[id]["name"])
@@ -2875,6 +2895,28 @@ func show_ministers(next_age: int, faction: int = 0) -> void:
 ## The end of a match: a ribbon and wax seal over the field, four stats and
 ## two clear choices. `stats` holds time, kills, gathered, losses and the
 ## enemy's name.
+## The performance test's results, to read or copy; Done goes to the title.
+func show_bench_results(text: String) -> void:
+	var k := ui_k()
+	var v := _open_dialog("Performance test", "Two full armies in the rain", false)
+	_dialog_pauses = true
+	var l := T.label(text, roundi(14 * k), T.INK, T.body_font())
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 280 * k
+	v.add_child(l)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", roundi(10 * k))
+	var copy := FrontEnd.Plaque.new("Copy", k, false)
+	copy.pressed.connect(func() -> void:
+		DisplayServer.clipboard_set(text)
+		toast("Copied"))
+	row.add_child(copy)
+	var done := FrontEnd.Plaque.new("Done", k, true)
+	done.pressed.connect(func() -> void: quit_to_menu.emit(false))
+	row.add_child(done)
+	v.add_child(row)
+
+
 func show_game_over(won: bool, stats: Dictionary) -> void:
 	close_dialog()
 	var k := ui_k()

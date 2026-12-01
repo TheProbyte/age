@@ -53,6 +53,42 @@ static var anim_class := 0
 ## id and pivot (where the limb rotates around the X axis) are stored in UV/UV2
 ## so the unit shader can animate limbs without skeletons. `looks` is a bit mask
 ## of the Settler looks (0-7) that show the part; 0 shows it on every look.
+## Building low-detail models (shadow stand-ins and far-zoom models): small
+## parts are left out and round parts get fewer sides.
+static var lite := false
+## Build only this Settler look (0-7) plus the shared parts; -1 = every look.
+static var only_look := -1
+
+
+static var _lite_min := 0.07
+
+
+## Builds a model in low detail, leaving out parts smaller than min_size
+## (meters across).
+static func lite_of(build: Callable, min_size: float = 0.07) -> ArrayMesh:
+	lite = true
+	_lite_min = min_size
+	var m: ArrayMesh = build.call()
+	lite = false
+	return m
+
+
+## Lowers a primitive's detail in place; false if it's too small to keep.
+static func _simplify(pm: PrimitiveMesh, xf: Transform3D) -> bool:
+	var bb := xf * pm.get_aabb()
+	if maxf(bb.size.x, maxf(bb.size.y, bb.size.z)) < _lite_min:
+		return false
+	if pm is SphereMesh:
+		var sm := pm as SphereMesh
+		sm.radial_segments = maxi(4, sm.radial_segments / 2 + 1)
+		sm.rings = 2
+	elif pm is CylinderMesh:
+		var cm := pm as CylinderMesh
+		cm.radial_segments = maxi(3, cm.radial_segments / 2 + 1)
+		cm.cap_bottom = false
+	return true
+
+
 static func combine(parts: Array) -> ArrayMesh:
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
@@ -69,6 +105,10 @@ static func combine(parts: Array) -> ArrayMesh:
 		var tool: int = int(part[5]) if part.size() > 5 else 0
 		# Looks (bits 0-7) the part belongs to; 0 = every look.
 		var looks: int = int(part[6]) if part.size() > 6 else 0
+		if only_look >= 0 and looks != 0 and ((looks >> only_look) & 1) == 0:
+			continue
+		if lite and not _simplify(pm, xf):
+			continue
 		var packed := float(anim_class + 10 * tool + (100 if v2 else 0) + 1000 * looks)
 		if grading and col.a > 0.99:
 			col = ArtStyle.grade_palette(col)

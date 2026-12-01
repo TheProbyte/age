@@ -5,7 +5,12 @@ extends Node3D
 
 var map: SimMap
 var _tree_mm: Array[MultiMesh] = []
+## Low-detail twins of _tree_mm that only cast the trees' shadows.
+var _tree_shadow_mm: Array[MultiMesh] = []
 var _tree_slot: Dictionary = {} ## tile index -> [index into _tree_mm, instance]
+## [MultiMeshInstance3D, full mesh, low-detail mesh] swapped by zoom.
+var _lod: Array = []
+var _far := false
 
 
 func build(p_map: SimMap, seed_value: int) -> void:
@@ -118,10 +123,10 @@ func _animate_trees(delta: float) -> void:
 		var t: float = sh[3]
 		var base: Transform3D = sh[2]
 		if t > 0.45:
-			_tree_mm[sh[0]].set_instance_transform(sh[1], base)
+			_tree_set(sh[0], sh[1], base)
 			continue
 		var wob := sin(t * 38.0) * 0.07 * (1.0 - t / 0.45)
-		_tree_mm[sh[0]].set_instance_transform(sh[1], Transform3D(Basis(Vector3.RIGHT, wob) * base.basis, base.origin))
+		_tree_set(sh[0], sh[1], Transform3D(Basis(Vector3.RIGHT, wob) * base.basis, base.origin))
 		keep.append(sh)
 	_shaking = keep
 	var keep2: Array = []
@@ -135,7 +140,7 @@ func _animate_trees(delta: float) -> void:
 		var xf := Transform3D(Basis(f[4], ang) * base2.basis, base2.origin - Vector3(0, sink, 0))
 		if t2 > 3.0:
 			xf = Transform3D(Basis().scaled(Vector3(0.001, 0.001, 0.001)), base2.origin)
-		_tree_mm[f[0]].set_instance_transform(f[1], xf)
+		_tree_set(f[0], f[1], xf)
 		if t2 <= 3.0:
 			keep2.append(f)
 	_falling = keep2
@@ -146,10 +151,31 @@ func hide_tree(x: int, y: int) -> void:
 	if not _tree_slot.has(key):
 		return
 	var slot: Array = _tree_slot[key]
-	var mm := _tree_mm[slot[0]]
-	var xf := mm.get_instance_transform(slot[1])
-	mm.set_instance_transform(slot[1], Transform3D(Basis().scaled(Vector3(0.001, 0.001, 0.001)), xf.origin))
+	var xf := _tree_mm[slot[0]].get_instance_transform(slot[1])
+	_tree_set(slot[0], slot[1], Transform3D(Basis().scaled(Vector3(0.001, 0.001, 0.001)), xf.origin))
 	_tree_slot.erase(key)
+
+
+## Moves one tree (and its shadow).
+func _tree_set(k: int, i: int, xf: Transform3D) -> void:
+	_tree_mm[k].set_instance_transform(i, xf)
+	if k < _tree_shadow_mm.size() and _tree_shadow_mm[k] != null:
+		_tree_shadow_mm[k].set_instance_transform(i, xf)
+
+
+## Zoomed far out, trees and rocks switch to their low-detail models and the
+## smallest ground cover is left out.
+func set_far(far: bool) -> void:
+	if far == _far:
+		return
+	_far = far
+	for e: Array in _lod:
+		var mmi := e[0] as MultiMeshInstance3D
+		if is_instance_valid(mmi):
+			mmi.multimesh.mesh = e[2] if far else e[1]
+	for d in _decor:
+		if is_instance_valid(d):
+			d.visible = _decor_on and not far
 
 
 func _build_ground(seed_value: int) -> void:
@@ -688,6 +714,8 @@ func _build_scenery(seed_value: int) -> void:
 	for v in variants.size():
 		var mesh := _tree_mesh(variants[v])
 		mesh.surface_set_material(0, mat)
+		var lite := MeshKit.lite_of(func() -> ArrayMesh: return _tree_mesh(variants[v]), 0.58)
+		lite.surface_set_material(0, mat)
 		# One MultiMesh per map chunk; a tree's slot is [multimesh, instance].
 		var buckets := {}
 		for e: Array in tree_xf[v]:
@@ -702,10 +730,17 @@ func _build_scenery(seed_value: int) -> void:
 			for j in entries.size():
 				xfs.append(entries[j][0])
 				_tree_slot[int(entries[j][1])] = [_tree_mm.size(), j]
-			_tree_mm.append(_add_multimesh(mesh, xfs))
+			var mm := _add_multimesh(mesh, xfs)
+			var mmi := get_child(get_child_count() - 1) as MultiMeshInstance3D
+			_tree_mm.append(mm)
+			_tree_shadow_mm.append(_shadow_twin(mmi, lite))
+			_lod.append([mmi, mesh, lite])
 	var rmesh := MeshKit.rock()
 	rmesh.surface_set_material(0, mat)
-	_add_chunked(rmesh, rock_xf)
+	var rlite := MeshKit.lite_of(func() -> ArrayMesh: return MeshKit.rock(), 0.2)
+	rlite.surface_set_material(0, mat)
+	for mmi in _add_chunked(rmesh, rock_xf):
+		_shadow_twin(mmi, rlite)
 	_build_decor(rng, mat)
 	_build_props(rng, mat)
 	_build_ford_stones(mat)
@@ -1032,12 +1067,16 @@ func _build_decor(rng: RandomNumberGenerator, mat: Material) -> void:
 var _decor: Array[Node3D] = []
 
 
+var _decor_on := true
+
+
 func set_decor_visible(on: bool) -> void:
+	_decor_on = on
 	for d in _decor:
-		d.visible = on
+		d.visible = on and not _far
 
 
-const CHUNK := 24 ## tiles per side of a scenery chunk
+const CHUNK := 16 ## tiles per side of a scenery chunk
 
 
 ## Adds instances split into map chunks, one MultiMeshInstance3D each, so the
@@ -1059,6 +1098,24 @@ func _add_chunked(mesh: Mesh, xfs: Array, shadows: bool = true, decor: bool = fa
 			_decor.append(mmi)
 		out.append(mmi)
 	return out
+
+
+## Moves a scenery multimesh's shadow onto a low-detail twin that only casts
+## shadows, so the shadow pass draws far fewer triangles. Returns the twin.
+func _shadow_twin(mmi: MultiMeshInstance3D, lite: Mesh) -> MultiMesh:
+	var src := mmi.multimesh
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = lite
+	mm.instance_count = src.instance_count
+	for i in src.instance_count:
+		mm.set_instance_transform(i, src.get_instance_transform(i))
+	var twin := MultiMeshInstance3D.new()
+	twin.multimesh = mm
+	twin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	add_child(twin)
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mm
 
 
 func _add_multimesh(mesh: Mesh, xfs: Array) -> MultiMesh:

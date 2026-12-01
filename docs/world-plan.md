@@ -14,7 +14,7 @@ Each stage ships as its own update, with screenshots and tests.
 Progress: **Stage 1 shipped in v0.13.0-v0.14.0; Stage 2 in v0.15.0.** Stage 3 is under
 way: rebuilt animals shipped in v0.15.2, settler variety in v0.15.3, architecture by
 faction and Age with damage states in v0.15.4. Stage 4 (animation and atmosphere)
-shipped in v0.15.5.
+shipped in v0.15.5, Stage 5 (phone performance) in v0.15.6.
 
 ### 1a. Simulation (deterministic, tested) - done
 - A height grid (integer levels 0–3) alongside the tile grid.
@@ -80,4 +80,7 @@ Top-down previews of every map type are rendered for approval before 1c is built
 
 ## Stage 5: Phone performance
 - Simpler distant models, flat stand-ins for far trees, per-detail quality settings.
+  - done (v0.15.6): low-detail models when zoomed far out, low-detail shadow
+    stand-ins, per-look Settler batches, per-detail settings, 3D resolution.
 - Target: a steady 60 fps on a Pixel 10 Pro XL with two full armies on screen.
+  - Settings > Performance test measures it on the phone.

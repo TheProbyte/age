@@ -64,14 +64,16 @@ static func fern(col: Color) -> ArrayMesh:
 ## A clump of tall grass blades.
 static func tall_grass(a: Color, b: Color, h: float = 0.42) -> ArrayMesh:
 	# A soft mound at the base so the clump reads as a tuft from above.
-	var parts: Array = [[K.ball(0.17, 6, 3), K.at(Vector3(0, 0.05, 0), Vector3.ZERO, Vector3(1.15, 0.6, 1.05)), b]]
+	var parts: Array = [[K.ball(0.17, 6, 2), K.at(Vector3(0, 0.05, 0), Vector3.ZERO, Vector3(1.15, 0.6, 1.05)), b]]
 	# Mostly upright blades packed close together, leaning only slightly out.
-	for k in 11:
+	for k in 8:
 		var ang := k * 137.5
 		var r := 0.025 + (k % 4) * 0.028
 		var d := Vector3(sin(deg_to_rad(ang)), 0, cos(deg_to_rad(ang))) * r
 		var hh := h * (0.72 + (k % 3) * 0.16)
-		parts.append([K.cyl(0.0, 0.04, hh, 3), K.at(d + Vector3(0, hh * 0.5, 0), Vector3(d.z * 110.0, ang, -d.x * 110.0)),
+		var blade := K.cyl(0.0, 0.04, hh, 3)
+		blade.cap_bottom = false # hidden in the mound
+		parts.append([blade, K.at(d + Vector3(0, hh * 0.5, 0), Vector3(d.z * 110.0, ang, -d.x * 110.0)),
 			a if k % 3 != 0 else b])
 	return K.combine(parts)
 

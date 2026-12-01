@@ -20,7 +20,15 @@ const CORPSE_TIME := 6.0
 var world: SimWorld
 var fog: FogOfWar
 var local_player := 0
+## One batch per "slot": a unit type, or for Settlers and Herders a type and
+## one of its 8 looks (so each draws only its own hats and clothes).
 var _mm: Array[MultiMesh] = []
+var _shadow_mm: Array[MultiMesh] = [] ## low-detail twins that only cast shadows
+var _full_mesh: Array[Mesh] = []
+var _lite_mesh: Array[Mesh] = []
+var _slot_base := PackedInt32Array() ## first slot of each unit type
+var _split := PackedByteArray() ## 1 if the type has a slot per look
+var _far := false
 var _bufs: Array[PackedFloat32Array] = []
 var _caps: PackedInt32Array = PackedInt32Array()
 var _counts: PackedInt32Array = PackedInt32Array()
@@ -155,19 +163,19 @@ func setup(p_world: SimWorld) -> void:
 	mat.shader = load("res://view/unit.gdshader")
 	setup_unit_material(mat)
 	for t in Defs.UNITS.size():
-		var mesh := MeshKit.unit_mesh(t)
-		mesh.surface_set_material(0, mat)
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_custom_data = true
-		mm.mesh = mesh
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
-		add_child(mmi)
-		_mm.append(mm)
-		_bufs.append(PackedFloat32Array())
-	_caps.resize(Defs.UNITS.size())
-	_counts.resize(Defs.UNITS.size())
+		var looks := MeshKit.v2 and (t == Defs.U_VILLAGER or t == Defs.U_K_HERDER)
+		_slot_base.append(_mm.size())
+		_split.append(1 if looks else 0)
+		for v in (8 if looks else 1):
+			MeshKit.only_look = v if looks else -1
+			var mesh := MeshKit.unit_mesh(t)
+			var lite := MeshKit.lite_of(func() -> ArrayMesh: return MeshKit.unit_mesh(t))
+			MeshKit.only_look = -1
+			mesh.surface_set_material(0, mat)
+			lite.surface_set_material(0, mat)
+			_add_slot(mesh, lite)
+	_caps.resize(_mm.size())
+	_counts.resize(_mm.size())
 
 	var ring_mat := StandardMaterial3D.new()
 	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -297,12 +305,48 @@ func add_corpse(i: int) -> void:
 		look_of(i, world.e_type[i])])
 
 
+## A batch for one slot, drawn in full; a low-detail twin casts its shadow.
+func _add_slot(mesh: Mesh, lite: Mesh) -> void:
+	for shadow in [false, true]:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = lite if shadow else mesh
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if shadow \
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mmi)
+		if shadow:
+			_shadow_mm.append(mm)
+		else:
+			_mm.append(mm)
+	_full_mesh.append(mesh)
+	_lite_mesh.append(lite)
+	_bufs.append(PackedFloat32Array())
+
+
+## The batch a unit draws in.
+func _slot(t: int, look: int) -> int:
+	return _slot_base[t] + (look % 8 if _split[t] == 1 else 0)
+
+
+## Zoomed far out, units switch to their low-detail models.
+func set_far(far: bool) -> void:
+	if far == _far:
+		return
+	_far = far
+	for s in _mm.size():
+		_mm[s].mesh = _lite_mesh[s] if far else _full_mesh[s]
+
+
 func _ensure_cap(t: int, n: int) -> void:
 	if n <= _caps[t]:
 		return
 	var cap := maxi(maxi(n, _caps[t] * 2), 32)
 	_caps[t] = cap
 	_mm[t].instance_count = cap
+	_shadow_mm[t].instance_count = cap
 	_bufs[t].resize(cap * STRIDE)
 
 
@@ -338,10 +382,10 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 	# Count first so buffers are big enough.
 	for i in w.entity_count:
 		if w.e_alive[i] == 1 and w.e_kind[i] == Defs.K_UNIT:
-			_counts[w.e_type[i]] += 1
+			_counts[_slot(w.e_type[i], look_of(i, w.e_type[i]))] += 1
 	var team_n := _team_lin.size()
 	for c in _corpses:
-		_counts[c[0]] += 1
+		_counts[_slot(int(c[0]), int(c[7]))] += 1
 	for t in _counts.size():
 		_ensure_cap(t, _counts[t])
 	_counts.fill(0)
@@ -410,8 +454,10 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 				# Knocked-out hero lies on the ground.
 				b = Basis(Vector3.UP, _yaw[i]) * Basis(Vector3.RIGHT, -PI * 0.5)
 				b = b.scaled(Vector3.ONE * 1.15)
-			var buf := _bufs[t]
-			var o := _counts[t] * STRIDE
+			var look := look_of(i, t)
+			var slot := _slot(t, look)
+			var buf := _bufs[slot]
+			var o := _counts[slot] * STRIDE
 			if _hop.has(i):
 				bob += sin(float(_hop[i]) / 0.28 * PI) * 0.22
 			_put(buf, o, b, p + Vector3(0, bob, 0))
@@ -443,7 +489,7 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 					phase = minf(cur, 0.999)
 				else:
 					anim = 2.0
-			buf[o + 12] = team_index(w.e_owner[i]) + 8 * look_of(i, t)
+			buf[o + 12] = team_index(w.e_owner[i]) + 8 * look
 			buf[o + 13] = phase + (floorf(float(_flash[i]) / 0.14 * 7.0) if _flash.has(i) else 0.0)
 			buf[o + 14] = anim
 			var sel := selected.has(i)
@@ -454,7 +500,7 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 			elif moving and w.e_task[i] == SimWorld.TK_ATTACK and int(MeshKit.ANIM_CLASS.get(t, 0)) == 3:
 				tool = 9
 			buf[o + 15] = (1.0 if sel else 0.0) + 2.0 * tool
-			_counts[t] += 1
+			_counts[slot] += 1
 			var rad := w.e_radius[i] / 1000.0 * 1.25
 			if w.e_owner[i] < 4 and w.e_hp[i] > 0:
 				var tc := team_color(w.e_owner[i]).darkened(0.15)
@@ -514,19 +560,22 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 		var sgn := -1.0 if pose % 2 == 0 else 1.0
 		var b := Basis(Vector3.UP, float(c[4])) * Basis(axis, sgn * tip * PI * 0.5)
 		b = b.scaled(Vector3.ONE * 1.15)
-		var buf := _bufs[t]
-		var o := _counts[t] * STRIDE
+		var cs := _slot(t, int(c[7]))
+		var buf := _bufs[cs]
+		var o := _counts[cs] * STRIDE
 		_put(buf, o, b, Vector3(c[2], Ground.at(c[2], c[3]) + 0.1 * tip - sink, c[3]))
 		buf[o + 12] = team_index(int(c[1])) + 8 * int(c[7])
 		buf[o + 13] = 0.0
 		buf[o + 14] = 0.0
 		buf[o + 15] = 0.0
-		_counts[t] += 1
+		_counts[cs] += 1
 	_corpses = keep
 
-	for t in _mm.size():
-		_mm[t].buffer = _bufs[t]
-		_mm[t].visible_instance_count = _counts[t]
+	for s in _mm.size():
+		_mm[s].buffer = _bufs[s]
+		_mm[s].visible_instance_count = _counts[s]
+		_shadow_mm[s].buffer = _bufs[s]
+		_shadow_mm[s].visible_instance_count = _counts[s]
 	_set_mm(_ring_mm, ring_buf, rings)
 	_set_mm(_mark_mm, mark_buf, marks)
 	_set_mm(_brk_mm, brk_buf, brks)

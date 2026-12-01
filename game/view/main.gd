@@ -28,6 +28,8 @@ var rail_view: RailView
 var fog: FogOfWar
 var ambient: AmbientLife ## rabbits, birds, butterflies and fish (view only)
 var atmosphere: Atmosphere ## the sun's drift through the day, and the weather (view only)
+var bench: Bench ## a running performance test, or null
+var _far := false ## zoomed far out (low-detail models)
 var _env: Environment
 var rig: CameraRig
 var touch: TouchInput
@@ -74,8 +76,7 @@ var _groups: Array = [[], [], []]
 var _group_tap := [-1, 0.0] ## [group, time] for double-tap focus
 var _resumed := false
 var _low_fps_t := 0.0
-var _auto_lowered := false
-var _base_quality := 2
+var _auto_drop := 0 ## graphics steps taken down automatically this match
 
 
 func _ready() -> void:
@@ -88,6 +89,10 @@ func _ready() -> void:
 	var map_seed := GameConfig.map_seed if GameConfig.map_seed != 0 else int(Time.get_unix_time_from_system()) % 100000
 	if _args.has("seed"):
 		map_seed = int(_args["seed"])
+	if GameConfig.bench:
+		# The performance test always plays the same battle on the same map.
+		map_seed = 7
+		GameConfig.resume = false
 	if _args.has("faction"):
 		GameConfig.faction = int(_args["faction"])
 	if GameConfig.resume and SaveGame.exists():
@@ -108,6 +113,9 @@ func _ready() -> void:
 		# Map types from New Campaign; --biome (or --maptype=-1) keeps the old
 		# flat generator for scripted screenshots.
 		var mtype := int(_args.get("maptype", -1 if _args.has("biome") else GameConfig.map_type))
+		if GameConfig.bench:
+			size = 144
+			mtype = MapGen.EXPANSE
 		var map := MapGen.build(mtype, size, size, map_seed) if mtype >= 0 else SimMap.generate(size, size, map_seed, biome)
 		world = SimWorld.new(map, map_seed * 7 + 3)
 		var f := GameConfig.faction
@@ -148,7 +156,7 @@ func _ready() -> void:
 	atmosphere = Atmosphere.new()
 	add_child(atmosphere)
 	atmosphere.setup(_env, _sun, map_view, rig, map.biome, map_seed)
-	atmosphere.set_enabled(GameConfig.quality >= 1)
+	atmosphere.set_enabled(GameConfig.weather)
 	if _args.has("weather") or _args.has("daytime"):
 		atmosphere.force(float(_args.get("weather", "0")), float(_args.get("daytime", str(Atmosphere.START))))
 
@@ -195,6 +203,9 @@ func _ready() -> void:
 	else:
 		_menu_pending = true
 	_apply_scripted_args()
+	if GameConfig.bench and bench == null:
+		_start_bench()
+		hud.toast("Performance test: two armies clash for about 20 seconds", 4.0)
 
 
 ## Switches the UI's design resolution and camera framing between landscape
@@ -249,9 +260,7 @@ func _apply_settings(from_menu: bool = false) -> void:
 			get_tree().reload_current_scene.call_deferred()
 			return
 		hud.toast("The new art style applies from the next match")
-	var q := GameConfig.quality
-	_base_quality = q
-	_set_quality(q)
+	_apply_graphics()
 	Engine.max_fps = GameConfig.fps_cap
 	_on_window_resized()
 	hud.set_left_handed(GameConfig.left_handed)
@@ -259,18 +268,40 @@ func _apply_settings(from_menu: bool = false) -> void:
 		_load_settings_into_audio(AudioManager.inst)
 
 
-func _set_quality(q: int) -> void:
-	_sun.shadow_enabled = q >= 1
-	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if q >= 2 \
+## Applies the graphics details from Settings, less any steps the game took
+## down by itself when the phone couldn't keep up (_auto_drop).
+func _apply_graphics() -> void:
+	var scale := GameConfig.render_scale
+	var shadows := GameConfig.shadows
+	var cover := GameConfig.ground_cover
+	var sky := GameConfig.weather
+	if _auto_drop >= 1:
+		scale = minf(scale, maxf(scale - 0.15, 0.7))
+	if _auto_drop >= 2:
+		shadows = maxi(shadows - 1, 0)
+	if _auto_drop >= 3:
+		cover = false
+		sky = false
+	var vp := get_viewport()
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = clampf(scale, 0.5, 1.0)
+	vp.msaa_3d = Viewport.MSAA_2X if GameConfig.antialias else Viewport.MSAA_DISABLED
+	_sun.shadow_enabled = shadows >= 1
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if shadows >= 2 \
 		else DirectionalLight3D.SHADOW_ORTHOGONAL
-	get_viewport().msaa_3d = Viewport.MSAA_2X if q >= 1 else Viewport.MSAA_DISABLED
-	map_view.set_decor_visible(q >= 1)
+	map_view.set_decor_visible(cover)
 	if ambient != null:
-		ambient.visible = q >= 1
-	RenderingServer.global_shader_parameter_set("cloud_amt", float(ArtStyle.val("clouds", 1.0)) if q >= 1 else 0.0)
-	effects.quality = q
+		ambient.visible = GameConfig.wildlife
+	RenderingServer.global_shader_parameter_set("cloud_amt", float(ArtStyle.val("clouds", 1.0)) if sky else 0.0)
+	effects.quality = 2 if cover else 0
 	if atmosphere != null:
-		atmosphere.set_enabled(q >= 1)
+		atmosphere.set_enabled(sky)
+
+
+## Old entry point (tests): a whole preset at once.
+func _set_quality(q: int) -> void:
+	GameConfig.apply_preset(q)
+	_apply_graphics()
 
 
 func _notification(what: int) -> void:
@@ -286,7 +317,7 @@ func _notification(what: int) -> void:
 
 
 func _autosave() -> void:
-	if world.game_over or _args.has("nosave"):
+	if world.game_over or _args.has("nosave") or GameConfig.bench:
 		return
 	SaveGame.write(SaveGame.capture(world, [ai], {"faction": GameConfig.faction}))
 
@@ -326,6 +357,14 @@ func _connect_signals() -> void:
 		var pl := get_node_or_null("/root/PatchLoader")
 		if pl != null:
 			pl.call("mark_good"))
+	hud.bench_requested.connect(func() -> void:
+		# Keep the match in the save, then play the test battle.
+		if running:
+			_autosave()
+		GameConfig.bench = true
+		GameConfig.skip_menu = true
+		GameConfig.resume = false
+		get_tree().reload_current_scene.call_deferred())
 	hud.continue_pressed.connect(func() -> void:
 		GameConfig.resume = true
 		get_tree().reload_current_scene())
@@ -428,10 +467,13 @@ func _process(delta: float) -> void:
 		hud.show_start_menu(GameConfig.faction)
 	var paused := hud.game_paused()
 	touch.placing = placing >= 0
-	# Save battery while nothing is moving.
-	var cap := 30 if (not running or paused) else GameConfig.fps_cap
+	# Menus and the pause screen run at the chosen frame cap too.
+	var cap := GameConfig.fps_cap
 	if Engine.max_fps != cap:
 		Engine.max_fps = cap
+	if bench != null:
+		Engine.max_fps = 0
+	var t_start := Time.get_ticks_usec()
 	if running and not paused:
 		_accum += delta
 		var steps := 0
@@ -441,11 +483,14 @@ func _process(delta: float) -> void:
 			steps += 1
 		if steps == 4:
 			_accum = 0.0
+	var t_sim := Time.get_ticks_usec()
 	var alpha := clampf(_accum / _tick_dt, 0.0, 1.0)
 	if atmosphere != null:
 		atmosphere.tick(delta if running and not paused else 0.0)
 	unit_view.render(alpha, delta, selected)
+	var t_units := Time.get_ticks_usec()
 	structure_view.sync(delta)
+	var t_structs := Time.get_ticks_usec()
 	rail_view.render(alpha)
 	if AudioManager.inst != null:
 		AudioManager.inst.listener = rig.position
@@ -455,6 +500,12 @@ func _process(delta: float) -> void:
 		rig._update_offset()
 	# Keep shadow detail matched to the zoom level.
 	_sun.directional_shadow_max_distance = clampf(rig.zoom * 2.6, 24.0, 140.0)
+	# Zoomed far out, the small stuff can't be seen: switch to low-detail models.
+	var far := rig.zoom > (28.0 if _far else 32.0)
+	if far != _far:
+		_far = far
+		map_view.set_far(far)
+		unit_view.set_far(far)
 	_update_marker(delta)
 	if _badge.visible:
 		_badge.place(rig.cam.unproject_position(_badge_at))
@@ -472,11 +523,101 @@ func _process(delta: float) -> void:
 		_refresh_selection_ui()
 	_ambient_fx(delta)
 	_adapt_quality(delta)
-	if _frame % 15 == 0:
+	if _frame % 15 == 0 and GameConfig.show_fps:
 		hud.set_stats("FPS %d  sim %.1f ms  tick %d  #%08x" % [
 			Engine.get_frames_per_second(), _sim_ms, world.tick, world.state_hash()])
+	elif _frame % 15 == 0:
+		hud.set_stats("")
 	_frame += 1
+	if bench != null:
+		var t_end := Time.get_ticks_usec()
+		bench.sample(delta, (t_sim - t_start) / 1000.0, (t_units - t_sim) / 1000.0, (t_structs - t_units) / 1000.0,
+			(t_end - t_structs) / 1000.0)
+		if bench.done:
+			_bench_finished()
 	_check_screenshot()
+
+
+## Performance test: two full armies clash in the rain under the camera.
+func _start_bench() -> void:
+	bench = Bench.new()
+	var at := Bench.setup(world)
+	unit_view.snapshot()
+	fog.enabled = false
+	rig.set_zoom(18.0)
+	rig.focus_on(at)
+	if atmosphere != null and atmosphere.enabled:
+		atmosphere.force(1.0, Atmosphere.START)
+
+
+func _bench_finished() -> void:
+	var text := bench.report()
+	bench = null
+	Engine.max_fps = GameConfig.fps_cap
+	print("BENCH\n", text)
+	if GameConfig.bench:
+		GameConfig.bench = false
+		hud.show_bench_results(text)
+	if _args.has("benchsplit"):
+		await _bench_split()
+	if _args.has("bench"):
+		get_tree().quit()
+
+
+## Dev: what each part of the scene costs the GPU (triangles and draw calls
+## with it hidden).
+func _bench_split() -> void:
+	var measure := func() -> Vector2:
+		for _i in 3:
+			await get_tree().process_frame
+		var tri := 0.0
+		var dc := 0.0
+		for _i in 4:
+			await get_tree().process_frame
+			tri += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+			dc += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+		return Vector2(tri / 4.0, dc / 4.0)
+	var mmis: Array[Node3D] = []
+	for c in map_view.find_children("*", "MultiMeshInstance3D", true, false):
+		mmis.append(c)
+	# Scenery triangles over the whole map, by mesh.
+	var stats := {}
+	for m in mmis:
+		var mm := (m as MultiMeshInstance3D).multimesh
+		if mm == null or mm.mesh == null:
+			continue
+		var tris := 0
+		for si in mm.mesh.get_surface_count():
+			tris += mm.mesh.surface_get_array_len(si) / 3
+		var key := "%d-tri mesh %s, shadows %s" % [tris, str(mm.mesh.get_instance_id() % 997), "on" if (m as MultiMeshInstance3D).cast_shadow != 0 else "off"]
+		if not stats.has(key):
+			stats[key] = [0, tris]
+		stats[key][0] += mm.instance_count
+	var rows: Array = []
+	for key: String in stats:
+		rows.append([int(stats[key][0]) * int(stats[key][1]), key, stats[key][0]])
+	rows.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+	for r: Array in rows.slice(0, 14):
+		print("  scenery %dk tris: %s x %d" % [int(r[0]) / 1000, r[1], r[2]])
+	var base: Vector2 = await measure.call()
+	print("all: %dk tris, %d draws" % [base.x / 1000, base.y])
+	var toggles := [
+		["shadows", func(on: bool) -> void: _sun.shadow_enabled = on],
+		["units", func(on: bool) -> void: unit_view.visible = on],
+		["buildings and nodes", func(on: bool) -> void: structure_view.visible = on],
+		["trees and scenery", func(on: bool) -> void:
+			for m in mmis:
+				m.visible = on],
+		["effects and weather", func(on: bool) -> void:
+			effects.visible = on
+			atmosphere.visible = on],
+		["ambient life", func(on: bool) -> void: ambient.visible = on],
+	]
+	for tg: Array in toggles:
+		(tg[1] as Callable).call(false)
+		var r: Vector2 = await measure.call()
+		print("  %s: %dk tris, %d draws" % [tg[0], (base.x - r.x) / 1000, base.y - r.y])
+		(tg[1] as Callable).call(true)
 
 
 ## Android back button / Escape: step back one level, from the innermost state.
@@ -544,15 +685,17 @@ func _unhandled_input(event: InputEvent) -> void:
 				_on_command_button("cancel", 0)
 
 
-## Drops shadow quality once if the phone can't hold the frame rate.
+## If the phone can't hold the frame rate, steps the graphics down a notch at
+## a time: render resolution first, then shadows, then grass and weather.
 func _adapt_quality(delta: float) -> void:
-	if _auto_lowered or not running or _base_quality == 0 or _frame < 300:
+	if _auto_drop >= 3 or not running or bench != null or _frame < 300 or hud.game_paused():
 		return
-	if Engine.get_frames_per_second() < GameConfig.fps_cap * 0.66:
+	if Engine.get_frames_per_second() < mini(GameConfig.fps_cap, 60) * 0.66:
 		_low_fps_t += delta
 		if _low_fps_t > 8.0:
-			_auto_lowered = true
-			_set_quality(_base_quality - 1)
+			_low_fps_t = 0.0
+			_auto_drop += 1
+			_apply_graphics()
 			hud.toast("Lowered graphics a notch for smoother play")
 	else:
 		_low_fps_t = maxf(_low_fps_t - delta * 2.0, 0.0)
@@ -2482,6 +2625,8 @@ func _apply_scripted_args() -> void:
 			ai_self = helper
 	elif _args.has("ai0"):
 		ai_self = SkirmishAI.new(LOCAL, 4242, SkirmishAI.HARD)
+	if _args.has("bench"):
+		_start_bench()
 	if _args.has("battle"):
 		var mx := MAP_W / 2
 		var my := MAP_H / 2

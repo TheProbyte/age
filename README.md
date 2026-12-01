@@ -6,7 +6,21 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.15.5, ready for playtesting
+## Status: v0.15.6, ready for playtesting
+
+**v0.15.6: phone performance** (an in-game update)
+- Shadow stand-ins: trees, rocks and units cast shadows from low-detail twins
+  (`MeshKit.lite_of`, shadow-only MultiMeshes), so the shadow pass draws far less.
+- Settlers and Herders batch per look (`MeshKit.only_look`, `UnitView._slot`).
+- Zoomed out past ~30 m, trees and units swap to the low-detail models and ground
+  cover hides (`MapView.set_far`, `UnitView.set_far`); scenery chunks are 16 tiles.
+- Per-detail graphics settings (`GameConfig.render_scale`, `shadows`, `antialias`,
+  `ground_cover`, `weather`, `wildlife`; presets via `apply_preset`). Automatic
+  step-downs go one notch at a time (`_auto_drop`). Menus no longer cap at 30 fps.
+- Performance test (`view/bench.gd`): Settings > Performance test, or `--bench`
+  (`--benchsplit` also prints what each part of the scene costs). With two hundred-
+  strong armies in the rain the frame went from 518k to about 336k triangles.
+
 
 **v0.15.5: animation and atmosphere** (an in-game update)
 - Combat: musketeers reload (the musket is its own part, `MeshKit.P_GUN`, stood

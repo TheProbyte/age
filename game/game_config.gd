@@ -10,10 +10,18 @@ static var biome := 0 ## legacy: the land of the old generator (map types now se
 static var map_type := 0 ## MapGen type chosen in New Campaign
 static var map_size := 144
 static var resume := false
+static var bench := false ## the next match is the performance test
 ## Saved decks per faction (Array of card ids); empty = default deck.
 static var decks: Dictionary = {}
 ## Settings (persisted in user://settings.cfg).
-static var quality := 2 ## 0 low, 1 medium, 2 high
+static var quality := 2 ## 0 low, 1 medium, 2 high (a preset for the details below)
+## Graphics details (each can be changed on its own; the preset sets them all).
+static var render_scale := 1.0 ## 3D resolution: 1.0, 0.85 or 0.7 (the interface stays sharp)
+static var shadows := 2 ## 0 off, 1 simple, 2 soft
+static var antialias := true
+static var ground_cover := true ## grass, flowers and small scenery
+static var weather := true ## rain, snow and the sun's drift through the day
+static var wildlife := true ## rabbits, birds, butterflies and fish
 static var fps_cap := 60
 static var ui_scale := 1.0
 static var left_handed := false
@@ -42,6 +50,13 @@ static func load_all() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) == OK:
 		quality = int(cfg.get_value("video", "quality", quality))
+		apply_preset(quality)
+		render_scale = float(cfg.get_value("video", "render_scale", render_scale))
+		shadows = int(cfg.get_value("video", "shadows", shadows))
+		antialias = bool(cfg.get_value("video", "antialias", antialias))
+		ground_cover = bool(cfg.get_value("video", "ground_cover", ground_cover))
+		weather = bool(cfg.get_value("video", "weather", weather))
+		wildlife = bool(cfg.get_value("video", "wildlife", wildlife))
 		fps_cap = int(cfg.get_value("video", "fps", fps_cap))
 		ui_scale = float(cfg.get_value("video", "ui_scale", ui_scale))
 		left_handed = bool(cfg.get_value("input", "left_handed", left_handed))
@@ -73,6 +88,12 @@ static func load_all() -> void:
 static func save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("video", "quality", quality)
+	cfg.set_value("video", "render_scale", render_scale)
+	cfg.set_value("video", "shadows", shadows)
+	cfg.set_value("video", "antialias", antialias)
+	cfg.set_value("video", "ground_cover", ground_cover)
+	cfg.set_value("video", "weather", weather)
+	cfg.set_value("video", "wildlife", wildlife)
 	cfg.set_value("video", "fps", fps_cap)
 	cfg.set_value("video", "ui_scale", ui_scale)
 	cfg.set_value("input", "left_handed", left_handed)
@@ -92,6 +113,17 @@ static func save_settings() -> void:
 	cfg.set_value("game", "map_size", map_size)
 	cfg.set_value("game", "map_type", map_type)
 	cfg.save(SETTINGS_PATH)
+
+
+## Sets every graphics detail from a preset (0 Low, 1 Medium, 2 High).
+static func apply_preset(q: int) -> void:
+	quality = clampi(q, 0, 2)
+	render_scale = [0.7, 0.85, 1.0][quality]
+	shadows = quality
+	antialias = quality >= 1
+	ground_cover = quality >= 1
+	weather = quality >= 1
+	wildlife = quality >= 1
 
 
 static func save_deck(f: int, deck: Array) -> void:
