@@ -1,23 +1,23 @@
 {
-  "version": "0.16.0",
+  "version": "0.16.1",
   "base": "0.15.1",
   "base_commit": "f5ad8f5eb2ac993811021d02f09223fb08658892",
-  "notes": "Fairer fights, a smarter opponent, and a proper PC interface.\n\nFights and rules\n- Losing your Town Hall no longer ends the match on the spot. You have 60 seconds to\n  raise a new one (Settlers can build it once the old one is gone); the clock stops\n  while it's actually going up. Tap Go on the red alert to start one. The AI rebuilds too.\n- Buildings shrug off part of every melee blow (the Town Hall half of it), so a pike\n  rush can't flatten a base in seconds.\n- Every army now picks its targets well: shooters switch to the enemy they counter\n  best within reach, unless you chose the target. The AI no longer gets this alone.\n- Pikeguards cost more (50 food, 30 wood) and are a little frailer; muskets beat them.\n  Dragoons and Horse Archers hit harder, Chasseurs are sturdier, Long Guns batter\n  buildings.\n- Builders no longer get stuck beside a foundation in a tight gap.\n\nThe AI\n- Keeps its Settlers working where they're needed and doesn't sit on piles of wood.\n- Saves properly for each Age and reaches them sooner (Colony around 5 minutes).\n- Hard builds a bigger economy and attacks in force; Easy attacks later. No level\n  attacks with fewer troops than it has seen you field. Hard and Normal raid Settlers.\n\nPhone\n- In the Citadel Age the top bar no longer pushes the Menu button off the screen\n  (Aether sits under your population), and the row fits large interface sizes.\n\nPC\n- The interface stays a sensible size on big screens, with much more map in view.\n  Interface size now runs from 60% to 130%.\n- A fixed, compact bottom panel; all Settler buildings fit on the command card\n  (keys Q-I and A-K); a bigger minimap; an overview when nothing is selected.\n- Hover a command tile for its cost, stats and hotkey; right-click it for\n  auto-repeat. The cursor shows attack and work, with a name tag under it.\n- Shift+click and Shift+drag add to the selection, Ctrl+click takes every unit of a\n  type, Ctrl+right-click attack-moves, Shift+right-click adds waypoints,\n  Shift+click places another building. Holding the mouse button no longer\n  attack-moves by accident.\n- Control groups 1 to 0 (Ctrl sets, Shift adds). P, Pause or F10 pause; F1 lists\n  every key; number keys pick shipment cards and Ministers.\n- Quit on the title page and Save & quit to desktop in the menu. Settings has Window\n  (windowed, borderless, fullscreen) and VSync, and the window opens where you\n  left it. Right-click the minimap to send troops.",
+  "notes": "Everyday commands, match options and a How to play guide.\n\nCommands and information\n- Demolish your own buildings, or Cancel a foundation and get everything back.\n- Settlers sent to build go back to the job they left once it's up.\n- Short of food for a group of Settlers? The Town Hall trains the ones you can pay for.\n- Long-press Idle to select every idle Settler, long-press Army for idle soldiers only\n  (Shift+Z and Shift+X on PC).\n- A match clock in the minimap corner. Reminders when you're out of houses or your\n  Town Hall sits idle, and when a gold mine near home runs out.\n- The resource pop-over keeps updating while it's open.\n- The end screen compares you with the enemy (Ages, gathering, battles, shipments,\n  upgrades, treasures) and offers a rematch on the same map.\n\nNew Game (was New Campaign)\n- Pick the opponent's side (mirror matches too) and style: Rusher, Boomer, Turtle or\n  Random.\n- Quick Frontier: start in the Colony Age with supplies.\n- Treaty: 5, 10 or 15 minutes of peace before anyone can fight. The clock shows how\n  long is left.\n\nLearning the game\n- How to play, on the title page and in the pause menu.\n- The first-match steps go on past the Colony Age: raising an army, shipments, the\n  Pathfinder and defending the Town Hall. Settings can show them again.\n\nAccessibility\n- High-contrast team colours (blue and amber), health bars over every unit, and a\n  camera speed setting.\n\nPC\n- Settings in two columns; the title and New Game pages are more compact.",
   "patches": {
     "android": {
-      "name": "patches/0.16.0-android.pck",
-      "size": 737168,
-      "sha256": "fda98cd175b924d94861307070a89da15c53191200969fe03e2d9df2f85da641"
+      "name": "patches/0.16.1-android.pck",
+      "size": 757580,
+      "sha256": "6ed2494fda4348a6865945b975b8fe16eb3395857d0532d9905000dfe04f0b88"
     },
     "windows": {
-      "name": "patches/0.16.0-windows.pck",
-      "size": 737168,
-      "sha256": "fda98cd175b924d94861307070a89da15c53191200969fe03e2d9df2f85da641"
+      "name": "patches/0.16.1-windows.pck",
+      "size": 757580,
+      "sha256": "6ed2494fda4348a6865945b975b8fe16eb3395857d0532d9905000dfe04f0b88"
     },
     "linux": {
-      "name": "patches/0.16.0-linux.pck",
-      "size": 737168,
-      "sha256": "fda98cd175b924d94861307070a89da15c53191200969fe03e2d9df2f85da641"
+      "name": "patches/0.16.1-linux.pck",
+      "size": 757580,
+      "sha256": "6ed2494fda4348a6865945b975b8fe16eb3395857d0532d9905000dfe04f0b88"
     }
   },
   "full": {}
