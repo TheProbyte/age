@@ -1,23 +1,23 @@
 {
-  "version": "0.15.11",
+  "version": "0.15.12",
   "base": "0.15.1",
   "base_commit": "f5ad8f5eb2ac993811021d02f09223fb08658892",
-  "notes": "Higher frame rates.\n\n- The frame cap can now be 30, 60, 90, 120 or Max. Max runs as fast as your screen\n  refreshes. Higher caps are smoother but use more battery and run warmer on a phone.\n- Building effects (construction dust, smoke and fire on damaged buildings, chimney\n  smoke) now run on a steady clock, so a higher frame rate doesn't mean more smoke.\n- The game only lowers graphics by itself when it drops well below 60 fps, so a\n  higher cap never costs you detail.",
+  "notes": "- On PC, the settings window widens to fit every label. \"Grass and flowers\" was being\n  cut short.",
   "patches": {
     "android": {
-      "name": "patches/0.15.11-android.pck",
-      "size": 597172,
-      "sha256": "6deb7caea958c0397c9644eb2c50c8178790c0cce57647d64c18163a75203b43"
+      "name": "patches/0.15.12-android.pck",
+      "size": 597396,
+      "sha256": "2dcca23ef6a6d9d1c583fd02a65385cc304e146426efd39283acdff391e88cc4"
     },
     "windows": {
-      "name": "patches/0.15.11-windows.pck",
-      "size": 597172,
-      "sha256": "6deb7caea958c0397c9644eb2c50c8178790c0cce57647d64c18163a75203b43"
+      "name": "patches/0.15.12-windows.pck",
+      "size": 597396,
+      "sha256": "2dcca23ef6a6d9d1c583fd02a65385cc304e146426efd39283acdff391e88cc4"
     },
     "linux": {
-      "name": "patches/0.15.11-linux.pck",
-      "size": 597172,
-      "sha256": "6deb7caea958c0397c9644eb2c50c8178790c0cce57647d64c18163a75203b43"
+      "name": "patches/0.15.12-linux.pck",
+      "size": 597396,
+      "sha256": "2dcca23ef6a6d9d1c583fd02a65385cc304e146426efd39283acdff391e88cc4"
     }
   },
   "full": {}
