@@ -90,6 +90,7 @@ func _ready() -> void:
 	# The Android back button steps back (deselect, close menus) instead of quitting.
 	get_tree().quit_on_go_back = false
 	var map_seed := GameConfig.map_seed if GameConfig.map_seed != 0 else int(Time.get_unix_time_from_system()) % 100000
+	GameConfig.map_seed = 0 # a rematch's seed is used once
 	if _args.has("seed"):
 		map_seed = int(_args["seed"])
 	if GameConfig.bench:
@@ -362,6 +363,7 @@ func _connect_signals() -> void:
 	hud.minister_chosen.connect(_on_minister)
 	hud.start_game.connect(_start)
 	hud.restart_pressed.connect(_restart)
+	hud.rematch_pressed.connect(_rematch)
 	hud.resign_pressed.connect(func() -> void: _send({"t": "resign"}))
 	hud.command_long.connect(_on_command_long)
 	hud.group_pressed.connect(_on_group)
@@ -453,6 +455,16 @@ func _begin(difficulty: int) -> void:
 func _restart() -> void:
 	GameConfig.skip_menu = true
 	get_tree().reload_current_scene()
+
+
+## The same land again (same seed, type and size), straight away.
+func _rematch() -> void:
+	GameConfig.map_seed = world.map.map_seed
+	_restart()
+
+
+static func _thousands_s(n: int) -> String:
+	return Hud._thousands(n)
 
 
 func _build_environment() -> void:
@@ -565,6 +577,8 @@ func _process(delta: float) -> void:
 		_econ_t = 0.5
 		_update_econ()
 		_update_coach()
+		hud.set_clock(_clock())
+		_check_alerts()
 	_ui_t -= delta
 	if _ui_t <= 0.0:
 		_ui_t = 0.25
@@ -754,9 +768,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			else:
 				_on_group(g)
 		KEY_Z, KEY_PERIOD:
-			_next_idle()
+			if k.shift_pressed:
+				_on_util("idle_all")
+			else:
+				_next_idle()
 		KEY_X:
-			_on_util("army")
+			_on_util("army_idle" if k.shift_pressed else "army")
 		KEY_C:
 			_on_util("hero")
 		KEY_V, KEY_HOME:
@@ -906,6 +923,8 @@ func _handle_events() -> void:
 			"unbell":
 				if world.e_owner[ev[1]] == LOCAL:
 					hud.toast("Settlers return to work")
+			"demolished":
+				_demolished[ev[1]] = true
 			"death":
 				var id: int = ev[1]
 				var p := Ground.pos(world.e_x[id] / 1000.0, world.e_y[id] / 1000.0)
@@ -922,7 +941,15 @@ func _handle_events() -> void:
 								Color(0.6, 0.55, 0.5, 0.85))
 						AudioManager.play("cannon", p, 2.0, 0)
 						if world.e_owner[id] == LOCAL:
-							hud.toast("%s destroyed!" % Defs.building_name(world.e_type[id], world.players[LOCAL].faction))
+							var bn := Defs.building_name(world.e_type[id], world.players[LOCAL].faction)
+							hud.toast(("%s pulled down" if _demolished.has(id) else "%s destroyed!") % bn)
+							_demolished.erase(id)
+					Defs.K_RESOURCE:
+						# A mine or big hunt ground near home running dry is worth a word.
+						var h := world._first_hall(LOCAL)
+						if h >= 0 and Defs.NODES[world.e_type[id]]["src"] == Defs.SRC_MINE \
+								and Fx.length(world.e_x[id] - world.e_x[h], world.e_y[id] - world.e_y[h]) < 30 * Fx.ONE:
+							hud.toast("A gold mine near your Town Hall ran out")
 			"tree":
 				map_view.fell_tree(ev[1], ev[2])
 				AudioManager.play("thud", Ground.pos(ev[1] + 0.5, ev[2] + 0.5), -6.0)
@@ -1672,6 +1699,26 @@ func _on_box(rect: Rect2) -> void:
 func _on_command_button(action: String, arg: int) -> void:
 	var pl := world.players[LOCAL]
 	match action:
+		"demolish":
+			var ids: Array = []
+			var fnd := true
+			for id in selected:
+				if world.e_alive[id] == 1 and world.e_kind[id] == Defs.K_BUILDING and world.e_owner[id] == LOCAL:
+					ids.append(id)
+					fnd = fnd and world.e_state[id] == SimWorld.BS_FOUNDATION
+			if ids.is_empty():
+				return
+			if fnd:
+				# A foundation comes down at once, with everything refunded.
+				_send({"t": "demolish", "e": ids})
+				_clear_selection()
+				return
+			var what := Defs.building_name(world.e_type[ids[0]], pl.faction)
+			hud.show_tip("Demolish %s?" % (what if ids.size() == 1 else "%d buildings" % ids.size()),
+				["It comes down for good, and nothing is refunded."], "Demolish", func() -> void:
+					_send({"t": "demolish", "e": ids})
+					_clear_selection())
+			return
 		"build":
 			var d: Dictionary = Defs.BUILDINGS[arg]
 			if not pl.can_afford(d["cost"]):
@@ -1694,6 +1741,15 @@ func _on_command_button(action: String, arg: int) -> void:
 			var gcost := [int(ud["cost"][0]) * gn, int(ud["cost"][1]) * gn, int(ud["cost"][2]) * gn]
 			var what: String = ud["name"] if gn == 1 else "%d %s" % [gn, _plural(ud["name"], gn)]
 			if not pl.can_afford(gcost):
+				# Can't pay for the whole group: train the ones we can pay for.
+				var one: Array = ud["cost"]
+				var can := 0
+				while can < gn - 1 and pl.can_afford([int(one[0]) * (can + 1), int(one[1]) * (can + 1), int(one[2]) * (can + 1)]):
+					can += 1
+				if gn > 1 and can >= 1 and pl.pop + int(ud["pop"]) * can <= pl.pop_cap:
+					_send({"t": "train", "e": _shortest_queue(b), "ut": arg, "n": can, "part": 1})
+					hud.toast("Training %d %s (a full group needs %s)" % [can, _plural(ud["name"], can), Defs.cost_text(gcost)])
+					return
 				hud.toast("%s need %s" % [what, Defs.cost_text(gcost)] if gn > 1 else "A %s needs %s" % [what, Defs.cost_text(gcost)])
 				return
 			if Defs.aether_cost(arg) * gn > pl.aether / Fx.ONE:
@@ -2103,6 +2159,25 @@ func _on_util(action: String) -> void:
 			hud.show_pause_menu(_clock())
 		"idle":
 			_next_idle()
+		"idle_all":
+			# Every idle Settler at once (long-press Idle, or Shift+Z).
+			var idle := _idle_villagers()
+			_select(idle)
+			if idle.is_empty():
+				hud.toast("No idle Settlers")
+			else:
+				hud.toast("%d idle Settlers" % idle.size())
+				_on_util("focus_sel")
+		"army_idle":
+			# Only soldiers with nothing to do (long-press Army, or Shift+X).
+			var ids: Array = []
+			for i in world.entity_count:
+				if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT and world.e_owner[i] == LOCAL \
+						and not Defs.is_villager(world.e_type[i]) and world.e_type[i] != Defs.U_PATHFINDER \
+						and world.e_task[i] == SimWorld.TK_IDLE:
+					ids.append(i)
+			_select(ids)
+			hud.toast("%d idle soldiers" % ids.size() if not ids.is_empty() else "No idle soldiers")
 		"army":
 			var ids: Array = []
 			for i in world.entity_count:
@@ -2580,6 +2655,35 @@ func _count_own(bt: int) -> int:
 
 
 ## Match time as m:ss.
+var _alert_next := {} ## alert kind -> earliest time (s) it may show again
+var _demolished := {} ## buildings pulled down by their owner (for the toast)
+
+## Gentle reminders for things that quietly stall a colony: out of houses,
+## an idle Town Hall.
+func _check_alerts() -> void:
+	if not running or world.game_over:
+		return
+	var pl := world.players[LOCAL]
+	var now := Time.get_ticks_msec() / 1000.0
+	if pl.pop >= pl.pop_cap and pl.pop_cap < Defs.POP_MAX and now >= float(_alert_next.get("housed", 0.0)):
+		_alert_next["housed"] = now + 40.0
+		hud.toast("Housed - build a House for more people")
+	var hall := world._first_hall(LOCAL)
+	if hall >= 0 and world.tick > 600 and (world.queues.get(hall, []) as Array).is_empty() and pl.aging_left == 0 \
+			and pl.pop < pl.pop_cap and pl.can_afford_unit(world.villager_type(LOCAL)) \
+			and now >= float(_alert_next.get("hall", 0.0)) and _own_villagers_total() < 60:
+		_alert_next["hall"] = now + 60.0
+		hud.toast("Your Town Hall is idle")
+
+
+func _own_villagers_total() -> int:
+	var n := 0
+	for i in world.entity_count:
+		if world.e_alive[i] == 1 and world.e_owner[i] == LOCAL and world.e_kind[i] == Defs.K_UNIT and Defs.is_villager(world.e_type[i]):
+			n += 1
+	return n
+
+
 func _clock() -> String:
 	return "%d:%02d" % [world.tick / 600, (world.tick / 10) % 60]
 
@@ -2593,6 +2697,15 @@ func _on_game_over(winner: int) -> void:
 	var stats := {"time": _clock(), "kills": pl.kills, "losses": pl.losses,
 		"gathered": (pl.gathered[0] + pl.gathered[1] + pl.gathered[2]) / Fx.ONE,
 		"enemy": Defs.FACTIONS[enemy.faction]["name"]}
+	# You against the enemy, line by line.
+	var rows: Array = []
+	for pp: SimWorld.Player in [pl, enemy]:
+		rows.append([
+			Defs.AGE_NAMES[pp.age], _thousands_s(pp.gathered[0] / Fx.ONE), _thousands_s(pp.gathered[1] / Fx.ONE),
+			_thousands_s(pp.gathered[2] / Fx.ONE), str(pp.kills), str(pp.losses), str(pp.ships_sent),
+			str(pp.techs.size()), str(pp.treasures)])
+	stats["table"] = {"labels": ["Age reached", "Food gathered", "Wood gathered", "Gold gathered", "Enemies beaten",
+		"Units lost", "Shipments", "Upgrades", "Treasures"], "you": rows[0], "them": rows[1]}
 	hud.show_game_over(winner == LOCAL, stats)
 	SaveGame.delete()
 	AudioManager.play("victory" if winner == LOCAL else "defeat")
@@ -2974,6 +3087,12 @@ func _refresh_selection_ui() -> void:
 						entry["label"] = "Cancel ×%d" % Defs.q_count(e)
 				entry["cancel"] = true
 				cmds.append(entry)
+		# Pull down your own buildings; an unfinished foundation is refunded in full.
+		if own and world.e_type[b] != Defs.B_VILLAGE and not (world.e_type[b] == Defs.B_TOWN_HALL and world.e_state[b] == SimWorld.BS_ACTIVE):
+			if world.e_state[b] == SimWorld.BS_FOUNDATION:
+				cmds.append({"label": "Cancel", "icon": "stop", "action": "demolish", "sub": "full refund"})
+			else:
+				cmds.append({"label": "Demolish", "icon": "stop", "action": "demolish", "sub": "no refund"})
 	elif kind == Defs.K_RESOURCE:
 		var nd: Dictionary = Defs.NODES[world.e_type[first]]
 		hud.show_selection({"title": nd["name"], "portrait": "n%d" % world.e_type[first],
@@ -3317,7 +3436,10 @@ func _apply_scripted_args() -> void:
 			hud.show_res_popover(0)
 		"victory", "defeat":
 			hud.show_game_over(_args["dialog"] == "victory", {"time": "24:10", "kills": 86, "losses": 12,
-				"gathered": 14820, "enemy": Defs.FACTIONS[1]["name"]})
+				"gathered": 14820, "enemy": Defs.FACTIONS[1]["name"], "table": {"labels": ["Age reached", "Food gathered",
+				"Wood gathered", "Gold gathered", "Enemies beaten", "Units lost", "Shipments", "Upgrades", "Treasures"],
+				"you": ["Citadel", "8,240", "4,110", "2,470", "86", "12", "11", "14", "5"],
+				"them": ["Colony", "6,020", "3,880", "1,910", "12", "86", "8", "9", "3"]}})
 		"settings":
 			hud.show_settings(true)
 		"updates":

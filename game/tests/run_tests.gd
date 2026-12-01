@@ -26,6 +26,7 @@ func _init() -> void:
 	_test_age_and_cards()
 	_test_counters()
 	_test_town_hall_rule()
+	_test_everyday()
 	_test_frontier()
 	_test_kossar()
 	_test_systems()
@@ -621,6 +622,64 @@ func _test_town_hall_rule() -> void:
 	w3.queue_command({"t": "attack", "p": 0, "u": [ch], "e": cav}, w3.tick)
 	_run(w3, 12)
 	check(w3.e_target[ch] == cav, "but a target the player picks is kept")
+
+
+func _test_everyday() -> void:
+	print("Everyday commands")
+	var w := _world(6)
+	var s0 := w.map.starts[0]
+	var vills: Array[int] = []
+	for i in w.entity_count:
+		if w.e_alive[i] == 1 and w.e_owner[i] == 0 and w.e_kind[i] == Defs.K_UNIT and Defs.is_villager(w.e_type[i]):
+			vills.append(i)
+	var hall := w._first_hall(0)
+	var mine := -1
+	var best := 1 << 40
+	for n in w.node_ids:
+		if w.e_alive[n] == 1 and Defs.NODES[w.e_type[n]]["src"] == Defs.SRC_MINE:
+			var d := w.dist_to(n, w.e_x[hall], w.e_y[hall])
+			if d < best:
+				best = d
+				mine = n
+	var v := vills[0]
+	w.queue_command({"t": "gather", "p": 0, "u": [v], "e": mine}, w.tick)
+	_run(w, 30)
+	var o := _open_square(w, s0.x + 6, s0.y + 8, 4)
+	w.players[0].res[1] += 500 * Fx.ONE
+	var wood0 := w.players[0].res[1]
+	w.queue_command({"t": "build", "p": 0, "u": [v], "b": Defs.B_HOUSE, "tx": o.x + 1, "ty": o.y + 1}, w.tick)
+	_run(w, 2)
+	check(w.players[0].res[1] == wood0 - 100 * Fx.ONE, "placing a House takes its wood")
+	var house := -1
+	for b in w.building_ids:
+		if w.e_alive[b] == 1 and w.e_owner[b] == 0 and w.e_type[b] == Defs.B_HOUSE:
+			house = b
+	_run(w, 700)
+	check(house >= 0 and w.e_state[house] == SimWorld.BS_ACTIVE, "the Settler builds it")
+	check(w.e_task[v] == SimWorld.TK_GATHER and w.e_target[v] == mine, "and goes back to the gold mine afterwards")
+	# Cancel a foundation: everything back.
+	var o2 := _open_square(w, s0.x - 8, s0.y + 8, 4)
+	var wood1 := w.players[0].res[1]
+	w.queue_command({"t": "build", "p": 0, "u": [vills[1]], "b": Defs.B_HOUSE, "tx": o2.x + 1, "ty": o2.y + 1}, w.tick)
+	_run(w, 2)
+	var f := -1
+	for b in w.building_ids:
+		if w.e_alive[b] == 1 and w.e_owner[b] == 0 and w.e_type[b] == Defs.B_HOUSE and w.e_state[b] == SimWorld.BS_FOUNDATION:
+			f = b
+	w.queue_command({"t": "demolish", "p": 0, "e": [f]}, w.tick)
+	_run(w, 2)
+	check(f >= 0 and w.e_alive[f] == 0 and w.players[0].res[1] == wood1, "cancelling a foundation refunds it in full")
+	# Demolishing a standing building gives nothing back.
+	var wood2 := w.players[0].res[1]
+	w.queue_command({"t": "demolish", "p": 0, "e": [house]}, w.tick)
+	_run(w, 2)
+	check(w.e_alive[house] == 0 and w.players[0].res[1] == wood2, "demolishing a House pulls it down with no refund")
+	# Two Settlers when three can't be paid for.
+	w.players[0].res[0] = 220 * Fx.ONE
+	w.queue_command({"t": "train", "p": 0, "e": hall, "ut": Defs.U_VILLAGER, "n": 2, "part": 1}, w.tick)
+	_run(w, 2)
+	var q: Array = w.queues[hall]
+	check(q.size() == 1 and Defs.q_count(q[0]) == 2, "a smaller group can be trained when asked for")
 
 
 func _test_frontier() -> void:

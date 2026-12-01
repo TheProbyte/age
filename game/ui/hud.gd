@@ -12,6 +12,7 @@ signal card_chosen(deck_idx: int)
 signal minister_chosen(idx: int)
 signal start_game(difficulty: int, faction: int)
 signal restart_pressed
+signal rematch_pressed ## play the same map again
 signal resign_pressed
 signal command_long(action: String, arg: int)
 signal group_pressed(idx: int)
@@ -695,7 +696,7 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 
 
 func _update_hotkey_tips() -> void:
-	var keys := ["Box select", "Next idle Settler (Z)", "Army (X)", "Pathfinder (C)", "Town Hall (V)",
+	var keys := ["Box select", "Next idle Settler (Z) · all idle: Shift+Z", "Army (X) · idle soldiers: Shift+X", "Pathfinder (C)", "Town Hall (V)",
 		"Group 1 (Ctrl+1 saves)", "Group 2 (Ctrl+2 saves)", "Group 3 (Ctrl+3 saves)"]
 	for i in mini(_util_btns.size(), keys.size()):
 		_util_btns[i].tooltip_text = keys[i] if layout == "desktop" else ""
@@ -1324,6 +1325,12 @@ func update_top(pl: SimWorld.Player, under_attack: bool) -> void:
 	for r in 3:
 		_res_labels[r].text = str(pl.res[r] / Fx.ONE)
 	_pop_label.text = "%d/%d" % [pl.pop, pl.pop_cap]
+	if _desktop:
+		_pop_label.mouse_filter = Control.MOUSE_FILTER_PASS
+		_pop_label.tooltip_text = "Population / room in Houses. Shipments, Ministers and treasures\ncan take you over the limit; train more once there's room again."
+		var need := pl.ship_cost()
+		_ship.tooltip_text = "Capital shipment (B): %d / %d Renown" % [mini(pl.renown, need) / Fx.ONE, need / Fx.ONE] \
+			if pl.ship_card == SimWorld.NO_ID else "Capital shipment (B): one is on its way"
 	_pop_label.add_theme_color_override("font_color", Color("ff9a80") if pl.pop >= pl.pop_cap else T.CREAM)
 	var show_ae := pl.aether > 0 or pl.age >= Defs.MAX_AGE
 	# Upright phones have no room for another column: Aether sits under population.
@@ -1537,11 +1544,24 @@ func _update_extra(data: Dictionary) -> void:
 ## Economy readout from main: gatherers per resource, rates per minute,
 ## breakdown rows and idle Settlers.
 ## econ: {on: [f, w, g], rate: [f, w, g], rows: [[[icon, text, n], ...] x3], idle: n}
+var _clock_label: Label
+
+
+func set_clock(text: String) -> void:
+	if _clock_label != null:
+		_clock_label.text = text
+
+
 func set_econ(econ: Dictionary) -> void:
 	_econ = econ
 	var on: Array = econ.get("on", [0, 0, 0])
 	for r in 3:
 		_res_subs[r].text = "%d on it" % int(on[r])
+	# An open resource pop-over follows the numbers instead of freezing them.
+	if _res_pop != null and is_instance_valid(_res_pop) and Time.get_ticks_msec() - _res_pop_t > 1000:
+		var rr: int = _res_pop.get_meta("r", 0)
+		_close_res_pop()
+		show_res_popover(rr)
 
 
 func show_res_popover(r: int) -> void:
@@ -1553,6 +1573,7 @@ func show_res_popover(r: int) -> void:
 	var k := 1.8 if not _desktop else 1.2
 	_res_pop = PanelContainer.new()
 	_res_pop.set_meta("r", r)
+	_res_pop_t = Time.get_ticks_msec()
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = HudParts.PARCH
 	sb.border_color = T.BRASS_DARK
@@ -1726,6 +1747,14 @@ func _build_bottom_left() -> void:
 	minimap.custom_minimum_size = Vector2(172, 172)
 	frame.add_child(minimap)
 	_block(frame)
+	# The match clock sits in the minimap's corner.
+	_clock_label = T.outlined("0:00", 13, T.CREAM, T.bold_font())
+	_clock_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_clock_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_clock_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_clock_label.position = Vector2(-4, -2)
+	_clock_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	minimap.add_child(_clock_label)
 
 	_sel_panel = PanelContainer.new()
 	_sel_panel.add_theme_stylebox_override("panel", T.parchment_panel(16, 10))
@@ -1785,6 +1814,7 @@ func _build_bottom_left() -> void:
 
 
 var _overview := ""
+var _res_pop_t := 0
 ## PC: hover tooltips for command tiles. main sets the provider:
 ## (action, arg, tile data) -> {title, lines, key} or {}.
 var tip_provider: Callable
@@ -1961,10 +1991,19 @@ func _build_bottom_right() -> void:
 	_util_box.toggle_mode = true
 	_util_box.toggled.connect(func(on: bool) -> void: box_mode_toggled.emit(on))
 	utils.add_child(_util_box)
-	var idle := round_button("idle", 58, func() -> void: util_pressed.emit("idle"))
+	var idle: Button
+	idle = round_button("idle", 58, func() -> void:
+		if not _consume_long(idle):
+			util_pressed.emit("idle"))
+	_add_long_press(idle, func() -> void: util_pressed.emit("idle_all"))
 	_idle_badge = _badge(idle, Vector2(38, -4))
 	utils.add_child(idle)
-	utils.add_child(round_button("army", 58, func() -> void: util_pressed.emit("army")))
+	var army: Button
+	army = round_button("army", 58, func() -> void:
+		if not _consume_long(army):
+			util_pressed.emit("army"))
+	_add_long_press(army, func() -> void: util_pressed.emit("army_idle"))
+	utils.add_child(army)
 	_hero_btn = round_button("hero", 58, func() -> void: util_pressed.emit("hero"))
 	utils.add_child(_hero_btn)
 	utils.add_child(round_button("home", 58, func() -> void: util_pressed.emit("home")))
@@ -2787,7 +2826,7 @@ const CONTROLS := [
 	["Build", "Pick a building, left-click to place · Shift+click places another · right-click or Esc cancels"],
 	["Command tiles", "Q W E R T Y U I / A S D F G H J K · Shift: a bigger batch · right-click a tile: auto-repeat and details"],
 	["Groups", "Ctrl+1..0 saves · Shift+number adds · number selects · press twice to look"],
-	["Idle Settler", "Z or ."], ["Army", "X"], ["Pathfinder", "C"], ["Town Hall", "V or Home"],
+	["Idle Settler", "Z or . · Shift+Z: every idle Settler"], ["Army", "X · Shift+X: idle soldiers only"], ["Pathfinder", "C"], ["Town Hall", "V or Home"],
 	["Shipment", "B"], ["Last alert", "Space"], ["Cancel queue", "Delete"],
 	["Camera", "Arrows, screen edges or middle-drag · wheel zooms · PgUp / PgDn or [ ] rotate"],
 	["Minimap", "Left-click looks there · right-click sends the selection"],
@@ -3350,7 +3389,7 @@ func show_game_over(won: bool, stats: Dictionary) -> void:
 	_root.add_child(dim)
 	_dialog = dim
 	var vp := get_viewport().get_visible_rect().size
-	k = minf(k, (vp.y - 40.0) / 560.0)
+	k = minf(k, (vp.y - 40.0) / 920.0)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3393,6 +3432,31 @@ func show_game_over(won: bool, stats: Dictionary) -> void:
 		tv.add_child(T.label(it[2], roundi(12.5 * k), T.INK_SOFT, T.body_font()))
 		h.add_child(tv)
 		grid.add_child(p)
+	# You against the enemy.
+	var tab: Dictionary = stats.get("table", {})
+	if not tab.is_empty():
+		var tp := PanelContainer.new()
+		var tsb := T.box(Color(0.08, 0.05, 0.035, 0.9), Color("5a4a30"), 1, 4, 0, roundi(10 * k))
+		tsb.set_corner_radius_all(T.R_SM)
+		tp.add_theme_stylebox_override("panel", tsb)
+		col.add_child(tp)
+		var tg := GridContainer.new()
+		tg.columns = 3
+		tg.add_theme_constant_override("h_separation", roundi(14 * k))
+		tg.add_theme_constant_override("v_separation", roundi(2 * k))
+		tp.add_child(tg)
+		for hd: String in ["", "You", stats.get("enemy", "Enemy")]:
+			var hl := T.label(hd, roundi(12.5 * k), T.BRASS, T.bold_font())
+			hl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			tg.add_child(hl)
+		var labels: Array = tab["labels"]
+		for i in labels.size():
+			tg.add_child(T.label(str(labels[i]), roundi(12.5 * k), Color("cfc2a8"), T.body_font()))
+			for side: String in ["you", "them"]:
+				var vl := T.label(str((tab[side] as Array)[i]), roundi(12.5 * k), T.CREAM, T.bold_font())
+				vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				vl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				tg.add_child(vl)
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 6 * k
 	col.add_child(gap)
@@ -3401,6 +3465,12 @@ func show_game_over(won: bool, stats: Dictionary) -> void:
 		close_dialog()
 		restart_pressed.emit())
 	col.add_child(again)
+	var same := FrontEnd.Plaque.new("Rematch on this map", k)
+	same.small = true
+	same.pressed.connect(func() -> void:
+		close_dialog()
+		rematch_pressed.emit())
+	col.add_child(same)
 	var menu := FrontEnd.Plaque.new("Main menu", k)
 	menu.pressed.connect(func() -> void:
 		close_dialog()

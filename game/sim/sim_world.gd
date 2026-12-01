@@ -200,6 +200,8 @@ var field_tiles: Dictionary = {} ## tile index -> Mill/Plantation whose fields c
 ## Farmers a Mill or Plantation can take (its field plots).
 const FIELD_CAP := 10
 var town_halls: Array[int] = []
+## Settlers sent to build: the gathering job to go back to afterwards.
+var work_prev: Dictionary = {} ## unit -> [task, target, tx, ty]
 var node_ids: Array[int] = []
 var building_ids: Array[int] = []
 var treasure_ids: Array[int] = []
@@ -655,7 +657,7 @@ func _apply(cmd: Dictionary) -> void:
 		"repair":
 			_cmd_help_build(p, _own_units(p, cmd["u"]), int(cmd["e"]))
 		"train":
-			_cmd_train(p, int(cmd["e"]), int(cmd["ut"]), int(cmd.get("n", 1)))
+			_cmd_train(p, int(cmd["e"]), int(cmd["ut"]), int(cmd.get("n", 1)), int(cmd.get("part", 0)) == 1)
 		"cancel":
 			_cmd_cancel(p, int(cmd["e"]), int(cmd.get("i", -1)))
 		"age":
@@ -699,6 +701,8 @@ func _apply(cmd: Dictionary) -> void:
 			_cmd_rail_upgrade(p)
 		"resign":
 			_defeat(p)
+		"demolish":
+			_cmd_demolish(p, cmd.get("e", []))
 
 
 func _own_units(p: int, ids: Array) -> Array[int]:
@@ -951,6 +955,21 @@ func _cmd_build(player: int, members: Array[int], btype: int, tx: int, ty: int) 
 	_cmd_help_build(player, builders, b)
 
 
+## Pulls down the player's own buildings. A foundation not yet finished
+## gives back everything it cost; a standing building gives nothing back.
+func _cmd_demolish(player: int, ids: Variant) -> void:
+	var list: Array = ids if ids is Array else [ids]
+	for v in list:
+		var b := int(v)
+		if not _valid_entity(b) or e_owner[b] != player or e_kind[b] != Defs.K_BUILDING:
+			continue
+		if e_state[b] == BS_FOUNDATION:
+			players[player].refund(Defs.BUILDINGS[e_type[b]]["cost"])
+		events.append(["demolished", b])
+		e_hp[b] = 0
+		_kill(b)
+
+
 func _cmd_help_build(player: int, members: Array[int], target: int) -> void:
 	if not _valid_entity(target) or e_owner[target] != player or e_kind[target] != Defs.K_BUILDING:
 		return
@@ -963,12 +982,20 @@ func _cmd_help_build(player: int, members: Array[int], target: int) -> void:
 	for id in members:
 		if not Defs.is_villager(e_type[id]) and not (socket_bld and e_type[id] == Defs.U_PATHFINDER):
 			continue
+		# Remember the gathering job, to go back to once the building is up.
+		var pv: Array = work_prev.get(id, [])
+		if e_task[id] == TK_GATHER:
+			pv = [TK_GATHER, e_target[id], e_tx[id], e_ty[id]]
 		_set_idle(id)
 		e_task[id] = TK_BUILD
 		e_target[id] = target
+		if not pv.is_empty():
+			work_prev[id] = pv
 
 
-func _cmd_train(player: int, b: int, utype: int, n: int) -> void:
+## n units, in whole groups; `part` asks for a smaller group of exactly n
+## (a player who can't pay for a whole one).
+func _cmd_train(player: int, b: int, utype: int, n: int, part: bool = false) -> void:
 	if not _valid_entity(b) or e_owner[b] != player or e_kind[b] != Defs.K_BUILDING:
 		return
 	if e_state[b] != BS_ACTIVE:
@@ -983,6 +1010,9 @@ func _cmd_train(player: int, b: int, utype: int, n: int) -> void:
 	# and a group is only queued if all of it can be paid for.
 	var q: Array = queues[b]
 	var bs := Defs.batch_size(utype)
+	# A smaller group asked for: at the per-unit time.
+	if part and n >= 1 and n < bs:
+		bs = n
 	var groups := maxi(1, clampi(n, 1, 25) / bs)
 	for _g in groups:
 		if q.size() >= 10:
@@ -1244,6 +1274,7 @@ func _cmd_rally(player: int, b: int, x: int, y: int) -> void:
 # --- Orders, flow fields and paths ----------------------------------------------
 
 func _set_idle(id: int) -> void:
+	work_prev.erase(id)
 	breaching.erase(id)
 	hold_at.erase(id)
 	face_dir.erase(id)
@@ -2421,7 +2452,16 @@ func _think_build(i: int) -> void:
 		if nb != NO_ID:
 			e_target[i] = nb
 			return
+		# Back to the job it left to build, if that's still there.
+		var pv: Array = work_prev.get(i, [])
 		_set_idle(i)
+		if not pv.is_empty():
+			var pt := int(pv[1])
+			if pt == NO_ID or (_valid_entity(pt) and e_kind[pt] != Defs.K_UNIT):
+				e_task[i] = TK_GATHER
+				e_target[i] = pt
+				e_tx[i] = int(pv[2])
+				e_ty[i] = int(pv[3])
 		return
 	var reach := e_radius[i] + 250
 	if _go_to_spot(i, t):
