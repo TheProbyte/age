@@ -1,23 +1,23 @@
 {
-  "version": "0.15.12",
+  "version": "0.16.0",
   "base": "0.15.1",
   "base_commit": "f5ad8f5eb2ac993811021d02f09223fb08658892",
-  "notes": "- On PC, the settings window widens to fit every label. \"Grass and flowers\" was being\n  cut short.",
+  "notes": "Fairer fights, a smarter opponent, and a proper PC interface.\n\nFights and rules\n- Losing your Town Hall no longer ends the match on the spot. You have 60 seconds to\n  raise a new one (Settlers can build it once the old one is gone); the clock stops\n  while it's actually going up. Tap Go on the red alert to start one. The AI rebuilds too.\n- Buildings shrug off part of every melee blow (the Town Hall half of it), so a pike\n  rush can't flatten a base in seconds.\n- Every army now picks its targets well: shooters switch to the enemy they counter\n  best within reach, unless you chose the target. The AI no longer gets this alone.\n- Pikeguards cost more (50 food, 30 wood) and are a little frailer; muskets beat them.\n  Dragoons and Horse Archers hit harder, Chasseurs are sturdier, Long Guns batter\n  buildings.\n- Builders no longer get stuck beside a foundation in a tight gap.\n\nThe AI\n- Keeps its Settlers working where they're needed and doesn't sit on piles of wood.\n- Saves properly for each Age and reaches them sooner (Colony around 5 minutes).\n- Hard builds a bigger economy and attacks in force; Easy attacks later. No level\n  attacks with fewer troops than it has seen you field. Hard and Normal raid Settlers.\n\nPhone\n- In the Citadel Age the top bar no longer pushes the Menu button off the screen\n  (Aether sits under your population), and the row fits large interface sizes.\n\nPC\n- The interface stays a sensible size on big screens, with much more map in view.\n  Interface size now runs from 60% to 130%.\n- A fixed, compact bottom panel; all Settler buildings fit on the command card\n  (keys Q-I and A-K); a bigger minimap; an overview when nothing is selected.\n- Hover a command tile for its cost, stats and hotkey; right-click it for\n  auto-repeat. The cursor shows attack and work, with a name tag under it.\n- Shift+click and Shift+drag add to the selection, Ctrl+click takes every unit of a\n  type, Ctrl+right-click attack-moves, Shift+right-click adds waypoints,\n  Shift+click places another building. Holding the mouse button no longer\n  attack-moves by accident.\n- Control groups 1 to 0 (Ctrl sets, Shift adds). P, Pause or F10 pause; F1 lists\n  every key; number keys pick shipment cards and Ministers.\n- Quit on the title page and Save & quit to desktop in the menu. Settings has Window\n  (windowed, borderless, fullscreen) and VSync, and the window opens where you\n  left it. Right-click the minimap to send troops.",
   "patches": {
     "android": {
-      "name": "patches/0.15.12-android.pck",
-      "size": 597396,
-      "sha256": "2dcca23ef6a6d9d1c583fd02a65385cc304e146426efd39283acdff391e88cc4"
+      "name": "patches/0.16.0-android.pck",
+      "size": 737168,
+      "sha256": "fda98cd175b924d94861307070a89da15c53191200969fe03e2d9df2f85da641"
     },
     "windows": {
-      "name": "patches/0.15.12-windows.pck",
-      "size": 597396,
-      "sha256": "2dcca23ef6a6d9d1c583fd02a65385cc304e146426efd39283acdff391e88cc4"
+      "name": "patches/0.16.0-windows.pck",
+      "size": 737168,
+      "sha256": "fda98cd175b924d94861307070a89da15c53191200969fe03e2d9df2f85da641"
     },
     "linux": {
-      "name": "patches/0.15.12-linux.pck",
-      "size": 597396,
-      "sha256": "2dcca23ef6a6d9d1c583fd02a65385cc304e146426efd39283acdff391e88cc4"
+      "name": "patches/0.16.0-linux.pck",
+      "size": 737168,
+      "sha256": "fda98cd175b924d94861307070a89da15c53191200969fe03e2d9df2f85da641"
     }
   },
   "full": {}
