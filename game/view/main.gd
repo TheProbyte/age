@@ -724,6 +724,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			if running and hud.is_desktop():
 				hud.show_controls()
 				return
+	if hud.dialog_open() and hud.dialog_key(k):
+		return
 	if not running or hud.dialog_open():
 		return
 	var ctrl := k.ctrl_pressed or k.meta_pressed

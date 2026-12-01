@@ -6,6 +6,11 @@ Two independent reviews were run on v0.15.12. The full reports are in `docs/revi
 
 The test scripts are in `docs/reviews/scripts/`, so the balance numbers can be measured again after each change. Each stage below ships as its own in-game update, with tests and screenshots.
 
+Progress: **Stages A and B shipped in v0.16.0**, with most of C, D and E (the PC
+scale, panel, tooltips, mouse and keyboard, Quit and window settings). Still open
+there: New Campaign in three columns and Settings in two (D22, D23, done with
+Stage G's new match options), key rebinding. Stages F and G are next.
+
 ## The short version
 
 **What works.** The game is complete and polished as a single-player skirmish:

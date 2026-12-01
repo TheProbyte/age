@@ -6,7 +6,31 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.15.11, ready for playtesting
+## Status: v0.16.0, ready for playtesting
+
+**v0.16.0** (an in-game update) - the first part of the gameplay and PC plan
+(`docs/gameplay-desktop-plan.md`, Stages A-E):
+- Town Hall: `SimWorld.HALL_GRACE` (60 s) to rebuild before defeat; the Town Hall is
+  in the Settler build menu once lost; buildings resist melee (`Defs.BUILDING_MR`,
+  per-building `mr`). Counter-aware retargeting for every army
+  (`SimWorld._best_counter`); the AI's own retargeting is gone.
+- Balance: Pikeguard 50f/30w, 125 HP; line infantry x1.2-1.3 vs hand infantry;
+  ranged cavalry, Chasseur and Long Gun buffs. Builders stuck in a gap build from
+  where they stand (`_go_to_spot`).
+- AI: `_rebalance` (every 15 s), Age-up saving (`_age_saving`, `_spare_after_age`),
+  two constructions at once, early Mills, surplus trading, strength-checked waves,
+  raids, Ministers by need (`_pick_minister`).
+- Phone: Aether stacks under population upright; `_fit_top_portrait` shrinks the
+  top row to fit.
+- PC: `auto_ui_scale` for PC, Interface size 60-130%, fixed `_dpanel`, 8x2 command
+  card (`tile_keys`), hover tooltips (`tip_provider` / `_command_info`), cursors and
+  hover tag, Shift/Ctrl selection, waypoints, groups 1-0, `show_controls` (F1),
+  Window / VSync settings (`GameConfig.apply_window_mode`), Quit buttons.
+
+
+**v0.15.12** (an in-game update)
+- Desktop settings labels get a minimum width so none are cut short.
+
 
 **v0.15.11** (an in-game update)
 - Frame cap 30 / 60 / 90 / 120 / Max (0 = the display's refresh, vsync stays on).

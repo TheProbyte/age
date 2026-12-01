@@ -2380,7 +2380,32 @@ func set_group_counts(counts: Array) -> void:
 		_group_btns[g].tooltip_text = "Group %d: %d" % [g + 1, n]
 
 
+## PC keys inside a dialog: 1-9 press these buttons in order, Enter the main one.
+var _dialog_keys: Array[Button] = []
+var _dialog_primary: Button = null
+
+
+## Handles a key press for the open dialog; true if it was used.
+func dialog_key(k: InputEventKey) -> bool:
+	if _dialog == null:
+		return false
+	if (k.keycode == KEY_ENTER or k.keycode == KEY_KP_ENTER) and is_instance_valid(_dialog_primary) and not _dialog_primary.disabled:
+		_dialog_primary.pressed.emit()
+		return true
+	var n := -1
+	if k.keycode >= KEY_1 and k.keycode <= KEY_9:
+		n = int(k.keycode - KEY_1)
+	elif k.keycode >= KEY_KP_1 and k.keycode <= KEY_KP_9:
+		n = int(k.keycode - KEY_KP_1)
+	if n >= 0 and n < _dialog_keys.size() and is_instance_valid(_dialog_keys[n]) and not _dialog_keys[n].disabled:
+		_dialog_keys[n].pressed.emit()
+		return true
+	return false
+
+
 func close_dialog() -> void:
+	_dialog_keys.clear()
+	_dialog_primary = null
 	_dialog_pauses = false
 	_dialog_head = null
 	_sheet_dismiss = Callable()
@@ -2710,6 +2735,8 @@ func show_pause_menu(clock: String = "") -> void:
 	var res := FrontEnd.Plaque.new("Resume", k, true)
 	res.pressed.connect(close_dialog)
 	v.add_child(res)
+	if res is Button:
+		_dialog_primary = res
 	var st := FrontEnd.Plaque.new("Settings", k, false, "settings")
 	st.small = true
 	st.pressed.connect(func() -> void: show_settings(false))
@@ -3197,6 +3224,8 @@ func show_cards(pl: SimWorld.Player) -> void:
 			close_dialog()
 			card_chosen.emit(idx))
 		_block(b)
+		if not b.disabled:
+			_dialog_keys.append(b)
 		var cv := VBoxContainer.new()
 		cv.set_anchors_preset(Control.PRESET_FULL_RECT)
 		cv.offset_left = 6
@@ -3263,6 +3292,9 @@ func show_ministers(next_age: int, faction: int = 0) -> void:
 			close_dialog()
 			minister_chosen.emit(idx))
 		_block(b)
+		_dialog_keys.append(b)
+		if _desktop:
+			b.tooltip_text = "Key %d" % (k + 1)
 		var cv := VBoxContainer.new()
 		cv.set_anchors_preset(Control.PRESET_FULL_RECT)
 		cv.alignment = BoxContainer.ALIGNMENT_CENTER
