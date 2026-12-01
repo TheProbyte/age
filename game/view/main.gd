@@ -992,7 +992,8 @@ func _fx_shot(a: int, t: int, ranged: bool) -> void:
 	var tp := Ground.pos(world.e_x[t] / 1000.0, world.e_y[t] / 1000.0, 0.5)
 	if world.e_kind[t] == Defs.K_UNIT:
 		unit_view.on_hit(t)
-	if world.e_owner[t] == LOCAL and world.e_owner[a] != LOCAL and world.e_owner[a] < world.players.size():
+	if world.e_owner[t] == LOCAL and world.e_owner[a] != LOCAL and world.e_owner[a] < world.players.size() \
+			and not _own_offensive(t):
 		_alert_t = 4.0
 		_last_attack_pos = Ground.pos(world.e_x[t] / 1000.0, world.e_y[t] / 1000.0)
 		if world.e_kind[t] == Defs.K_BUILDING:
@@ -1098,6 +1099,42 @@ func _own_units() -> Array[int]:
 			out.append(id)
 	out.sort()
 	return out
+
+
+## True for a soldier of ours already fighting on purpose far from home: an
+## attack we sent isn't news.
+func _own_offensive(t: int) -> bool:
+	if world.e_kind[t] != Defs.K_UNIT or Defs.is_villager(world.e_type[t]):
+		return false
+	var task := world.e_task[t]
+	if task != SimWorld.TK_ATTACK and task != SimWorld.TK_AMOVE:
+		return false
+	var h := world._first_hall(LOCAL)
+	if h == SimWorld.NO_ID:
+		return false
+	var dx := (world.e_x[t] - world.e_x[h]) / 1000
+	var dy := (world.e_y[t] - world.e_y[h]) / 1000
+	return dx * dx + dy * dy > 30 * 30
+
+
+## The Town Hall is gone: show the new one going up, or pick up the
+## Settlers and start placing one.
+func _rebuild_hall() -> void:
+	var f := world._first_hall_any(LOCAL)
+	if f != SimWorld.NO_ID:
+		_select([f])
+		rig.focus_on(Ground.pos(world.e_x[f] / 1000.0, world.e_y[f] / 1000.0))
+		return
+	var vills := _own_villagers()
+	if vills.is_empty():
+		hud.toast("No Settlers left to build a Town Hall")
+		return
+	_select(vills)
+	var c := Vector3.ZERO
+	for id in vills:
+		c += unit_view.world_pos(id, 1.0)
+	rig.focus_on(c / vills.size())
+	_on_command_button("build", Defs.B_TOWN_HALL)
 
 
 func _own_villagers() -> Array[int]:
@@ -1714,7 +1751,7 @@ func _building_tip(bt: int, owner: int = LOCAL, act: Array = ["", Callable()]) -
 	var lines: Array = [d["desc"], "HP %d   Cost: %s" % [d["hp"], Defs.cost_text(d["cost"])]]
 	if int(d.get("pop", 0)) > 0:
 		lines.append("+%d population" % d["pop"])
-	if int(d["age"]) > 1:
+	if int(d["age"]) > 1 and int(d["age"]) < Defs.AGE_NAMES.size():
 		lines.append("Requires the %s Age" % Defs.AGE_NAMES[d["age"]])
 	hud.show_tip(Defs.building_name(bt, fac), lines, act[0], act[1])
 
@@ -1834,7 +1871,10 @@ func _on_util(action: String) -> void:
 		"home":
 			_focus_home()
 		"alert_jump":
-			rig.focus_on(_last_attack_pos)
+			if world.hall_time_left(LOCAL) >= 0:
+				_rebuild_hall()
+			else:
+				rig.focus_on(_last_attack_pos)
 		"focus_sel":
 			if not selected.is_empty():
 				var c := Vector3.ZERO
@@ -2069,6 +2109,15 @@ const AGE_UNLOCKS := ["", "", "Stables, Markets and Colony shipments are open", 
 
 ## The attack pill and the edge arrow pointing at an off-screen fight.
 func _update_attack_ui() -> void:
+	# Losing the Town Hall outranks every other alert: 60 s to raise a new one.
+	var left := world.hall_time_left(LOCAL)
+	if left >= 0:
+		var f := world._first_hall_any(LOCAL)
+		var sub := "Raise a new one: %d s left" % ceili(left / 10.0)
+		if f != SimWorld.NO_ID:
+			sub = "New one going up: %d s left" % ceili(left / 10.0)
+		hud.set_attack(true, "Town Hall lost", sub)
+		return
 	if _alert_t <= 0.0:
 		hud.set_attack(false)
 		return
@@ -2424,7 +2473,10 @@ func _refresh_selection_ui() -> void:
 			hud.show_selection(sdata)
 		if own:
 			if not _own_villagers().is_empty():
-				for bt in Defs.BUILD_MENU:
+				var menu: Array[int] = Defs.BUILD_MENU.duplicate()
+				if world._first_hall_any(LOCAL) == SimWorld.NO_ID:
+					menu.push_front(Defs.B_TOWN_HALL) # lost it: raise a new one
+				for bt in menu:
 					var bd: Dictionary = Defs.BUILDINGS[bt]
 					var age_ok := int(bd["age"]) <= pl.age
 					cmds.append({"label": Defs.building_name(bt, pl.faction), "portrait": "b%d" % bt, "cost": bd["cost"],

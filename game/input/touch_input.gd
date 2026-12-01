@@ -81,6 +81,9 @@ func _process(delta: float) -> void:
 	if _mouse_left and not _mouse_dragging and not _mouse_long and _now() - _mouse_time >= LONG_PRESS:
 		_mouse_long = true
 		long_pressed.emit(_mouse_start)
+	# Nothing moves the camera behind a menu or dialog.
+	if hud != null and hud.dialog_open():
+		return
 	var v := Vector2.ZERO
 	# Arrow keys pan (letters are command hotkeys).
 	if Input.is_key_pressed(KEY_LEFT):

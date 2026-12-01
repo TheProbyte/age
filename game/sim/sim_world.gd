@@ -47,6 +47,9 @@ const BS_FOUNDATION := 0
 const BS_ACTIVE := 1
 
 # Flags
+## Ticks a player may go without a Town Hall before losing (60 s).
+const HALL_GRACE := 600
+
 const F_RESUME_AMOVE := 1
 const F_AUTO_TARGET := 2
 const F_GATE := 4 ## wall tile turned into a gate
@@ -110,6 +113,8 @@ class Player:
 	var formation := 0 ## 0 line, 1 column, 2 loose
 	var volley_cd := 0
 	var repair_acc := PackedInt64Array([0, 0, 0]) ## fractional repair costs (micro-units)
+	var hall_gone := 0 ## ticks without a standing Town Hall (defeat at HALL_GRACE)
+	var hall_prog := -1 ## build progress of a Town Hall going up, last tick
 
 	func can_afford_unit(ut: int) -> bool:
 		return can_afford(Defs.UNITS[ut]["cost"]) and aether >= Defs.aether_cost(ut) * Fx.ONE
@@ -821,6 +826,9 @@ func can_place(player: int, btype: int, tx: int, ty: int) -> bool:
 	var d: Dictionary = Defs.BUILDINGS[btype]
 	if int(d["age"]) > players[player].age:
 		return false
+	# A Town Hall can only be raised again once the old one is gone.
+	if btype == Defs.B_TOWN_HALL and _first_hall_any(player) != NO_ID:
+		return false
 	if d.has("socket") and socket_at(btype, tx, ty) == NO_ID:
 		return false
 	if not map.rect_is(tx, ty, int(d["size"]), SimMap.T_GRASS):
@@ -1433,10 +1441,11 @@ func _update_players() -> void:
 		# Capital shipment arrival.
 		if pl.ship_card != NO_ID and tick >= pl.ship_tick:
 			var hall := _first_hall(pl.id)
+			# With the Town Hall down, the shipment waits for the new one.
 			if hall != NO_ID:
 				_apply_effect(pl, Defs.CARDS[pl.ship_card], hall)
 				events.append(["ship", pl.id, pl.ship_card])
-			pl.ship_card = NO_ID
+				pl.ship_card = NO_ID
 		# Age research.
 		if pl.aging_left > 0:
 			if not _valid_entity(pl.aging_hall):
@@ -1951,6 +1960,13 @@ func _think_attack(i: int) -> void:
 		return
 	var d: Dictionary = Defs.UNITS[e_type[i]]
 	var rng_m: int = d["rng"]
+	# Shooters that picked their own target (not one the player chose) switch
+	# to the enemy in reach they counter best, so army mix decides fights.
+	if rng_m > 0 and (e_flags[i] & (F_AUTO_TARGET | F_RESUME_AMOVE)) and _scan_due(i, 10) and e_kind[t] == Defs.K_UNIT:
+		var bt := _best_counter(i, t, rng_m + 600, d["mult"])
+		if bt != t:
+			t = bt
+			e_target[i] = bt
 	var dist := dist_to(t, e_x[i], e_y[i])
 	var reach := e_radius[i] + 120
 	var melee := rng_m == 0 or dist <= reach + 200
@@ -1986,6 +2002,39 @@ func _think_attack(i: int) -> void:
 		nav_to_entity(i, t, want)
 
 
+## How much a unit with these multipliers wants to shoot this enemy: its
+## damage bonus against it, weighed by how quickly it falls.
+func _counter_score(mult: Dictionary, t: int) -> int:
+	return Defs.mult_vs(mult, tags_of(t)) * 1000 / maxi(e_hp[t], 30)
+
+
+## The enemy unit within reach that unit i counters best (the current target
+## keeps a 30% edge so shooters don't flicker between targets).
+func _best_counter(i: int, cur: int, reach: int, mult: Dictionary) -> int:
+	var owner := e_owner[i]
+	var x := e_x[i]
+	var y := e_y[i]
+	var best := cur
+	var best_s := _counter_score(mult, cur) * 13 / 10
+	var cr := reach / (COARSE * Fx.ONE) + 1
+	var ccx := x / Fx.ONE / COARSE
+	var ccy := y / Fx.ONE / COARSE
+	var ch := _coarse_head.size() / _coarse_w
+	for cy in range(maxi(ccy - cr, 0), mini(ccy + cr, ch - 1) + 1):
+		for cx in range(maxi(ccx - cr, 0), mini(ccx + cr, _coarse_w - 1) + 1):
+			var j := _coarse_head[cy * _coarse_w + cx]
+			while j != -1:
+				var oj := e_owner[j]
+				if j != best and e_kind[j] == Defs.K_UNIT and oj != owner and oj != Defs.GAIA and e_hp[j] > 0 \
+						and absi(e_x[j] - x) <= reach and absi(e_y[j] - y) <= reach and is_enemy(owner, oj):
+					var sc := _counter_score(mult, j)
+					if sc > best_s and dist_to(j, x, y) <= reach:
+						best_s = sc
+						best = j
+				j = _coarse_next[j]
+	return best
+
+
 func _hit(attacker: int, target: int, base: int, mult: Dictionary, ranged: bool) -> void:
 	var tags := tags_of(target)
 	var dmg := base * Defs.mult_vs(mult, tags) / 100
@@ -1994,7 +2043,8 @@ func _hit(attacker: int, target: int, base: int, mult: Dictionary, ranged: bool)
 		var td: Dictionary = Defs.UNITS[e_type[target]]
 		resist = int(td["rr"]) if ranged else int(td["mr"])
 	elif e_kind[target] == Defs.K_BUILDING:
-		resist = int(Defs.BUILDINGS[e_type[target]]["rr"]) if ranged else 0
+		var bd: Dictionary = Defs.BUILDINGS[e_type[target]]
+		resist = int(bd["rr"]) if ranged else int(bd.get("mr", Defs.BUILDING_MR))
 	dmg = maxi(1, dmg * (100 - resist) / 100)
 	events.append(["shot", attacker, target, 1 if ranged else 0])
 	if e_hp[target] <= 0:
@@ -2319,6 +2369,18 @@ func _go_to_spot(i: int, t: int) -> bool:
 			nav_fail.erase(i)
 			cur[1] = -1
 			return false
+		# Already within working reach but the spot won't come any closer (a
+		# tight gap between buildings): after 3 s, work from where it stands.
+		var to_spot := Fx.length(sp.x - e_x[i], sp.y - e_y[i])
+		if e_task[i] == TK_BUILD and dist_to(t, e_x[i], e_y[i]) <= e_radius[i] + 250:
+			if cur.size() < 4 or to_spot < int(cur[3]) - 60:
+				cur.resize(4)
+				cur[2] = tick
+				cur[3] = to_spot
+			elif tick - int(cur[2]) > 30:
+				cur[1] = -1
+				e_mv[i] = MV_NONE
+				return false
 		if e_mv[i] == MV_NONE or e_repath[i] <= tick:
 			e_repath[i] = tick + 30
 			nav_to(i, sp.x, sp.y, 60)
@@ -3077,11 +3139,25 @@ func _defeat(p: int) -> void:
 			_set_idle(i)
 
 
+## A player with no Town Hall has HALL_GRACE to raise a new one. The clock
+## stands still while a new Town Hall is actually being built (a foundation
+## left alone doesn't count). A player with nothing left at all is out at once.
 func _check_victory() -> void:
 	if game_over:
 		return
 	for pl in players:
-		if not pl.defeated and _first_hall_any(pl.id) == NO_ID:
+		if pl.defeated:
+			continue
+		if _first_hall(pl.id) != NO_ID:
+			pl.hall_gone = 0
+			pl.hall_prog = -1
+			continue
+		var f := _first_hall_any(pl.id)
+		var building := f != NO_ID and pl.hall_prog >= 0 and e_prog[f] > pl.hall_prog
+		pl.hall_prog = e_prog[f] if f != NO_ID else -1
+		if not building:
+			pl.hall_gone += 1
+		if pl.hall_gone >= HALL_GRACE or (tick % 10 == 0 and not _has_anything(pl.id)):
 			_defeat(pl.id)
 	var alive: Array[int] = []
 	for pl in players:
@@ -3091,6 +3167,21 @@ func _check_victory() -> void:
 		game_over = true
 		winner = alive[0] if alive.size() == 1 else NO_ID
 		events.append(["game_over", winner])
+
+
+## True while the player still owns any building or unit.
+func _has_anything(p: int) -> bool:
+	for i in entity_count:
+		if e_alive[i] == 1 and e_owner[i] == p and (e_kind[i] == Defs.K_UNIT or e_kind[i] == Defs.K_BUILDING):
+			return true
+	return false
+
+
+## Seconds (as ticks) a player without a Town Hall has left, or -1 while one stands.
+func hall_time_left(p: int) -> int:
+	if p >= players.size() or players[p].defeated or _first_hall(p) != NO_ID:
+		return -1
+	return maxi(0, HALL_GRACE - players[p].hall_gone)
 
 
 func _first_hall_any(p: int) -> int:

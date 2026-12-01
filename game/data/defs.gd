@@ -195,13 +195,13 @@ const UNITS: Array[Dictionary] = [
 	{
 		"name": "Fusilier", "short": "Fusilier", "tags": T_LINE | T_INFANTRY | T_MILITARY,
 		"hp": 160, "speed": 170, "radius": 260, "cost": [75, 0, 25], "pop": 1, "time": 250,
-		"atk": 21, "rng": 6000, "cd": 30, "mdmg": 15, "mult": {T_HCAV: 250, T_RCAV: 150, T_LCAV: 150, T_BUILDING: 55},
+		"atk": 21, "rng": 6000, "cd": 30, "mdmg": 15, "mult": {T_HCAV: 250, T_RCAV: 150, T_LCAV: 150, T_HAND: 130, T_BUILDING: 55},
 		"rr": 20, "mr": 0, "los": 9000, "age": 2,
 		"desc": "Line infantry. Strong vs cavalry. Weak vs skirmishers and artillery.",
 	},
 	{
 		"name": "Chasseur", "short": "Chasseur", "tags": T_SKIRM | T_INFANTRY | T_MILITARY,
-		"hp": 110, "speed": 178, "radius": 260, "cost": [65, 0, 50], "pop": 1, "time": 270,
+		"hp": 125, "speed": 178, "radius": 260, "cost": [60, 0, 45], "pop": 1, "time": 270,
 		"atk": 16, "rng": 8000, "cd": 30, "mdmg": 8,
 		"mult": {T_LINE: 300, T_HAND: 250, T_HCAV: 60, T_RCAV: 60, T_BUILDING: 55},
 		"rr": 20, "mr": 0, "los": 10000, "age": 2,
@@ -209,10 +209,10 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Pikeguard", "short": "Pikeguard", "tags": T_HAND | T_INFANTRY | T_MILITARY,
-		"hp": 140, "speed": 180, "radius": 260, "cost": [35, 25, 0], "pop": 1, "time": 200,
+		"hp": 125, "speed": 180, "radius": 260, "cost": [45, 30, 0], "pop": 1, "time": 200,
 		"atk": 14, "rng": 0, "cd": 15, "mdmg": 14,
-		"mult": {T_HCAV: 300, T_RCAV: 250, T_LCAV: 250, T_BUILDING: 200, T_ARTILLERY: 150},
-		"rr": 10, "mr": 0, "los": 8000, "age": 1,
+		"mult": {T_HCAV: 300, T_RCAV: 200, T_LCAV: 250, T_BUILDING: 150, T_ARTILLERY: 150},
+		"rr": 0, "mr": 0, "los": 8000, "age": 1,
 		"desc": "Hand infantry. Strong vs cavalry and buildings. Weak vs ranged infantry.",
 	},
 	{
@@ -225,9 +225,9 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Dragoon", "short": "Dragoon", "tags": T_RCAV | T_CAVALRY | T_MILITARY,
-		"hp": 240, "speed": 280, "radius": 380, "cost": [100, 100, 0], "pop": 2, "time": 300,
-		"atk": 18, "rng": 6000, "cd": 25, "mdmg": 12,
-		"mult": {T_HCAV: 300, T_HAND: 150, T_BUILDING: 55},
+		"hp": 280, "speed": 280, "radius": 380, "cost": [100, 100, 0], "pop": 2, "time": 300,
+		"atk": 22, "rng": 6000, "cd": 25, "mdmg": 14,
+		"mult": {T_HCAV: 300, T_HAND: 200, T_ARTILLERY: 150, T_BUILDING: 55},
 		"rr": 10, "mr": 30, "los": 10000, "age": 2,
 		"desc": "Ranged cavalry. Strong vs heavy cavalry. Weak vs infantry.",
 	},
@@ -243,9 +243,9 @@ const UNITS: Array[Dictionary] = [
 		"name": "Long Gun", "short": "Long Gun", "tags": T_AART | T_ARTILLERY | T_MILITARY,
 		"hp": 300, "speed": 115, "radius": 420, "cost": [0, 200, 150], "pop": 3, "time": 450,
 		"atk": 55, "rng": 12000, "cd": 50, "mdmg": 6,
-		"mult": {T_ARTILLERY: 400, T_INFANTRY: 60, T_CAVALRY: 60, T_BUILDING: 120},
+		"mult": {T_ARTILLERY: 400, T_INFANTRY: 60, T_CAVALRY: 60, T_BUILDING: 180},
 		"rr": 70, "mr": 0, "los": 13000, "age": 3,
-		"desc": "Anti-artillery. Destroys enemy guns. Weak vs everything else.",
+		"desc": "Anti-artillery. Destroys enemy guns and batters buildings. Weak vs troops.",
 	},
 	{
 		"name": "Pathfinder", "short": "Pathfinder", "tags": T_HERO, "hp": 700,
@@ -266,7 +266,7 @@ const UNITS: Array[Dictionary] = [
 		"name": "Ironbeard Gunner", "short": "Ironbeard", "tags": T_LINE | T_INFANTRY | T_MILITARY,
 		"hp": 230, "speed": 160, "radius": 280, "cost": [90, 0, 60], "pop": 1, "time": 280,
 		"atk": 26, "rng": 6500, "cd": 32, "mdmg": 18,
-		"mult": {T_HCAV: 200, T_LCAV: 180, T_RCAV: 150, T_BUILDING: 60},
+		"mult": {T_HCAV: 200, T_LCAV: 180, T_RCAV: 150, T_HAND: 130, T_BUILDING: 60},
 		"rr": 30, "mr": 10, "los": 9000, "age": 2,
 		"desc": "Hillforge mountain musketeer. Tough, hits hard. Strong vs cavalry. Weak vs skirmishers.",
 	},
@@ -299,7 +299,7 @@ const UNITS: Array[Dictionary] = [
 		"name": "Steppe Musketeer", "short": "Musketeer", "tags": T_LINE | T_INFANTRY | T_MILITARY,
 		"hp": 135, "speed": 178, "radius": 260, "cost": [70, 20, 0], "pop": 1, "time": 230,
 		"atk": 18, "rng": 6000, "cd": 30, "mdmg": 13,
-		"mult": {T_HCAV: 200, T_RCAV: 150, T_LCAV: 150, T_BUILDING: 55},
+		"mult": {T_HCAV: 200, T_RCAV: 150, T_LCAV: 150, T_HAND: 115, T_BUILDING: 55},
 		"rr": 15, "mr": 0, "los": 9000, "age": 1,
 		"desc": "Cheap line infantry, available early. Strong vs cavalry. Weak vs skirmishers.",
 	},
@@ -321,9 +321,9 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Horse Archer", "short": "H. Archer", "tags": T_RCAV | T_CAVALRY | T_MILITARY,
-		"hp": 210, "speed": 300, "radius": 380, "cost": [90, 70, 0], "pop": 2, "time": 300,
-		"atk": 15, "rng": 7000, "cd": 22, "mdmg": 10,
-		"mult": {T_HCAV: 280, T_HAND: 150, T_BUILDING: 45},
+		"hp": 245, "speed": 300, "radius": 380, "cost": [90, 70, 0], "pop": 2, "time": 300,
+		"atk": 18, "rng": 7000, "cd": 22, "mdmg": 12,
+		"mult": {T_HCAV: 280, T_HAND: 200, T_ARTILLERY: 150, T_BUILDING: 45},
 		"rr": 10, "mr": 30, "los": 11000, "age": 2,
 		"desc": "Ranged cavalry. Strong vs heavy cavalry. Weak vs infantry.",
 	},
@@ -410,15 +410,18 @@ const B_WALL := 14
 ## Longest wall a single order can lay (tiles).
 const WALL_MAX := 40
 
+## Melee resistance of buildings without their own "mr" (percent).
+const BUILDING_MR := 30
+
 const BUILDINGS: Array[Dictionary] = [
 	{
 		"name": "Town Hall", "size": 4, "hp": 2600, "cost": [0, 600, 400], "time": 900,
-		"pop": 10, "age": 99, "trains": [U_VILLAGER], "atk": 16, "rng": 7000, "cd": 20,
-		"rr": 30, "desc": "Trains Settlers and advances Ages. Fires on nearby enemies.",
+		"pop": 10, "age": 1, "trains": [U_VILLAGER], "atk": 16, "rng": 7000, "cd": 20,
+		"rr": 30, "mr": 50, "desc": "Trains Settlers and advances Ages. Fires on nearby enemies. Lose it and you have 60 seconds to raise a new one.",
 	},
 	{
 		"name": "House", "size": 2, "hp": 800, "cost": [0, 100, 0], "time": 200, "pop": 10,
-		"age": 1, "trains": [], "rr": 30, "desc": "+10 population.",
+		"age": 1, "trains": [], "rr": 30, "desc": "Shelter that raises your population limit.",
 	},
 	{
 		"name": "Mill", "size": 3, "hp": 1500, "cost": [0, 200, 0], "time": 280, "pop": 0,
@@ -443,7 +446,7 @@ const BUILDINGS: Array[Dictionary] = [
 	},
 	{
 		"name": "Outpost", "size": 2, "hp": 900, "cost": [0, 100, 50], "time": 220, "pop": 0,
-		"age": 1, "trains": [], "atk": 12, "rng": 8000, "cd": 20, "rr": 40,
+		"age": 1, "trains": [], "atk": 12, "rng": 8000, "cd": 20, "rr": 40, "mr": 40,
 		"desc": "Watchtower that fires on nearby enemies.",
 	},
 	{

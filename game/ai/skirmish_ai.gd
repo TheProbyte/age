@@ -57,6 +57,7 @@ func think(w: SimWorld) -> void:
 			_enemy_hall = h
 			break
 	if _hall < 0:
+		_rebuild_hall(w, _units(w, true))
 		_military(w)
 		return
 	var vills := _units(w, true)
@@ -393,6 +394,31 @@ func _floating(pl: SimWorld.Player) -> int:
 	return int((pl.res[0] + pl.res[1] + pl.res[2]) / Fx.ONE)
 
 
+## The Town Hall fell: every Settler helps raise a new one (60 s or the match is lost).
+func _rebuild_hall(w: SimWorld, vills: Array[int]) -> void:
+	if vills.is_empty():
+		return
+	var f := w._first_hall_any(p)
+	if f != SimWorld.NO_ID:
+		var idle: Array[int] = []
+		for v in vills:
+			if not (w.e_task[v] == SimWorld.TK_BUILD and w.e_target[v] == f):
+				idle.append(v)
+		if not idle.is_empty():
+			_cmd(w, {"t": "repair", "u": idle, "e": f})
+		return
+	var d: Dictionary = Defs.BUILDINGS[Defs.B_TOWN_HALL]
+	if not w.players[p].can_afford(d["cost"]):
+		return
+	var c := Vector2i.ZERO
+	for v in vills:
+		c += Vector2i(w.e_x[v] / Fx.ONE, w.e_y[v] / Fx.ONE)
+	c /= vills.size()
+	var spot := _find_spot(w, Defs.B_TOWN_HALL, c)
+	if spot.x >= 0:
+		_cmd(w, {"t": "build", "u": vills, "b": Defs.B_TOWN_HALL, "tx": spot.x, "ty": spot.y})
+
+
 func _ensure_builder(w: SimWorld, b: int, vills: Array[int]) -> void:
 	for v in vills:
 		if w.e_task[v] == SimWorld.TK_BUILD and w.e_target[v] == b:
@@ -437,13 +463,13 @@ func _gold_nodes_left(w: SimWorld) -> int:
 
 
 ## Ring search around the Town Hall for a footprint with a 1-tile margin.
-func _find_spot(w: SimWorld, btype: int) -> Vector2i:
+func _find_spot(w: SimWorld, btype: int, around := Vector2i(-1, -1)) -> Vector2i:
 	var sz: int = Defs.BUILDINGS[btype]["size"]
-	var cx := w.e_x[_hall] / Fx.ONE
-	var cy := w.e_y[_hall] / Fx.ONE
+	var cx := around.x if around.x >= 0 else w.e_x[_hall] / Fx.ONE
+	var cy := around.y if around.x >= 0 else w.e_y[_hall] / Fx.ONE
 	var side := 1 if cx < w.map.width / 2 else -1
 	var start := rng.range_int(0, 8)
-	for r in range(5, 22):
+	for r in range(0 if around.x >= 0 else 5, 22):
 		var ring: Array[Vector2i] = []
 		for dy in range(-r, r + 1):
 			for dx in range(-r, r + 1):
@@ -856,7 +882,6 @@ func _micro(w: SimWorld) -> void:
 		if w.e_alive[u] == 0 or w.e_hp[u] * 100 > w.e_maxhp[u] * 75:
 			retreating.erase(u)
 	var back: Array[int] = []
-	var focus := {} ## target -> Array[int]
 	for u in army:
 		if w.e_task[u] != SimWorld.TK_ATTACK or retreating.has(u):
 			continue
@@ -864,42 +889,11 @@ func _micro(w: SimWorld) -> void:
 		if w.e_hp[u] * 100 < w.e_maxhp[u] * 28 and not (int(ud["tags"]) & Defs.T_ARTILLERY):
 			back.append(u)
 			retreating[u] = true
-			continue
-		var rng_m: int = ud["rng"]
-		if rng_m <= 0:
-			continue
-		var cur := w.e_target[u]
-		var best := cur
-		var best_s := _target_score(w, ud, cur) * 13 / 10
-		var reach := rng_m + 600
-		for j in w.entity_count:
-			if w.e_alive[j] == 0 or w.e_kind[j] != Defs.K_UNIT or not w.is_enemy(p, w.e_owner[j]) or w.e_hp[j] <= 0:
-				continue
-			if absi(w.e_x[j] - w.e_x[u]) > reach or absi(w.e_y[j] - w.e_y[u]) > reach:
-				continue
-			var sc := _target_score(w, ud, j)
-			if sc > best_s:
-				best_s = sc
-				best = j
-		if best != cur and best >= 0:
-			if not focus.has(best):
-				focus[best] = []
-			(focus[best] as Array).append(u)
+	# Choosing what to shoot is the sim's job for every army now
+	# (SimWorld._best_counter), so the AI only pulls back the wounded.
 	if not back.is_empty():
 		_cmd(w, {"t": "move", "u": back, "x": w.e_x[_hall], "y": w.e_y[_hall]})
-	for t in focus:
-		_cmd(w, {"t": "attack", "u": focus[t], "e": t})
 
-
-func _target_score(w: SimWorld, ud: Dictionary, t: int) -> int:
-	if t < 0 or t >= w.entity_count or w.e_alive[t] == 0 or w.e_kind[t] != Defs.K_UNIT:
-		return 0
-	var m := Defs.mult_vs(ud["mult"], w.tags_of(t))
-	return m * 1000 / maxi(w.e_hp[t], 30)
-
-
-## How well a unit type fares against the enemy mix: its damage bonus vs
-## them, minus their bonus vs it.
 func _counter_score(ut: int, enemy: Dictionary) -> int:
 	var ud: Dictionary = Defs.UNITS[ut]
 	var my_tags: int = ud["tags"]

@@ -32,6 +32,8 @@ var _root: Control
 var _safe: Control
 var _res_labels: Array[Label] = []
 var _pop_label: Label
+var _pop_col: VBoxContainer ## population, with Aether beneath it on phones held upright
+var _pop_sub: Label
 var _age_badge: Label
 var _age_name: Label
 var _age_bar: ProgressBar
@@ -491,6 +493,7 @@ func _bleed_bottom(p: PanelContainer, S: Vector2) -> void:
 func _switch_mode(mode: String, S: Vector2) -> void:
 	layout = mode
 	_layout_mode = 1
+	_top_fit_key = ""
 	for n: Node in [_res_bar, _sound_btn, _menu_btn, _ship, _mini_frame, _strip, _sel_panel, _cmd_grid,
 			_utils_row, _age_chip, _dots, _cmd_clip, _scroll_track, _age_ring, _ship_chip, _extra_v]:
 		_detach(n)
@@ -501,9 +504,9 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 	var pop_icon: Control = _res_icons[3]
 	if pop_icon.get_parent() != res_row:
 		_detach(pop_icon)
-		_detach(_pop_label)
+		_detach(_pop_col)
 		res_row.add_child(pop_icon)
-		res_row.add_child(_pop_label)
+		res_row.add_child(_pop_col)
 		res_row.move_child(_aether_icon, -1)
 		res_row.move_child(_aether_label, -1)
 	for b: Button in _util_btns + [_groups_btn]:
@@ -529,6 +532,7 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 		l.add_theme_font_size_override("font_size", roundi(res_font * 0.62))
 	_pop_label.add_theme_font_size_override("font_size", res_font)
 	_pop_label.custom_minimum_size.x = res_font * (2.4 if mode == "portrait" else 2.7)
+	_pop_sub.add_theme_font_size_override("font_size", roundi(res_font * 0.62))
 	(_res_icons[0].get_parent() as HBoxContainer).add_theme_constant_override("separation", (4 if _cutout_gap > 0.0 else 6) if mode != "desktop" else 8)
 	for ic in _res_icons:
 		ic.custom_minimum_size = Vector2(res_icon, res_icon)
@@ -557,9 +561,9 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 			if _cutout_gap > 0.0:
 				# Population moves right of the camera hole.
 				_detach(pop_icon)
-				_detach(_pop_label)
+				_detach(_pop_col)
 				_top_row.add_child(pop_icon)
-				_top_row.add_child(_pop_label)
+				_top_row.add_child(_pop_col)
 				tb = 54.0
 			_top_row.add_child(_age_ring)
 			_top_row.add_child(_ship_chip)
@@ -583,9 +587,11 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 			_tray_v.add_child(_scroll_track)
 			_ubar.add_child(_utils_row)
 			_utils_row.alignment = BoxContainer.ALIGNMENT_CENTER
-			_utils_row.add_theme_constant_override("separation", 18)
+			# Six buttons across, smaller when a large interface size leaves less room.
+			var ub := clampf(floorf((S.x - 24 - 5 * 14) / 6.0), 60.0, 88.0)
+			_utils_row.add_theme_constant_override("separation", 18 if ub >= 88.0 else 14)
 			for b: Button in _util_btns + [_groups_btn]:
-				_resize_round(b, 88)
+				_resize_round(b, ub)
 			# Four tiles and a slice of the next, so it's clear the row scrolls.
 			_cmd_cap = 999
 			_cmd_grid.add_theme_constant_override("h_separation", 8)
@@ -1158,9 +1164,17 @@ func _build_top_left() -> void:
 	var pi := Icons.IconRect.new("pop", 30)
 	_res_icons.append(pi)
 	row.add_child(pi)
+	_pop_col = VBoxContainer.new()
+	_pop_col.add_theme_constant_override("separation", 0)
+	_pop_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	_pop_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(_pop_col)
 	_pop_label = T.label("0/0", 22, T.CREAM, T.bold_font())
 	_pop_label.custom_minimum_size = Vector2(68, 0)
-	row.add_child(_pop_label)
+	_pop_col.add_child(_pop_label)
+	_pop_sub = T.label("", 11, Color("a8fff6"), T.bold_font())
+	_pop_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pop_col.add_child(_pop_sub)
 	_aether_icon = Icons.IconRect.new("aether", 30)
 	_aether_icon.visible = false
 	row.add_child(_aether_icon)
@@ -1231,15 +1245,60 @@ func _build_top_right() -> void:
 	_menu_btn = menu
 
 
+var _top_fit_key := ""
+
+## Upright phones: shrinks the top row's readouts and buttons until the row
+## fits the screen width (big numbers, Aether, a large interface size).
+func _fit_top_portrait() -> void:
+	if layout != "portrait" or _top_row.get_parent() == null:
+		return
+	var key := "%s|%s|%s|%s|%s|%d" % [_res_labels[0].text.length(), _res_labels[1].text.length(),
+		_res_labels[2].text.length(), _pop_label.text.length(), _pop_sub.text.length(), roundi(_safe.size.x)]
+	if key == _top_fit_key:
+		return
+	_top_fit_key = key
+	# The strip bleeds past the safe area and pads 10 inside it on each side.
+	var avail := _safe.size.x - 20.0
+	var base: int = 24 if _cutout_gap > 0.0 else 27
+	var f := base
+	while true:
+		var k := float(f) / base
+		for l in _res_labels:
+			l.add_theme_font_size_override("font_size", f)
+			l.custom_minimum_size.x = 0.0 if f < base else f * 2.0
+		for l in _res_subs:
+			l.add_theme_font_size_override("font_size", roundi(f * 0.62))
+		_pop_label.add_theme_font_size_override("font_size", f)
+		_pop_label.custom_minimum_size.x = 0.0 if f < base else f * 2.4
+		_pop_sub.add_theme_font_size_override("font_size", roundi(f * 0.62))
+		var ic := (32.0 if _cutout_gap > 0.0 else 36.0) * k
+		for icn in _res_icons:
+			icn.custom_minimum_size = Vector2(ic, ic)
+		# The round buttons give way faster than the numbers.
+		var tb := (54.0 if _cutout_gap > 0.0 else 72.0) * maxf(1.0 - (1.0 - k) * 2.0, 0.72)
+		_resize_round(_menu_btn, tb)
+		_age_ring.custom_minimum_size = Vector2(tb, tb)
+		_ship_chip.custom_minimum_size = Vector2(tb, tb)
+		if _top_row.get_combined_minimum_size().x <= avail or f <= 16:
+			break
+		f -= 1
+	if OS.get_cmdline_user_args().has("--debugwidth"):
+		print("top row fit: font %d of %d, row %.0f of %.0f" % [f, base, _top_row.get_combined_minimum_size().x, avail])
+
+
 func update_top(pl: SimWorld.Player, under_attack: bool) -> void:
 	for r in 3:
 		_res_labels[r].text = str(pl.res[r] / Fx.ONE)
 	_pop_label.text = "%d/%d" % [pl.pop, pl.pop_cap]
 	_pop_label.add_theme_color_override("font_color", Color("ff9a80") if pl.pop >= pl.pop_cap else T.CREAM)
 	var show_ae := pl.aether > 0 or pl.age >= Defs.MAX_AGE
-	_aether_icon.visible = show_ae
-	_aether_label.visible = show_ae
+	# Upright phones have no room for another column: Aether sits under population.
+	var stack := layout == "portrait"
+	_aether_icon.visible = show_ae and not stack
+	_aether_label.visible = show_ae and not stack
 	_aether_label.text = str(pl.aether / Fx.ONE)
+	_pop_sub.text = ("%d aether" % (pl.aether / Fx.ONE)) if show_ae and stack else ""
+	_fit_top_portrait()
 	_age_badge.text = ["", "I", "II", "III"][pl.age]
 	_age_name.text = "%s Age" % Defs.AGE_NAMES[pl.age]
 	_age_bar.visible = pl.aging_left > 0

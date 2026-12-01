@@ -21,7 +21,7 @@ const PLAYER_FIELDS: Array[String] = [
 	"id", "faction", "res", "age", "aging_left", "aging_minister", "aging_hall", "pop", "pop_cap",
 	"renown", "ships_sent", "deck", "used", "ship_card", "ship_tick", "gather_pct", "buffs", "bstat", "formation",
 	"bld_hp_pct", "defeated", "kills", "losses", "gathered", "tribes", "treasures", "hero", "aether",
-	"techs", "prices", "surged", "volley_cd", "repair_acc",
+	"techs", "prices", "surged", "volley_cd", "repair_acc", "hall_gone", "hall_prog",
 ]
 const AI_FIELDS: Array[String] = ["p", "difficulty", "period", "wave", "last_attack", "personality",
 	"scout", "known_enemy_hall", "retreating", "seen_mix", "belled", "art_bonus", "hall_hp_at_wave", "wall_state"]
@@ -105,7 +105,8 @@ static func restore(d: Dictionary) -> Dictionary:
 	for pd: Dictionary in d["players"]:
 		var pl := SimWorld.Player.new()
 		for f in PLAYER_FIELDS:
-			_set_prop(pl, f, pd[f])
+			if pd.has(f): # saves from older versions lack newer fields
+				_set_prop(pl, f, pd[f])
 		w.players.append(pl)
 	for oid in wd["orders"]:
 		var od: Array = wd["orders"][oid]

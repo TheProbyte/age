@@ -25,6 +25,7 @@ func _init() -> void:
 	_test_build_and_train()
 	_test_age_and_cards()
 	_test_counters()
+	_test_town_hall_rule()
 	_test_frontier()
 	_test_kossar()
 	_test_systems()
@@ -566,6 +567,60 @@ func _test_counters() -> void:
 	check(r[0] > 0 and r[1] == 0, "Dragoons beat Cuirassiers (%d vs %d left)" % [r[0], r[1]])
 	r = _battle(Defs.U_LONG_GUN, 3, Defs.U_FIELD_GUN, 3)
 	check(r[0] > 0 and r[1] == 0, "Long Guns beat Field Guns (%d vs %d left)" % [r[0], r[1]])
+
+
+func _test_town_hall_rule() -> void:
+	print("Losing the Town Hall")
+	var w := _world(4)
+	var hall := w._first_hall(1)
+	check(not w.can_place(1, Defs.B_TOWN_HALL, 10, 10), "a second Town Hall can't be placed while one stands")
+	w.e_hp[hall] = 0
+	_run(w, 20)
+	check(not w.players[1].defeated and not w.game_over, "losing the Town Hall doesn't end the match at once")
+	var left := w.hall_time_left(1)
+	check(left > 0 and left <= SimWorld.HALL_GRACE, "a 60 s countdown starts (%d ticks left)" % left)
+	# A foundation going up stops the clock; one left alone doesn't.
+	var o := _open_square(w, w.map.starts[1].x - 12, w.map.starts[1].y, 6)
+	check(w.can_place(1, Defs.B_TOWN_HALL, o.x + 1, o.y + 1), "a new Town Hall can be placed once the old one is gone")
+	var f := w.add_building(1, Defs.B_TOWN_HALL, o.x + 1, o.y + 1, false)
+	_run(w, 50)
+	check(w.hall_time_left(1) == left - 50, "a foundation nobody builds doesn't stop the clock")
+	var vills: Array[int] = []
+	for i in w.entity_count:
+		if w.e_alive[i] == 1 and w.e_owner[i] == 1 and w.e_kind[i] == Defs.K_UNIT and Defs.is_villager(w.e_type[i]):
+			vills.append(i)
+	w.queue_command({"t": "repair", "p": 1, "u": vills, "e": f}, w.tick)
+	_run(w, 120)
+	var mid := w.hall_time_left(1)
+	_run(w, 40)
+	check(w.e_prog[f] > 0 and w.hall_time_left(1) == mid, "building it does (%d ticks left)" % mid)
+	# Left without one, the player is out when the clock runs down.
+	w._kill(f)
+	_run(w, SimWorld.HALL_GRACE)
+	check(w.players[1].defeated and w.game_over and w.winner == 0, "no Town Hall for 60 s loses the match")
+	# Buildings shrug off some of a melee blow.
+	var w2 := _world(4)
+	var h2 := w2._first_hall(1)
+	var pike := w2.add_unit(0, Defs.U_PIKEGUARD, w2.e_x[h2] + 3000, w2.e_y[h2])
+	var hp0 := w2.e_hp[h2]
+	w2._hit(pike, h2, 14, Defs.UNITS[Defs.U_PIKEGUARD]["mult"], false)
+	check(hp0 - w2.e_hp[h2] == 14 * 150 / 100 * 50 / 100, "a Town Hall takes half of a melee blow (%d)" % (hp0 - w2.e_hp[h2]))
+	# Shooters pick the enemy they counter: a Chasseur prefers pikes to horsemen.
+	var w3 := _world(3)
+	var mid3 := w3.map.nearest_passable(MAP_W / 2, MAP_H / 2)
+	var ch := w3.add_unit(0, Defs.U_CHASSEUR, mid3.x * Fx.ONE, mid3.y * Fx.ONE)
+	var cav := w3.add_unit(1, Defs.U_CUIRASSIER, mid3.x * Fx.ONE + 3000, mid3.y * Fx.ONE)
+	var pk := w3.add_unit(1, Defs.U_PIKEGUARD, mid3.x * Fx.ONE + 5000, mid3.y * Fx.ONE + 1000)
+	for u in [cav, pk]:
+		w3.e_stance[u] = Defs.ST_STAND
+	w3.e_task[ch] = SimWorld.TK_ATTACK
+	w3.e_target[ch] = cav
+	w3.e_flags[ch] = SimWorld.F_AUTO_TARGET
+	_run(w3, 12)
+	check(w3.e_target[ch] == pk, "a Chasseur switches from a Cuirassier to a Pikeguard it counters")
+	w3.queue_command({"t": "attack", "p": 0, "u": [ch], "e": cav}, w3.tick)
+	_run(w3, 12)
+	check(w3.e_target[ch] == cav, "but a target the player picks is kept")
 
 
 func _test_frontier() -> void:
