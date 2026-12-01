@@ -1,23 +1,23 @@
 {
-  "version": "0.15.6",
+  "version": "0.15.7",
   "base": "0.15.1",
   "base_commit": "f5ad8f5eb2ac993811021d02f09223fb08658892",
-  "notes": "Smoother on phones, with more graphics options.\n\n- The pause menu and the title screen no longer drop to 30 fps; they run at your\n  chosen frame cap.\n- A battle between two full armies now asks the graphics chip to draw about a third\n  fewer triangles:\n  - Trees, rocks and soldiers cast their shadows from simpler stand-in models.\n  - Settlers draw only their own hat and clothes.\n  - Grass tufts are lighter.\n  - Scenery is cut into smaller pieces, so less of it is drawn when it's off screen.\n- Zoomed far out, trees and units switch to simpler models and the small grass and\n  flowers are left out.\n- New graphics settings, each changeable on its own (Low, Med and High still set them\n  all at once): 3D resolution (70%, 85% or 100%; the interface stays sharp),\n  shadows (off, simple or soft), smooth edges, grass and flowers, weather and sky, and\n  wildlife.\n- If your phone can't keep up, the game now lowers graphics one step at a time: 3D\n  resolution first, then shadows, then grass and weather.\n- Settings has a Performance test. It runs the same battle between two full armies\n  in the rain, then shows your frame rate and what the game drew. Tap Copy to share\n  the results. Your saved game is kept.",
+  "notes": "Menus fit on every phone screen.\n\n- Settings no longer runs off the right side of the screen on phones that use a\n  larger interface size. A setting that doesn't fit beside its label now sits just\n  below it, and the update details wrap.\n- Capital Shipment, the Deck editor and the Age-up choice drop to fewer columns\n  when the screen is narrow, and their descriptions wrap to fit.\n- The pause menu's buttons stack when they don't fit side by side.",
   "patches": {
     "android": {
-      "name": "patches/0.15.6-android.pck",
-      "size": 485064,
-      "sha256": "286e5644624529c6aa6a2344b8610329d9c8080c79112589bb502f12c801ea01"
+      "name": "patches/0.15.7-android.pck",
+      "size": 487816,
+      "sha256": "dd15b525725e901d06ecd5ccc28bd8dda553e13affac520d51cd3950f34d91ce"
     },
     "windows": {
-      "name": "patches/0.15.6-windows.pck",
-      "size": 485064,
-      "sha256": "286e5644624529c6aa6a2344b8610329d9c8080c79112589bb502f12c801ea01"
+      "name": "patches/0.15.7-windows.pck",
+      "size": 487816,
+      "sha256": "dd15b525725e901d06ecd5ccc28bd8dda553e13affac520d51cd3950f34d91ce"
     },
     "linux": {
-      "name": "patches/0.15.6-linux.pck",
-      "size": 485064,
-      "sha256": "286e5644624529c6aa6a2344b8610329d9c8080c79112589bb502f12c801ea01"
+      "name": "patches/0.15.7-linux.pck",
+      "size": 487816,
+      "sha256": "dd15b525725e901d06ecd5ccc28bd8dda553e13affac520d51cd3950f34d91ce"
     }
   },
   "full": {}
