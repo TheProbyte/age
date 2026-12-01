@@ -4,7 +4,7 @@ extends RefCounted
 ## it can run ahead of the installed app's version (the "base" in
 ## project.godot, which only changes with a full app release).
 
-const VERSION := "0.15.7"
+const VERSION := "0.15.8"
 const REPO := "theprobyte/age" ## GitHub repository that publishes releases
 
 

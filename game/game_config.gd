@@ -115,6 +115,22 @@ static func save_settings() -> void:
 	cfg.save(SETTINGS_PATH)
 
 
+## The graphics details, to save and put back (the performance test).
+static func graphics() -> Dictionary:
+	return {"render_scale": render_scale, "shadows": shadows, "antialias": antialias,
+		"ground_cover": ground_cover, "weather": weather, "wildlife": wildlife}
+
+
+## Sets the graphics details given (keys as in graphics()); not saved.
+static func set_graphics(d: Dictionary) -> void:
+	render_scale = float(d.get("render_scale", render_scale))
+	shadows = int(d.get("shadows", shadows))
+	antialias = bool(d.get("antialias", antialias))
+	ground_cover = bool(d.get("ground_cover", ground_cover))
+	weather = bool(d.get("weather", weather))
+	wildlife = bool(d.get("wildlife", wildlife))
+
+
 ## Sets every graphics detail from a preset (0 Low, 1 Medium, 2 High).
 static func apply_preset(q: int) -> void:
 	quality = clampi(q, 0, 2)

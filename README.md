@@ -6,7 +6,16 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.15.7, ready for playtesting
+## Status: v0.15.8, ready for playtesting
+
+**v0.15.8** (an in-game update)
+- Units draw their low-detail models except in close-up (zoom under ~12); off-screen
+  units are skipped (`UnitView.view_radius`). AI thinking and fog updates run on
+  frames between game steps (`_between_steps`, same order and state).
+- `find_enemy` inlines its checks (identical results); auto step-down at 85% of 60.
+- The performance test (`view/bench.gd`) measures the live battle, then freezes it
+  and redraws the scene under each graphics option (`Bench.PHASES`).
+
 
 **v0.15.7** (an in-game update)
 - Sheets fit narrow and high-density screens: settings rows stack their label above

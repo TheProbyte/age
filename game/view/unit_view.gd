@@ -29,9 +29,20 @@ var _lite_mesh: Array[Mesh] = []
 var _slot_base := PackedInt32Array() ## first slot of each unit type
 var _split := PackedByteArray() ## 1 if the type has a slot per look
 var _far := false
+## The part of the map on screen (a circle round the camera's focus, with a
+## margin for long shadows); units outside it are skipped. Radius 0 = all.
+var view_center := Vector2.ZERO
+var view_radius := 0.0
 var _bufs: Array[PackedFloat32Array] = []
+## Per unit type, looked up once: stride speed for the walk cycle, seconds
+## between shots, melee only, and charging cavalry.
+var _stride := PackedFloat32Array()
+var _reload := PackedFloat32Array()
+var _melee_only := PackedByteArray()
+var _charger := PackedByteArray()
 var _caps: PackedInt32Array = PackedInt32Array()
 var _counts: PackedInt32Array = PackedInt32Array()
+var _last_counts := PackedInt32Array() ## instances each batch drew last frame
 var _ring_mm: MultiMesh
 var _mark_mm: MultiMesh ## chevrons over selected units
 var _brk_mm: MultiMesh ## corner brackets round selected buildings / resources
@@ -176,6 +187,13 @@ func setup(p_world: SimWorld) -> void:
 			_add_slot(mesh, lite)
 	_caps.resize(_mm.size())
 	_counts.resize(_mm.size())
+	_last_counts.resize(_mm.size())
+	for t in Defs.UNITS.size():
+		var d: Dictionary = Defs.UNITS[t]
+		_stride.append(1.0 + clampf((float(d["speed"]) - 120.0) / 260.0, 0.02, 0.97))
+		_reload.append(maxf(float(d["cd"]) / 10.0, 0.8))
+		_melee_only.append(1 if int(d["rng"]) == 0 else 0)
+		_charger.append(1 if int(MeshKit.ANIM_CLASS.get(t, 0)) == 3 else 0)
 
 	var ring_mat := StandardMaterial3D.new()
 	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -390,14 +408,17 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 		_ensure_cap(t, _counts[t])
 	_counts.fill(0)
 
-	var ring_buf := PackedFloat32Array()
-	var mark_buf := PackedFloat32Array()
-	var brk_buf := PackedFloat32Array()
+	# Overlay buffers are kept between frames and only grow (growing them one
+	# entry at a time copied them over and over).
+	var cap := mini(w.entity_count, _known) + 8
+	var ring_buf := _overlay_buf(0, cap)
+	var mark_buf := _overlay_buf(1, cap)
+	var brk_buf := _overlay_buf(2, cap)
 	var marks := 0
 	var brks := 0
-	var disc_buf := PackedFloat32Array()
+	var disc_buf := _overlay_buf(3, cap)
 	var discs := 0
-	var bar_buf := PackedFloat32Array()
+	var bar_buf := _overlay_buf(4, cap)
 	var rings := 0
 	var bars := 0
 	var turn := clampf(delta * 10.0, 0.0, 1.0)
@@ -410,6 +431,11 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 				continue
 			if fog != null and w.e_owner[i] != local_player and not fog.is_visible(w.e_x[i], w.e_y[i]):
 				continue
+			if view_radius > 0.0:
+				var ox := _cur_x[i] / 1000.0 - view_center.x
+				var oz := _cur_y[i] / 1000.0 - view_center.y
+				if ox * ox + oz * oz > view_radius * view_radius:
+					continue # off screen: nothing to draw
 			var t := w.e_type[i]
 			var dx := float(_cur_x[i] - _prev_x[i])
 			var dz := float(_cur_y[i] - _prev_y[i])
@@ -464,16 +490,15 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 			var anim := 0.0
 			if moving:
 				# The fraction tells the shader how fast the unit moves (stride).
-				anim = 1.0 + clampf((float(Defs.UNITS[t]["speed"]) - 120.0) / 260.0, 0.02, 0.97)
+				anim = _stride[t]
 			elif _atk.has(i) and _atk_melee.get(i, false) and float(_atk[i]) < 0.9:
 				anim = 4.0 + float(_atk[i]) / 0.9 ## a blow in melee
-			elif _atk.has(i) and not _atk_melee.get(i, false) \
-					and float(_atk[i]) < maxf(float(Defs.UNITS[t]["cd"]) / 10.0, 0.8):
+			elif _atk.has(i) and not _atk_melee.get(i, false) and float(_atk[i]) < _reload[t]:
 				# The shot, then the reload over the time until the next one.
-				anim = 3.0 + minf(float(_atk[i]) / maxf(float(Defs.UNITS[t]["cd"]) / 10.0, 0.8), 0.99)
+				anim = 3.0 + minf(float(_atk[i]) / _reload[t], 0.99)
 			elif w.e_task[i] == SimWorld.TK_ATTACK and w.e_mv[i] == SimWorld.MV_NONE:
 				## In combat between shots: hold the aim, or stand on guard.
-				anim = 4.99 if int(Defs.UNITS[t]["rng"]) == 0 or _atk_melee.get(i, false) else 3.99
+				anim = 4.99 if _melee_only[t] == 1 or _atk_melee.get(i, false) else 3.99
 			var job := _job_of(i)
 			var phase := fmod(i * 0.618034, 1.0)
 			if anim == 0.0 and job.y == 7:
@@ -497,7 +522,7 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 			var tool := job.x
 			if t == Defs.U_K_BOWMAN or t == Defs.U_K_HORSE_ARCHER:
 				tool = 8
-			elif moving and w.e_task[i] == SimWorld.TK_ATTACK and int(MeshKit.ANIM_CLASS.get(t, 0)) == 3:
+			elif moving and w.e_task[i] == SimWorld.TK_ATTACK and _charger[t] == 1:
 				tool = 9
 			buf[o + 15] = (1.0 if sel else 0.0) + 2.0 * tool
 			_counts[slot] += 1
@@ -506,14 +531,14 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 				var tc := team_color(w.e_owner[i]).darkened(0.15)
 				tc.s = minf(tc.s * 1.3, 1.0)
 				tc.a = 0.6
-				_append_ring(disc_buf, p + Vector3(0, 0.04, 0), rad * 0.95, tc)
+				_put_ring(disc_buf, discs, p + Vector3(0, 0.04, 0), rad * 0.95, tc)
 				discs += 1
 			if sel:
 				# A chevron above the health bar, not a ring on the ground.
-				_append_ring(mark_buf, p + Vector3(0, 2.0 if rad > 0.4 else 1.75, 0), 0.62 if rad > 0.4 else 0.52, _team_ring(w.e_owner[i]))
+				_put_ring(mark_buf, marks, p + Vector3(0, 2.0 if rad > 0.4 else 1.75, 0), 0.62 if rad > 0.4 else 0.52, _team_ring(w.e_owner[i]))
 				marks += 1
 			if sel or w.e_hp[i] < w.e_maxhp[i]:
-				_append_bar(bar_buf, p + Vector3(0, 1.45 if rad > 0.4 else 1.25, 0), 0.7 if rad > 0.4 else 0.55,
+				_put_bar(bar_buf, bars, p + Vector3(0, 1.45 if rad > 0.4 else 1.25, 0), 0.7 if rad > 0.4 else 0.55,
 					float(w.e_hp[i]) / float(w.e_maxhp[i]), 0.0)
 				bars += 1
 		elif kind == Defs.K_BUILDING:
@@ -527,20 +552,20 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 			var bz := w.e_y[i] / 1000.0
 			var bp := Vector3(bx, Ground.base(bx, bz, float(Defs.BUILDINGS[w.e_type[i]]["size"]) * 0.5), bz)
 			if sel_b:
-				_append_ring(brk_buf, bp + Vector3(0, 0.05, 0), sz + 0.9, _team_ring(w.e_owner[i]))
+				_put_ring(brk_buf, brks, bp + Vector3(0, 0.05, 0), sz + 0.9, _team_ring(w.e_owner[i]))
 				brks += 1
-				_append_ring(mark_buf, bp + Vector3(0, sz * 0.55 + 3.1, 0), 0.8, _team_ring(w.e_owner[i]))
+				_put_ring(mark_buf, marks, bp + Vector3(0, sz * 0.55 + 3.1, 0), 0.8, _team_ring(w.e_owner[i]))
 				marks += 1
 			var found := w.e_state[i] == SimWorld.BS_FOUNDATION
 			if sel_b or found or w.e_hp[i] < w.e_maxhp[i]:
 				var frac := float(w.e_hp[i]) / float(w.e_maxhp[i])
 				if found:
 					frac = float(w.e_prog[i]) / float(Defs.BUILDINGS[w.e_type[i]]["time"])
-				_append_bar(bar_buf, bp + Vector3(0, sz * 0.55 + 1.6, 0), sz * 0.55, frac, 1.0 if found else 0.0)
+				_put_bar(bar_buf, bars, bp + Vector3(0, sz * 0.55 + 1.6, 0), sz * 0.55, frac, 1.0 if found else 0.0)
 				bars += 1
 		elif (kind == Defs.K_RESOURCE or kind == Defs.K_TREASURE) and selected.has(i):
 			var rp := Ground.pos(w.e_x[i] / 1000.0, w.e_y[i] / 1000.0, 0.06)
-			_append_ring(brk_buf, rp, w.e_radius[i] / 1000.0 * 2.6 + 0.6, Color(1, 0.95, 0.8))
+			_put_ring(brk_buf, brks, rp, w.e_radius[i] / 1000.0 * 2.6 + 0.6, Color(1, 0.95, 0.8))
 			brks += 1
 
 	# Fallen units tip over and sink into the ground.
@@ -572,6 +597,10 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 	_corpses = keep
 
 	for s in _mm.size():
+		# Empty batches (most unit types, most Settler looks) send nothing.
+		if _counts[s] == 0 and _last_counts[s] == 0:
+			continue
+		_last_counts[s] = _counts[s]
 		_mm[s].buffer = _bufs[s]
 		_mm[s].visible_instance_count = _counts[s]
 		_shadow_mm[s].buffer = _bufs[s]
@@ -584,13 +613,24 @@ func render(alpha: float, delta: float, selected: Dictionary) -> void:
 
 
 func _set_mm(mm: MultiMesh, buf: PackedFloat32Array, n: int) -> void:
-	var stride := 16
-	var cap := maxi(n, 1)
-	if mm.instance_count < cap:
-		mm.instance_count = maxi(cap, mm.instance_count * 2)
-	buf.resize(mm.instance_count * stride)
+	var cap := buf.size() / 16
+	if mm.instance_count != cap:
+		mm.instance_count = cap
 	mm.buffer = buf
 	mm.visible_instance_count = n
+
+
+var _overlays: Array[PackedFloat32Array] = []
+
+
+## A reusable overlay buffer (rings, chevrons, brackets, discs, bars) with
+## room for at least n instances.
+func _overlay_buf(k: int, n: int) -> PackedFloat32Array:
+	while _overlays.size() <= k:
+		_overlays.append(PackedFloat32Array())
+	if _overlays[k].size() < n * 16:
+		_overlays[k].resize(maxi(n * 16, _overlays[k].size() * 2))
+	return _overlays[k]
 
 
 func _team_ring(owner: int) -> Color:
@@ -599,13 +639,19 @@ func _team_ring(owner: int) -> Color:
 	return Color(0.95, 0.25, 0.18)
 
 
-func _append_ring(buf: PackedFloat32Array, p: Vector3, r: float, col: Color) -> void:
-	var o := buf.size()
-	buf.resize(o + 16)
+## Writes overlay instance k (a ring or disc of radius r at p).
+func _put_ring(buf: PackedFloat32Array, k: int, p: Vector3, r: float, col: Color) -> void:
+	var o := k * 16
 	buf[o] = r
+	buf[o + 1] = 0.0
+	buf[o + 2] = 0.0
 	buf[o + 3] = p.x
+	buf[o + 4] = 0.0
 	buf[o + 5] = 1.0
+	buf[o + 6] = 0.0
 	buf[o + 7] = p.y
+	buf[o + 8] = 0.0
+	buf[o + 9] = 0.0
 	buf[o + 10] = r
 	buf[o + 11] = p.z
 	buf[o + 12] = col.r
@@ -614,14 +660,22 @@ func _append_ring(buf: PackedFloat32Array, p: Vector3, r: float, col: Color) -> 
 	buf[o + 15] = col.a
 
 
-func _append_bar(buf: PackedFloat32Array, p: Vector3, width: float, frac: float, kind: float) -> void:
-	var o := buf.size()
-	buf.resize(o + 16)
+## Writes health bar k (width, fill and kind) at p.
+func _put_bar(buf: PackedFloat32Array, k: int, p: Vector3, width: float, frac: float, kind: float) -> void:
+	var o := k * 16
 	buf[o] = width
+	buf[o + 1] = 0.0
+	buf[o + 2] = 0.0
 	buf[o + 3] = p.x
+	buf[o + 4] = 0.0
 	buf[o + 5] = 1.0
+	buf[o + 6] = 0.0
 	buf[o + 7] = p.y
+	buf[o + 8] = 0.0
+	buf[o + 9] = 0.0
 	buf[o + 10] = 1.0
 	buf[o + 11] = p.z
 	buf[o + 12] = clampf(frac, 0.0, 1.0)
 	buf[o + 13] = kind
+	buf[o + 14] = 0.0
+	buf[o + 15] = 0.0

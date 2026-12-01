@@ -1537,6 +1537,8 @@ func find_enemy(owner: int, x: int, y: int, radius: int, units_only: bool = fals
 	var best_d := 0x7FFFFFFF
 	var best_b := NO_ID
 	var best_bd := 0x7FFFFFFF
+	if owner == Defs.GAIA:
+		return NO_ID # Gaia has no enemies (is_enemy)
 	var cr := radius / (COARSE * Fx.ONE) + 1
 	var ccx := x / Fx.ONE / COARSE
 	var ccy := y / Fx.ONE / COARSE
@@ -1545,16 +1547,28 @@ func find_enemy(owner: int, x: int, y: int, radius: int, units_only: bool = fals
 		for cx in range(maxi(ccx - cr, 0), mini(ccx + cr, _coarse_w - 1) + 1):
 			var j := _coarse_head[cy * _coarse_w + cx]
 			while j != -1:
-				if is_enemy(owner, e_owner[j]) and e_hp[j] > 0:
-					var d := dist_to(j, x, y)
-					if d <= radius:
+				# Hot in battles: is_enemy and dist_to written out, and anything
+				# outside the search square skipped before any square root.
+				var oj := e_owner[j]
+				if oj != owner and oj != Defs.GAIA and e_hp[j] > 0:
+					var dx := e_x[j] - x
+					var dy := e_y[j] - y
+					var rj := e_radius[j]
+					var lim := radius + rj
+					if absi(dx) <= lim and absi(dy) <= lim:
 						if e_kind[j] == Defs.K_UNIT:
-							if d < best_d:
-								best_d = d
-								best = j
-						elif not units_only and d < best_bd and e_type[j] != Defs.B_WALL:
-							best_bd = d
-							best_b = j
+							# dist_to <= radius exactly when isqrt(dx²+dy²) <= lim.
+							var sq := dx * dx + dy * dy
+							if sq < (lim + 1) * (lim + 1):
+								var d := maxi(0, Fx.isqrt(sq) - rj)
+								if d < best_d:
+									best_d = d
+									best = j
+						elif not units_only and e_type[j] != Defs.B_WALL:
+							var d := dist_to(j, x, y)
+							if d <= radius and d < best_bd:
+								best_bd = d
+								best_b = j
 				j = _coarse_next[j]
 	return best if best != NO_ID else best_b
 

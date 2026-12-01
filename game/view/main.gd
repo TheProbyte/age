@@ -29,7 +29,8 @@ var fog: FogOfWar
 var ambient: AmbientLife ## rabbits, birds, butterflies and fish (view only)
 var atmosphere: Atmosphere ## the sun's drift through the day, and the weather (view only)
 var bench: Bench ## a running performance test, or null
-var _far := false ## zoomed far out (low-detail models)
+var _far := false ## zoomed far out (low-detail scenery)
+var _units_lite := false ## units drawn in low detail (all but close-ups)
 var _env: Environment
 var rig: CameraRig
 var touch: TouchInput
@@ -205,7 +206,7 @@ func _ready() -> void:
 	_apply_scripted_args()
 	if GameConfig.bench and bench == null:
 		_start_bench()
-		hud.toast("Performance test: two armies clash for about 20 seconds", 4.0)
+		hud.toast("Performance test: about half a minute", 4.0)
 
 
 ## Switches the UI's design resolution and camera framing between landscape
@@ -474,7 +475,7 @@ func _process(delta: float) -> void:
 	if bench != null:
 		Engine.max_fps = 0
 	var t_start := Time.get_ticks_usec()
-	if running and not paused:
+	if running and not paused and (bench == null or not bench.frozen()):
 		_accum += delta
 		var steps := 0
 		while _accum >= _tick_dt and steps < 4:
@@ -483,10 +484,18 @@ func _process(delta: float) -> void:
 			steps += 1
 		if steps == 4:
 			_accum = 0.0
+		if steps == 0:
+			_between_steps()
 	var t_sim := Time.get_ticks_usec()
 	var alpha := clampf(_accum / _tick_dt, 0.0, 1.0)
 	if atmosphere != null:
 		atmosphere.tick(delta if running and not paused else 0.0)
+	# Only units on (or just off) screen are drawn.
+	var vs := get_viewport().get_visible_rect().size
+	var span_w := rig.zoom if rig.portrait else rig.zoom * vs.x / maxf(vs.y, 1.0)
+	var span_h := (rig.zoom * vs.y / maxf(vs.x, 1.0) if rig.portrait else rig.zoom) / sin(deg_to_rad(CameraRig.PITCH_DEG))
+	unit_view.view_center = Vector2(rig.position.x, rig.position.z)
+	unit_view.view_radius = 0.5 * Vector2(span_w, span_h).length() + 8.0
 	unit_view.render(alpha, delta, selected)
 	var t_units := Time.get_ticks_usec()
 	structure_view.sync(delta)
@@ -505,7 +514,11 @@ func _process(delta: float) -> void:
 	if far != _far:
 		_far = far
 		map_view.set_far(far)
-		unit_view.set_far(far)
+	# Units look the same in low detail unless the camera is in close.
+	var lite := rig.zoom > (11.0 if _units_lite else 13.0)
+	if lite != _units_lite:
+		_units_lite = lite
+		unit_view.set_far(lite)
 	_update_marker(delta)
 	if _badge.visible:
 		_badge.place(rig.cam.unproject_position(_badge_at))
@@ -533,14 +546,21 @@ func _process(delta: float) -> void:
 		var t_end := Time.get_ticks_usec()
 		bench.sample(delta, (t_sim - t_start) / 1000.0, (t_units - t_sim) / 1000.0, (t_structs - t_units) / 1000.0,
 			(t_end - t_structs) / 1000.0)
+		if bench.config_changed:
+			bench.config_changed = false
+			_bench_apply(bench.overrides())
 		if bench.done:
 			_bench_finished()
 	_check_screenshot()
 
 
 ## Performance test: two full armies clash in the rain under the camera.
+var _bench_saved := {}
+
+
 func _start_bench() -> void:
 	bench = Bench.new()
+	_bench_saved = GameConfig.graphics()
 	var at := Bench.setup(world)
 	unit_view.snapshot()
 	fog.enabled = false
@@ -550,9 +570,21 @@ func _start_bench() -> void:
 		atmosphere.force(1.0, Atmosphere.START)
 
 
+## Draws the frozen test scene with the player's settings plus one change
+## (not saved; the player's settings come back when the test ends).
+func _bench_apply(over: Dictionary) -> void:
+	GameConfig.set_graphics(_bench_saved)
+	GameConfig.set_graphics(over)
+	_apply_graphics()
+	if atmosphere != null and atmosphere.enabled:
+		atmosphere.force(1.0, Atmosphere.START)
+
+
 func _bench_finished() -> void:
 	var text := bench.report()
 	bench = null
+	GameConfig.set_graphics(_bench_saved)
+	_apply_graphics()
 	Engine.max_fps = GameConfig.fps_cap
 	print("BENCH\n", text)
 	if GameConfig.bench:
@@ -690,7 +722,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _adapt_quality(delta: float) -> void:
 	if _auto_drop >= 3 or not running or bench != null or _frame < 300 or hud.game_paused():
 		return
-	if Engine.get_frames_per_second() < mini(GameConfig.fps_cap, 60) * 0.66:
+	if Engine.get_frames_per_second() < mini(GameConfig.fps_cap, 60) * 0.85:
 		_low_fps_t += delta
 		if _low_fps_t > 8.0:
 			_low_fps_t = 0.0
@@ -735,10 +767,7 @@ func _ambient_fx(delta: float) -> void:
 
 
 func _sim_step() -> void:
-	if ai != null:
-		ai.think(world)
-	if ai_self != null:
-		ai_self.think(world)
+	_between_steps()
 	var t0 := Time.get_ticks_usec()
 	world.step()
 	_sim_ms = lerpf(_sim_ms, (Time.get_ticks_usec() - t0) / 1000.0, 0.1)
@@ -746,11 +775,31 @@ func _sim_step() -> void:
 	_handle_events()
 	if world.tick % 600 == 0:
 		_autosave()
-	if world.tick % 3 == 0:
-		fog.update(world, LOCAL)
+	_fog_due = world.tick % 3 == 0
+	_think_due = true
 	for id in selected.keys():
 		if world.e_alive[id] == 0:
 			selected.erase(id)
+
+
+var _think_due := true ## the AI hasn't thought since the last step
+var _fog_due := false
+
+
+## Work that belongs between two game steps: the fog of war catching up and
+## the AI deciding its next moves. It runs on a frame without a step when
+## there is one, so step frames don't spike; the order and the state it sees
+## are the same either way.
+func _between_steps() -> void:
+	if _fog_due:
+		_fog_due = false
+		fog.update(world, LOCAL)
+	if _think_due:
+		_think_due = false
+		if ai != null:
+			ai.think(world)
+		if ai_self != null:
+			ai_self.think(world)
 
 
 func _handle_events() -> void:
@@ -2894,6 +2943,8 @@ func _apply_scripted_args() -> void:
 					best = n
 			ids = [best]
 		_select(ids)
+	if _args.get("dialog", "") == "bench":
+		hud.show_bench_results("Battle: average 49 fps (20.5 ms a frame)\nSlowest 5%: 36 fps   slowest 1%: 28 fps\nScript per frame: units 2.6 ms, buildings 0.8 ms, game 1.5 ms, other 0.4 ms\nDrawn per frame: 314 draw calls, 592k triangles, 640 objects\nSame scene, battle paused:\n  Your settings: 52 fps (19.2 ms)\n  3D resolution 85%: 58 fps (17.2 ms)\n  3D resolution 70%: 60 fps (16.7 ms)\n  Simple shadows: 55 fps (18.2 ms)\n  No shadows: 59 fps (16.9 ms)\n  Smooth edges off: 53 fps (18.9 ms)\n  No grass, weather or wildlife: 56 fps (17.9 ms)\nPixel 10 Pro XL, High graphics, PowerVR D-Series DXT-48-1536 MC1")
 	match _args.get("dialog", ""):
 		"cards":
 			world.players[LOCAL].renown = world.players[LOCAL].ship_cost()
