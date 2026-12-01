@@ -1,23 +1,23 @@
 {
-  "version": "0.15.10",
+  "version": "0.15.11",
   "base": "0.15.1",
   "base_commit": "f5ad8f5eb2ac993811021d02f09223fb08658892",
-  "notes": "Lighter grass and a fairer performance test.\n\n- Models no longer contain zero-area triangles (the tips of cones and the poles of\n  round shapes). They drew nothing but still cost time. Grass tufts are now 44%\n  lighter, trees 20-25% and soldiers about 8%, with no visible change.\n- Grass and flowers has a middle setting: Off, Some or Lots. Some keeps about half,\n  thinned evenly. Medium graphics now uses Some.\n- The performance test clears the battle's gun smoke before comparing settings, adds\n  Some grass, and measures your own settings both first and last. That smoke was\n  making the first comparison slower, so every other option looked better than it\n  really was.\n- Effects skip their per-frame work when there's nothing to draw.",
+  "notes": "Higher frame rates.\n\n- The frame cap can now be 30, 60, 90, 120 or Max. Max runs as fast as your screen\n  refreshes. Higher caps are smoother but use more battery and run warmer on a phone.\n- Building effects (construction dust, smoke and fire on damaged buildings, chimney\n  smoke) now run on a steady clock, so a higher frame rate doesn't mean more smoke.\n- The game only lowers graphics by itself when it drops well below 60 fps, so a\n  higher cap never costs you detail.",
   "patches": {
     "android": {
-      "name": "patches/0.15.10-android.pck",
+      "name": "patches/0.15.11-android.pck",
       "size": 597172,
-      "sha256": "a19500fe1fcdb3ee865b68595e769fc9bb2044de580bd6f95cd1a87df57dd882"
+      "sha256": "6deb7caea958c0397c9644eb2c50c8178790c0cce57647d64c18163a75203b43"
     },
     "windows": {
-      "name": "patches/0.15.10-windows.pck",
+      "name": "patches/0.15.11-windows.pck",
       "size": 597172,
-      "sha256": "a19500fe1fcdb3ee865b68595e769fc9bb2044de580bd6f95cd1a87df57dd882"
+      "sha256": "6deb7caea958c0397c9644eb2c50c8178790c0cce57647d64c18163a75203b43"
     },
     "linux": {
-      "name": "patches/0.15.10-linux.pck",
+      "name": "patches/0.15.11-linux.pck",
       "size": 597172,
-      "sha256": "a19500fe1fcdb3ee865b68595e769fc9bb2044de580bd6f95cd1a87df57dd882"
+      "sha256": "6deb7caea958c0397c9644eb2c50c8178790c0cce57647d64c18163a75203b43"
     }
   },
   "full": {}
