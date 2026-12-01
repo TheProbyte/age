@@ -30,6 +30,7 @@ varying vec3 v_gar_b;
 varying float v_sel;
 varying float v_flash;
 varying vec3 wpos;
+varying float v_cloud; // cloud shadow, per vertex (clouds are large)
 
 vec3 rot_x(vec3 v, float a) {
 	float c = cos(a);
@@ -325,6 +326,7 @@ void vertex() {
 	}
 	VERTEX.y *= 1.0 + 0.012 * sin(TIME * 2.1 + seed) * idle;
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_cloud = cloud_shade(wpos.xz, TIME);
 }
 
 void fragment() {
@@ -338,7 +340,7 @@ void fragment() {
 	base = mix(base, v_gar_b * COLOR.r, gar_b);
 	float f = v_sel < -0.5 ? 1.0 : fog_at(wpos.xz);
 	if (v_sel > -0.5) {
-		base *= cloud_shade(wpos.xz, TIME);
+		base *= v_cloud;
 	}
 	base = ink_edges(base, NORMAL, VIEW);
 	base = apply_fog(base, f);

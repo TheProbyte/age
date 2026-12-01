@@ -6,6 +6,9 @@ instance uniform float ground = 0.0;
 
 varying vec3 wpos;
 varying vec3 v_wn;
+// Cloud shadow, worked out per vertex: clouds are tens of meters across, so
+// it looks the same as per pixel at a fraction of the cost.
+varying float v_cloud;
 
 uniform float sway = 0.0;
 // How hard the wind blows (flags, trees, crops), 0..1; set per biome and
@@ -54,6 +57,7 @@ void vertex() {
 		v_cap = 1.0;
 	}
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_cloud = cloud_shade(wpos.xz, TIME);
 	v_wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	if (sway > 0.0) {
 		// Trees and crops lean with the wind and bend in passing gusts that
@@ -92,7 +96,7 @@ void fragment() {
 		float hs = dot(wn, normalize(sun_dir)) - normalize(sun_dir).y;
 		base *= 1.0 + clamp(hs, -0.7, 0.35) * 0.85 * slope_rock;
 	}
-	base *= cloud_shade(wpos.xz, TIME);
+	base *= v_cloud;
 	base = ink_edges(base, NORMAL, VIEW);
 	vec3 col = apply_fog(base, f);
 	ALBEDO = col;

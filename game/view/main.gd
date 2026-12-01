@@ -496,6 +496,9 @@ func _process(delta: float) -> void:
 	var span_h := (rig.zoom * vs.y / maxf(vs.x, 1.0) if rig.portrait else rig.zoom) / sin(deg_to_rad(CameraRig.PITCH_DEG))
 	unit_view.view_center = Vector2(rig.position.x, rig.position.z)
 	unit_view.view_radius = 0.5 * Vector2(span_w, span_h).length() + 8.0
+	if ambient != null:
+		ambient.view_center = unit_view.view_center
+		ambient.view_radius = unit_view.view_radius
 	unit_view.render(alpha, delta, selected)
 	var t_units := Time.get_ticks_usec()
 	structure_view.sync(delta)

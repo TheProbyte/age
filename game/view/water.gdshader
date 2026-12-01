@@ -14,9 +14,11 @@ uniform float wind = 0.5;
 uniform float rain = 0.0;
 
 varying vec3 wpos;
+varying float v_cloud; // cloud shadow, per vertex (clouds are large)
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_cloud = cloud_shade(wpos.xz, TIME);
 }
 
 void fragment() {
@@ -63,7 +65,7 @@ void fragment() {
 	}
 	col = mix(col, vec3(0.84, 0.92, 0.97), ice * 0.65);
 	float f = fog_at(wpos.xz);
-	col *= cloud_shade(wpos.xz, TIME);
+	col *= v_cloud;
 	ALBEDO = apply_fog(col, f);
 	// Shallows (shores and fords) let the bed show through.
 	ALPHA = mix(mix(0.55, 0.86, smoothstep(0.1, 0.7, COLOR.r)), 0.95, ice);

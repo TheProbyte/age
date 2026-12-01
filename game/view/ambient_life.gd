@@ -13,7 +13,7 @@ var effects: Effects
 var _rng := RandomNumberGenerator.new()
 var _time := 0.0
 var _scan_t := 0.0
-var _units := PackedVector2Array() ## unit positions (tiles), refreshed a few times a second
+var _units := {} ## Vector2i cell -> unit positions in it (tiles), refreshed a few times a second
 
 var _rabbit_mm: MultiMesh
 var _rabbits: Array = [] ## [pos: Vector2, home: Vector2, from: Vector2, to: Vector2, t: float, rest: float, yaw: float, flee: int]
@@ -73,9 +73,24 @@ func setup(p_map: SimMap, p_world: SimWorld, p_fog: FogOfWar, p_effects: Effects
 	_fish_mm = _multimesh(WildlifeKit.fish(), 3, mat)
 
 
+## The part of the map on screen (set by the game each frame); creatures
+## outside it are left as they are until the camera comes back. Radius 0 = all.
+var view_center := Vector2.ZERO
+var view_radius := 0.0
+var _frame := 0
+
+
+func _on_screen(p: Vector2, margin: float = 4.0) -> bool:
+	if view_radius <= 0.0:
+		return true
+	var r := view_radius + margin
+	return p.distance_squared_to(view_center) <= r * r
+
+
 func _process(delta: float) -> void:
 	if map == null or not visible:
 		return
+	_frame += 1
 	_time += delta
 	_scan_t -= delta
 	if _scan_t <= 0.0:
@@ -87,21 +102,35 @@ func _process(delta: float) -> void:
 	_update_fish(delta)
 
 
+const UCELL := 4.0 ## meters per cell of the unit lookup grid
+
+
 func _scan_units() -> void:
 	_units.clear()
 	for i in world.entity_count:
 		if world.e_alive[i] == 1 and world.e_kind[i] == Defs.K_UNIT and world.e_owner[i] != Defs.WILD:
-			_units.append(Vector2(world.e_x[i] / 1000.0, world.e_y[i] / 1000.0))
+			var u := Vector2(world.e_x[i] / 1000.0, world.e_y[i] / 1000.0)
+			var key := Vector2i(floori(u.x / UCELL), floori(u.y / UCELL))
+			if not _units.has(key):
+				_units[key] = []
+			(_units[key] as Array).append(u)
 
 
+## The closest unit within r (r up to UCELL) of p, or Vector2.INF. Looks only
+## in the nearby cells, so a big army doesn't slow the wildlife down.
 func _nearest_unit(p: Vector2, r: float) -> Vector2:
 	var best := Vector2.INF
 	var bd := r * r
-	for u in _units:
-		var d := u.distance_squared_to(p)
-		if d < bd:
-			bd = d
-			best = u
+	var cx := floori(p.x / UCELL)
+	var cy := floori(p.y / UCELL)
+	for oy in [-1, 0, 1]:
+		for ox in [-1, 0, 1]:
+			var cell: Array = _units.get(Vector2i(cx + ox, cy + oy), [])
+			for u: Vector2 in cell:
+				var d := u.distance_squared_to(p)
+				if d < bd:
+					bd = d
+					best = u
 	return best
 
 
@@ -113,6 +142,8 @@ func _update_rabbits(delta: float) -> void:
 	for k in _rabbits.size():
 		var r: Array = _rabbits[k]
 		var pos: Vector2 = r[0]
+		if not _on_screen(pos):
+			continue
 		var t: float = r[4]
 		if t < 1.0:
 			# Mid-hop: a short arc from `from` to `to`.
@@ -121,7 +152,7 @@ func _update_rabbits(delta: float) -> void:
 			pos = (r[2] as Vector2).lerp(r[3], t)
 			r[0] = pos
 		else:
-			var threat := _nearest_unit(pos, 2.6)
+			var threat := _nearest_unit(pos, 2.6) if (_frame + k) % 3 == 0 else Vector2.INF
 			if threat != Vector2.INF:
 				r[7] = 6 # bolt: several quick hops away
 				var away := (pos - threat).normalized()
@@ -153,9 +184,11 @@ func _update_birds(delta: float) -> void:
 		var spot: Vector2 = fl[0]
 		var birds: Array = fl[1]
 		var flying := int(fl[2]) == 1
+		if not flying and not _on_screen(spot, 8.0):
+			continue
 		if not flying:
 			fl[6] = float(fl[6]) - delta
-			var threat := _nearest_unit(spot, 3.2)
+			var threat := _nearest_unit(spot, 3.2) if (_frame + f) % 3 == 0 else Vector2.INF
 			if threat != Vector2.INF or float(fl[6]) <= 0.0:
 				# Take off and land somewhere else nearby.
 				var away := (spot - threat).normalized() if threat != Vector2.INF else Vector2.from_angle(_rng.randf() * TAU)
@@ -207,6 +240,9 @@ func _update_butterflies() -> void:
 		var a: Vector2 = bf[0]
 		var ph: float = bf[1]
 		var ci: int = bf[2]
+		if not _on_screen(a):
+			idx[ci] += 1
+			continue
 		var t := _time * 0.6 + ph
 		var p := a + Vector2(sin(t) * 0.9 + sin(t * 2.3) * 0.3, cos(t * 0.8) * 0.9 + cos(t * 1.9) * 0.3)
 		var h := 0.45 + 0.2 * sin(t * 3.1) + 0.1 * sin(_time * 9.0 + ph)

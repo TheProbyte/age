@@ -6,7 +6,13 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.15.8, ready for playtesting
+## Status: v0.15.9, ready for playtesting
+
+**v0.15.9** (an in-game update)
+- Cloud shading runs per vertex (`v_cloud`) in the world, unit and water shaders.
+- Ambient wildlife skips creatures off screen and finds nearby units through a 4 m
+  grid (`AmbientLife._nearest_unit`). The test splits grass, weather and wildlife.
+
 
 **v0.15.8** (an in-game update)
 - Units draw their low-detail models except in close-up (zoom under ~12); off-screen
