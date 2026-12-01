@@ -124,6 +124,10 @@ static func combine(parts: Array) -> ArrayMesh:
 			var a := pi[t * 3]
 			var b := pi[t * 3 + 1]
 			var c := pi[t * 3 + 2]
+			# Cone tips and sphere poles make zero-area triangles: they draw
+			# nothing but still cost the GPU, so leave them out.
+			if (pv[b] - pv[a]).cross(pv[c] - pv[a]).length_squared() < 1e-14:
+				continue
 			var n := (nb * (pn[a] + pn[b] + pn[c])).normalized()
 			for k in [a, b, c]:
 				verts.append(xf * pv[k])

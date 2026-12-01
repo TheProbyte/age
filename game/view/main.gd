@@ -291,6 +291,7 @@ func _apply_graphics() -> void:
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if shadows >= 2 \
 		else DirectionalLight3D.SHADOW_ORTHOGONAL
 	map_view.set_decor_visible(cover)
+	map_view.set_grass_full(GameConfig.grass_full)
 	if ambient != null:
 		ambient.visible = GameConfig.wildlife
 	RenderingServer.global_shader_parameter_set("cloud_amt", float(ArtStyle.val("clouds", 1.0)) if sky else 0.0)
@@ -579,6 +580,7 @@ func _bench_apply(over: Dictionary) -> void:
 	GameConfig.set_graphics(_bench_saved)
 	GameConfig.set_graphics(over)
 	_apply_graphics()
+	effects.clear() # no leftover gun smoke in the frozen scene
 	if atmosphere != null and atmosphere.enabled:
 		atmosphere.force(1.0, Atmosphere.START)
 
@@ -2659,6 +2661,9 @@ func _parse_args() -> void:
 
 
 func _apply_scripted_args() -> void:
+	if _args.has("grass"):
+		GameConfig.grass_full = _args["grass"] != "some" # dev: compare grass levels
+		_apply_graphics()
 	if _args.has("nohud"):
 		hud.visible = false
 	if _args.has("warp"):

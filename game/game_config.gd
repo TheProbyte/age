@@ -20,6 +20,7 @@ static var render_scale := 1.0 ## 3D resolution: 1.0, 0.85 or 0.7 (the interface
 static var shadows := 2 ## 0 off, 1 simple, 2 soft
 static var antialias := true
 static var ground_cover := true ## grass, flowers and small scenery
+static var grass_full := true ## all of it (true) or about half (false)
 static var weather := true ## rain, snow and the sun's drift through the day
 static var wildlife := true ## rabbits, birds, butterflies and fish
 static var fps_cap := 60
@@ -55,6 +56,7 @@ static func load_all() -> void:
 		shadows = int(cfg.get_value("video", "shadows", shadows))
 		antialias = bool(cfg.get_value("video", "antialias", antialias))
 		ground_cover = bool(cfg.get_value("video", "ground_cover", ground_cover))
+		grass_full = bool(cfg.get_value("video", "grass_full", grass_full))
 		weather = bool(cfg.get_value("video", "weather", weather))
 		wildlife = bool(cfg.get_value("video", "wildlife", wildlife))
 		fps_cap = int(cfg.get_value("video", "fps", fps_cap))
@@ -92,6 +94,7 @@ static func save_settings() -> void:
 	cfg.set_value("video", "shadows", shadows)
 	cfg.set_value("video", "antialias", antialias)
 	cfg.set_value("video", "ground_cover", ground_cover)
+	cfg.set_value("video", "grass_full", grass_full)
 	cfg.set_value("video", "weather", weather)
 	cfg.set_value("video", "wildlife", wildlife)
 	cfg.set_value("video", "fps", fps_cap)
@@ -118,7 +121,7 @@ static func save_settings() -> void:
 ## The graphics details, to save and put back (the performance test).
 static func graphics() -> Dictionary:
 	return {"render_scale": render_scale, "shadows": shadows, "antialias": antialias,
-		"ground_cover": ground_cover, "weather": weather, "wildlife": wildlife}
+		"ground_cover": ground_cover, "grass_full": grass_full, "weather": weather, "wildlife": wildlife}
 
 
 ## Sets the graphics details given (keys as in graphics()); not saved.
@@ -127,6 +130,7 @@ static func set_graphics(d: Dictionary) -> void:
 	shadows = int(d.get("shadows", shadows))
 	antialias = bool(d.get("antialias", antialias))
 	ground_cover = bool(d.get("ground_cover", ground_cover))
+	grass_full = bool(d.get("grass_full", grass_full))
 	weather = bool(d.get("weather", weather))
 	wildlife = bool(d.get("wildlife", wildlife))
 
@@ -138,6 +142,7 @@ static func apply_preset(q: int) -> void:
 	shadows = quality
 	antialias = quality >= 1
 	ground_cover = quality >= 1
+	grass_full = quality >= 2
 	weather = quality >= 1
 	wildlife = quality >= 1
 

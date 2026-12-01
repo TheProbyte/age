@@ -6,7 +6,14 @@ deck shipped from your Capital, an explorer hero, and hard unit counters.
 
 ![Base in the Colony Age](docs/screenshots/phase2-base.png)
 
-## Status: v0.15.9, ready for playtesting
+## Status: v0.15.10, ready for playtesting
+
+**v0.15.10** (an in-game update)
+- `MeshKit.combine` drops zero-area triangles (cone tips, sphere poles).
+- Grass and flowers: Off / Some / Lots (`GameConfig.grass_full`; decor chunks are
+  ordered evens-then-odds so half can be drawn evenly).
+- Performance test clears effects before the frozen phases and repeats the baseline.
+
 
 **v0.15.9** (an in-game update)
 - Cloud shading runs per vertex (`v_cloud`) in the world, unit and water shaders.

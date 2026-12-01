@@ -18,9 +18,11 @@ const PHASES := [
 	["Simple shadows", {"shadows": 1}],
 	["No shadows", {"shadows": 0}],
 	["Smooth edges off", {"antialias": false}],
+	["Some grass and flowers", {"grass_full": false}],
 	["No grass and flowers", {"ground_cover": false}],
 	["No weather and sky", {"weather": false}],
 	["No wildlife", {"wildlife": false}],
+	["Your settings, again", {}],
 ]
 
 var frames: Array[float] = []

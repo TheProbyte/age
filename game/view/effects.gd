@@ -127,10 +127,25 @@ func sparkle(pos: Vector3) -> void:
 			Color(1.0, 0.9, 0.45, 1.0))
 
 
+## Removes every puff at once (the performance test, before it compares
+## graphics options on a frozen scene).
+func clear() -> void:
+	_p.clear()
+	_mm.visible_instance_count = 0
+
+
+var _buf := PackedFloat32Array() ## kept between frames
+
+
 func _process(delta: float) -> void:
+	if _p.is_empty():
+		if _mm.visible_instance_count != 0:
+			_mm.visible_instance_count = 0
+		return
 	var keep: Array = []
-	var buf := PackedFloat32Array()
-	buf.resize(MAX * 16)
+	if _buf.size() != MAX * 16:
+		_buf.resize(MAX * 16)
+	var buf := _buf
 	var n := 0
 	for p in _p:
 		p[2] = float(p[2]) + delta

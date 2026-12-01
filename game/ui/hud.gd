@@ -2634,7 +2634,10 @@ func show_settings(from_menu: bool) -> void:
 		GameConfig.render_scale = scales[i]))
 	row.call("Shadows", seg.call(["Off", "Simple", "Soft"], GameConfig.shadows, func(i: int) -> void: GameConfig.shadows = i))
 	row.call("Smooth edges", tog.call(GameConfig.antialias, func(o: bool) -> void: GameConfig.antialias = o))
-	row.call("Grass and flowers", tog.call(GameConfig.ground_cover, func(o: bool) -> void: GameConfig.ground_cover = o))
+	row.call("Grass and flowers", seg.call(["Off", "Some", "Lots"],
+		0 if not GameConfig.ground_cover else (2 if GameConfig.grass_full else 1), func(i: int) -> void:
+			GameConfig.ground_cover = i > 0
+			GameConfig.grass_full = i == 2))
 	row.call("Weather and sky", tog.call(GameConfig.weather, func(o: bool) -> void: GameConfig.weather = o))
 	row.call("Wildlife", tog.call(GameConfig.wildlife, func(o: bool) -> void: GameConfig.wildlife = o))
 	var test := FrontEnd.Plaque.new("Run", k, false)

@@ -1068,6 +1068,16 @@ var _decor: Array[Node3D] = []
 
 
 var _decor_on := true
+var _grass_full := true
+
+
+## All the grass and flowers, or about half of them, evenly thinned.
+func set_grass_full(full: bool) -> void:
+	_grass_full = full
+	for d in _decor:
+		if is_instance_valid(d):
+			var mm := (d as MultiMeshInstance3D).multimesh
+			mm.visible_instance_count = -1 if full else mm.instance_count / 2
 
 
 func set_decor_visible(on: bool) -> void:
@@ -1090,12 +1100,23 @@ func _add_chunked(mesh: Mesh, xfs: Array, shadows: bool = true, decor: bool = fa
 		(buckets[key] as Array).append(xf)
 	var out: Array[MultiMeshInstance3D] = []
 	for key: Vector2i in buckets:
-		_add_multimesh(mesh, buckets[key])
+		var list: Array = buckets[key]
+		if decor:
+			# Every other one first, so drawing the first half thins the
+			# patch evenly ("Some" grass) instead of dropping half of it.
+			var even: Array = []
+			var odd: Array = []
+			for j in list.size():
+				(even if j % 2 == 0 else odd).append(list[j])
+			list = even + odd
+		_add_multimesh(mesh, list)
 		var mmi := get_child(get_child_count() - 1) as MultiMeshInstance3D
 		if not shadows:
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if decor:
 			_decor.append(mmi)
+			if not _grass_full:
+				mmi.multimesh.visible_instance_count = mmi.multimesh.instance_count / 2
 		out.append(mmi)
 	return out
 
