@@ -1,23 +1,23 @@
 {
-  "version": "0.15.5",
+  "version": "0.15.6",
   "base": "0.15.1",
   "base_commit": "f5ad8f5eb2ac993811021d02f09223fb08658892",
-  "notes": "Battles, towns and the weather now move.\n\n- Musketeers reload after each shot: they stand the musket upright, ram the charge\n  home and bring it back up to aim. Archers reach back to the quiver, nock and draw.\n- Fusiliers, Pikeguards and other foot soldiers thrust with bayonets and pikes in\n  melee instead of swinging.\n- Field guns, long guns and Aether batteries have a crew of two. The gun leaps back\n  when it fires, the crew run it up again, the rammer sponges and rams, and the\n  gunner crouches with the linstock.\n- Cavalry charging into a fight gallop with sabres and lances levelled.\n- Flags and banners fly and ripple, and windmill sails turn faster when the wind is up.\n- Water has waves lapping at the shore, ripples where gusts touch it, and rings when\n  it rains. Trees and crops bend in passing gusts.\n- The light drifts slowly over a match, from cool morning light to a warm low evening\n  sun with long shadows, and back again.\n- Weather: rain showers over the Verdant forest, snowfall in the Frost pines, and\n  gusty spells with drifting seed-down on the Prairie. Showers dim the light and\n  raise the wind. It is cosmetic only, and it is off on Low graphics.",
+  "notes": "Smoother on phones, with more graphics options.\n\n- The pause menu and the title screen no longer drop to 30 fps; they run at your\n  chosen frame cap.\n- A battle between two full armies now asks the graphics chip to draw about a third\n  fewer triangles:\n  - Trees, rocks and soldiers cast their shadows from simpler stand-in models.\n  - Settlers draw only their own hat and clothes.\n  - Grass tufts are lighter.\n  - Scenery is cut into smaller pieces, so less of it is drawn when it's off screen.\n- Zoomed far out, trees and units switch to simpler models and the small grass and\n  flowers are left out.\n- New graphics settings, each changeable on its own (Low, Med and High still set them\n  all at once): 3D resolution (70%, 85% or 100%; the interface stays sharp),\n  shadows (off, simple or soft), smooth edges, grass and flowers, weather and sky, and\n  wildlife.\n- If your phone can't keep up, the game now lowers graphics one step at a time: 3D\n  resolution first, then shadows, then grass and weather.\n- Settings has a Performance test. It runs the same battle between two full armies\n  in the rain, then shows your frame rate and what the game drew. Tap Copy to share\n  the results. Your saved game is kept.",
   "patches": {
     "android": {
-      "name": "patches/0.15.5-android.pck",
-      "size": 360812,
-      "sha256": "7a0da9c00d4c1a56192b6d36a6fbeac48f1af90edc83b1cf6ea3f29f9a0f9b3a"
+      "name": "patches/0.15.6-android.pck",
+      "size": 485064,
+      "sha256": "286e5644624529c6aa6a2344b8610329d9c8080c79112589bb502f12c801ea01"
     },
     "windows": {
-      "name": "patches/0.15.5-windows.pck",
-      "size": 360812,
-      "sha256": "7a0da9c00d4c1a56192b6d36a6fbeac48f1af90edc83b1cf6ea3f29f9a0f9b3a"
+      "name": "patches/0.15.6-windows.pck",
+      "size": 485064,
+      "sha256": "286e5644624529c6aa6a2344b8610329d9c8080c79112589bb502f12c801ea01"
     },
     "linux": {
-      "name": "patches/0.15.5-linux.pck",
-      "size": 360812,
-      "sha256": "7a0da9c00d4c1a56192b6d36a6fbeac48f1af90edc83b1cf6ea3f29f9a0f9b3a"
+      "name": "patches/0.15.6-linux.pck",
+      "size": 485064,
+      "sha256": "286e5644624529c6aa6a2344b8610329d9c8080c79112589bb502f12c801ea01"
     }
   },
   "full": {}
