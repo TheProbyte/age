@@ -73,7 +73,9 @@ var _game_over_shown := false
 var _sun: DirectionalLight3D
 var _menu_pending := false
 var volley_mode := false
-var _groups: Array = [[], [], []]
+var _groups: Array = [[], [], [], [], [], [], [], [], [], []] ## 1..9, then 0
+## PC: Shift+right-click waypoints still to walk, per unit (Vector3 points).
+var _waypoints: Dictionary = {}
 var _group_tap := [-1, 0.0] ## [group, time] for double-tap focus
 var _resumed := false
 var _low_fps_t := 0.0
@@ -162,6 +164,11 @@ func _ready() -> void:
 		atmosphere.force(float(_args.get("weather", "0")), float(_args.get("daytime", str(Atmosphere.START))))
 
 	get_tree().root.size_changed.connect(_on_window_resized)
+	if Hud.pc_layout() and DisplayServer.get_name() != "headless":
+		DisplayServer.window_set_min_size(Vector2i(960, 600))
+		# Screenshots and tests keep the size they asked for.
+		if not _args.has("screenshot") and not _args.has("nosave"):
+			GameConfig.apply_window_mode()
 	_on_window_resized()
 	var audio := AudioManager.new()
 	add_child(audio)
@@ -170,11 +177,17 @@ func _ready() -> void:
 	add_child(hud)
 	hud.minimap.setup(world, fog, rig)
 	hud.minimap.jump_to.connect(func(p: Vector3) -> void: rig.focus_on(p))
+	hud.minimap.order_at.connect(func(p: Vector3) -> void:
+		# Right-click on the minimap: move there (Ctrl: attack-move).
+		if running and not _own_units().is_empty():
+			var gp := Ground.pos(clampf(p.x, 0.5, MAP_W - 0.5), clampf(p.z, 0.5, MAP_H - 0.5))
+			_issue({"kind": "ground", "point": gp}, Input.is_key_pressed(KEY_CTRL)))
 	fog.update(world, LOCAL)
 	Portraits.build(self, UnitView.team_color(LOCAL), GameConfig.faction)
 	touch = TouchInput.new()
 	touch.rig = rig
 	touch.hud = hud
+	hud.tip_provider = _command_info
 	add_child(touch)
 	_connect_signals()
 
@@ -213,19 +226,27 @@ func _ready() -> void:
 ## and portrait.
 func _on_window_resized() -> void:
 	var win := DisplayServer.window_get_size()
-	var tall := win.y > win.x
+	var pc := Hud.pc_layout()
+	# PC keeps its layout until the window is clearly tall, so a window
+	# snapped to half a screen still gets the PC panel.
+	var tall := win.y * 4 > win.x * 5 if pc else win.y > win.x
 	get_tree().root.content_scale_size = Vector2i(720, 1280) if tall else Vector2i(1280, 720)
-	get_tree().root.content_scale_factor = auto_ui_scale(win, tall) * GameConfig.ui_scale * float(_args.get("uiscale", "1"))
+	get_tree().root.content_scale_factor = auto_ui_scale(win, tall, pc) * GameConfig.ui_scale * float(_args.get("uiscale", "1"))
 	rig.set_portrait(tall)
 
 
 ## Physical sizing: the layouts are designed for ~0.1 mm per UI unit (a
 ## large phone such as a Pixel Pro XL). Smaller or denser phones scale up,
-## tablets scale down a little. Desktop is left alone.
+## tablets scale down a little. On PC the interface stays near one size on
+## screen instead of growing with the window: about 3/4 of the 720p design
+## at 1080p, a little larger in pixels on 1440p and 4K monitors.
 const MM_PER_UNIT := 0.1
 
 
-static func auto_ui_scale(win: Vector2i, tall: bool) -> float:
+static func auto_ui_scale(win: Vector2i, tall: bool, pc: bool = false) -> float:
+	if pc and not tall:
+		var h := minf(win.y, win.x * 9.0 / 16.0)
+		return clampf(810.0 / sqrt(1080.0 * maxf(h, 1.0)), 0.5, 1.0)
 	if not OS.has_feature("mobile"):
 		return 1.0
 	var dpi := float(DisplayServer.screen_get_dpi())
@@ -310,6 +331,9 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		_back()
 		return
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and not _args.has("nosave"):
+		GameConfig.remember_window()
+		GameConfig.save_settings()
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT \
 			or what == NOTIFICATION_WM_CLOSE_REQUEST:
 		if running and not world.game_over and world != null:
@@ -376,6 +400,12 @@ func _connect_signals() -> void:
 		GameConfig.skip_menu = false
 		GameConfig.resume = false
 		get_tree().reload_current_scene())
+	hud.quit_desktop.connect(func() -> void:
+		if running:
+			_autosave()
+		GameConfig.remember_window()
+		GameConfig.save_settings()
+		get_tree().quit())
 	touch.long_pressed.connect(_on_long_press)
 	unit_view.work_strike.connect(_on_work_strike)
 	structure_view.collapsed.connect(func(pos: Vector3, size: int) -> void:
@@ -468,6 +498,7 @@ func _process(delta: float) -> void:
 		_menu_pending = false
 		hud.show_start_menu(GameConfig.faction)
 	var paused := hud.game_paused()
+	_update_hover(delta)
 	touch.placing = placing >= 0
 	# Menus and the pause screen run at the chosen frame cap too.
 	var cap := GameConfig.fps_cap
@@ -682,23 +713,42 @@ func _unhandled_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	match k.keycode:
 		KEY_F11:
-			var fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if fs else DisplayServer.WINDOW_MODE_FULLSCREEN)
+			_toggle_fullscreen()
+		KEY_ENTER, KEY_KP_ENTER:
+			if k.alt_pressed:
+				_toggle_fullscreen()
+				return
 		KEY_ESCAPE:
 			_back()
+		KEY_F1:
+			if running and hud.is_desktop():
+				hud.show_controls()
+				return
 	if not running or hud.dialog_open():
 		return
 	var ctrl := k.ctrl_pressed or k.meta_pressed
-	# Command tiles: Q W E R T Y / A S D F G H (letters shown on the tiles).
-	var ti := Hud.TILE_KEYS.find(OS.get_keycode_string(k.keycode))
+	match k.keycode:
+		KEY_F10, KEY_P, KEY_PAUSE:
+			# The pause menu stops the match until it's closed.
+			_on_util("menu")
+			return
+	# While placing a building the letters don't switch to another one.
+	if placing >= 0 and OS.get_keycode_string(k.keycode).length() == 1 and hud.tile_keys().contains(OS.get_keycode_string(k.keycode)):
+		return
+	# Command tiles: Q W E R T Y (U I) / A S D F G H (J K), letters shown on the tiles.
+	var ti := hud.tile_keys().find(OS.get_keycode_string(k.keycode))
 	if ti >= 0 and not ctrl and OS.get_keycode_string(k.keycode).length() == 1:
 		hud.press_tile(ti, k.shift_pressed)
 		return
 	match k.keycode:
-		KEY_1, KEY_2, KEY_3:
-			var g := int(k.keycode - KEY_1)
+		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0:
+			# Ctrl+number saves a group, Shift+number adds to it, the number
+			# selects it (twice quickly to look at it).
+			var g := 9 if k.keycode == KEY_0 else int(k.keycode - KEY_1)
 			if ctrl:
 				_on_group_assign(g)
+			elif k.shift_pressed:
+				_on_group_add(g)
 			else:
 				_on_group(g)
 		KEY_Z, KEY_PERIOD:
@@ -1314,7 +1364,12 @@ func _on_tap(pos: Vector2, from_mouse: bool) -> void:
 	if placing >= 0:
 		_set_place_tile(hit["point"])
 		if from_mouse or (placing == Defs.B_WALL and _wall_start.x < 0):
+			var again := placing if from_mouse and Input.is_key_pressed(KEY_SHIFT) and placing != Defs.B_WALL else -1
 			_confirm_place()
+			# Shift: place another of the same.
+			if again >= 0 and placing < 0 and world.players[LOCAL].can_afford(Defs.BUILDINGS[again]["cost"]):
+				_on_command_button("build", again)
+				_set_place_tile(hit["point"])
 		return
 	if volley_mode:
 		volley_mode = false
@@ -1325,6 +1380,23 @@ func _on_tap(pos: Vector2, from_mouse: bool) -> void:
 		_issue(hit, true)
 		return
 	var has_units := not _own_units().is_empty()
+	# PC: Shift+click adds or removes a unit, Ctrl+click takes every one of
+	# its type on screen.
+	if from_mouse and hit["kind"] == "unit" and world.e_owner[hit["id"]] == LOCAL:
+		if Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META):
+			_on_double_tap(pos)
+			return
+		if Input.is_key_pressed(KEY_SHIFT):
+			var ids: Array = []
+			for i in selected:
+				if world.e_kind[i] == Defs.K_UNIT and world.e_owner[i] == LOCAL:
+					ids.append(i)
+			if ids.has(hit["id"]):
+				ids.erase(hit["id"])
+			else:
+				ids.append(hit["id"])
+			_select(ids)
+			return
 	match hit["kind"]:
 		"unit":
 			var id: int = hit["id"]
@@ -1371,18 +1443,104 @@ func _on_right_click(pos: Vector2) -> void:
 	if placing >= 0:
 		_cancel_place()
 		return
-	_issue(_pick(pos))
+	var hit := _pick(pos)
+	if Input.is_key_pressed(KEY_SHIFT) and hit["kind"] == "ground" and not _own_units().is_empty():
+		_queue_waypoint(hit["point"])
+		return
+	_issue(hit, Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META))
+
+
+## Shift+right-click: units already walking add the point to their route;
+## idle ones set off now.
+func _queue_waypoint(p: Vector3) -> void:
+	var now: Array = []
+	for u in _own_units():
+		var busy := world.e_mv[u] != SimWorld.MV_NONE or _waypoints.has(u)
+		if busy:
+			if not _waypoints.has(u):
+				_waypoints[u] = []
+			(_waypoints[u] as Array).append(p)
+		else:
+			now.append(u)
+	if not now.is_empty():
+		_send({"t": "move", "u": now, "x": int(p.x * 1000), "y": int(p.z * 1000)})
+	_show_intent(_intent({"kind": "ground", "point": p}, false))
+
+
+## Sends units with queued waypoints on to the next one once they stop.
+func _advance_waypoints() -> void:
+	if _waypoints.is_empty():
+		return
+	var go := {} ## point -> units
+	for u in _waypoints.keys():
+		if world.e_alive[u] == 0 or world.e_hp[u] <= 0:
+			_waypoints.erase(u)
+			continue
+		if world.e_mv[u] != SimWorld.MV_NONE or world.e_task[u] != SimWorld.TK_IDLE:
+			continue
+		var q: Array = _waypoints[u]
+		var p: Vector3 = q.pop_front()
+		if q.is_empty():
+			_waypoints.erase(u)
+		if not go.has(p):
+			go[p] = []
+		(go[p] as Array).append(u)
+	for p: Vector3 in go:
+		_send({"t": "move", "u": go[p], "x": int(p.x * 1000), "y": int(p.z * 1000)})
 
 
 func _on_hover(pos: Vector2) -> void:
 	if placing >= 0:
 		_set_place_tile(rig.ground_point(pos))
+	_hover_pos = pos
+	_hover_dirty = true
+
+
+var _hover_pos := Vector2.ZERO
+var _hover_dirty := false
+var _hover_cd := 0.0
+var _cursor := -1
+
+## PC: the cursor shows what a right-click would do there (attack, work,
+## can't build), and a small tag names what's under it.
+func _update_hover(delta: float) -> void:
+	_hover_cd -= delta
+	if not hud.is_desktop() or not running or _hover_cd > 0.0 or not _hover_dirty:
+		return
+	_hover_cd = 0.08
+	_hover_dirty = false
+	var shape := Input.CURSOR_ARROW
+	var tag := ""
+	if not hud.is_over_ui(_hover_pos):
+		if placing >= 0:
+			if place_tile.x >= 0 and placing != Defs.B_WALL and not world.can_place(LOCAL, placing, place_tile.x, place_tile.y):
+				shape = Input.CURSOR_FORBIDDEN
+		else:
+			var hit := _pick(_hover_pos)
+			var e: int = hit.get("id", -1)
+			var it := _intent(hit, amove_mode)
+			var verb: String = it.get("verb", "")
+			if amove_mode or verb.begins_with("Attack"):
+				shape = Input.CURSOR_CROSS
+			elif verb != "" and verb != "Move" and not verb.begins_with("Rally"):
+				shape = Input.CURSOR_POINTING_HAND
+			if e >= 0 and (hit["kind"] == "unit" or hit["kind"] == "building"):
+				var who := "" if world.e_owner[e] == LOCAL else ("Enemy " if world.e_owner[e] < world.players.size() else "")
+				var nm: String = Defs.UNITS[world.e_type[e]]["name"] if hit["kind"] == "unit" \
+					else Defs.building_name(world.e_type[e], world.players[mini(world.e_owner[e], world.players.size() - 1)].faction)
+				tag = "%s%s  %d/%d" % [who, nm, maxi(world.e_hp[e], 0), world.e_maxhp[e]]
+	if shape != _cursor:
+		_cursor = shape
+		Input.set_default_cursor_shape(shape)
+	hud.set_hover_tag(tag, _hover_pos)
 
 
 ## Issues the context command for the current selection at a pick result.
 func _issue(hit: Dictionary, attack_move: bool = false) -> void:
 	_show_intent(_intent(hit, attack_move))
 	var units := _own_units()
+	for u in units:
+		_waypoints.erase(u)
 	var p: Vector3 = hit["point"]
 	var kind: String = hit["kind"]
 	if units.is_empty():
@@ -1496,6 +1654,13 @@ func _on_box(rect: Rect2) -> void:
 			ids.append(i)
 			if not Defs.is_villager(world.e_type[i]):
 				military.append(i)
+	# PC: Shift+drag adds the box to what's already selected.
+	if Input.is_key_pressed(KEY_SHIFT) and hud.is_desktop():
+		for i in selected:
+			if world.e_kind[i] == Defs.K_UNIT and world.e_owner[i] == LOCAL and not ids.has(i):
+				ids.append(i)
+		_select(ids)
+		return
 	# Boxing an army with a few villagers in it selects just the army.
 	_select(military if military.size() >= 3 and military.size() * 2 >= ids.size() else ids)
 
@@ -1514,9 +1679,9 @@ func _on_command_button(action: String, arg: int) -> void:
 			place_tile = Vector2i(-1, -1)
 			_wall_start = Vector2i(-1, -1)
 			hud.show_placement(true)
-			hud.set_place_text("Tap where to build")
+			hud.set_place_text(_w("Tap where to build", "Left-click to place · Shift+click places more · right-click or Esc cancels"))
 			if d.has("socket"):
-				hud.toast("Tap a free %s socket" % ("rail" if d["socket"] == "rail" else "native village"))
+				hud.toast(_w("Tap", "Click") + " a free %s socket" % ("rail" if d["socket"] == "rail" else "native village"))
 			var c := rig.ground_point(get_viewport().get_visible_rect().size * 0.5)
 			_set_place_tile(c)
 		"train":
@@ -1603,7 +1768,7 @@ func _on_command_button(action: String, arg: int) -> void:
 			volley_mode = not volley_mode
 			amove_mode = false
 			if volley_mode:
-				hud.toast("Tap enemies near your Pathfinder to fire")
+				hud.toast(_w("Tap", "Click") + " enemies near your Pathfinder to fire")
 		"age":
 			if pl.aging_left > 0 or pl.age >= Defs.MAX_AGE:
 				return
@@ -1631,7 +1796,7 @@ func _on_command_button(action: String, arg: int) -> void:
 			volley_mode = false
 			amove_mode = not amove_mode
 			if amove_mode:
-				hud.toast("Tap where to attack-move")
+				hud.toast(_w("Tap where to attack-move", "Click where to attack-move (Ctrl+right-click does it in one go)"))
 	_ui_t = 0.0
 
 
@@ -1725,17 +1890,24 @@ func _long_press_hit(hit: Dictionary) -> void:
 			hud.show_tip("Socket", [lines[k]])
 
 
-func _unit_tip(ut: int, owner: int = LOCAL, act: Array = ["", Callable()]) -> void:
+## Description and stats of a unit type, with the owner's upgrades counted.
+func _unit_lines(ut: int, owner: int = LOCAL) -> Array:
 	var d: Dictionary = Defs.UNITS[ut]
 	var lines: Array = [d["desc"]]
-	var atk := "Attack %d" % d["atk"]
+	var atk := "Attack %d" % world.unit_attack(ut, owner, false)
 	if int(d["rng"]) > 0:
 		atk += " (range %d)" % (int(d["rng"]) / 1000)
 	if int(d.get("mdmg", 0)) > 0 and int(d["rng"]) > 0:
-		atk += ", melee %d" % d["mdmg"]
-	lines.append("HP %d   %s   Speed %.1f" % [d["hp"], atk, int(d["speed"]) / 100.0])
+		atk += ", melee %d" % world.unit_attack(ut, owner, true)
+	lines.append("HP %d   %s   Speed %.1f" % [world.unit_max_hp(ut, owner), atk, int(d["speed"]) / 100.0])
 	if int(d.get("rr", 0)) > 0 or int(d.get("mr", 0)) > 0:
 		lines.append("Armor: %d%% ranged, %d%% melee" % [d.get("rr", 0), d.get("mr", 0)])
+	return lines
+
+
+func _unit_tip(ut: int, owner: int = LOCAL, act: Array = ["", Callable()]) -> void:
+	var d: Dictionary = Defs.UNITS[ut]
+	var lines := _unit_lines(ut, owner)
 	var cost := "Cost: %s, %d pop" % [Defs.cost_text(d["cost"]), d["pop"]]
 	if Defs.aether_cost(ut) > 0:
 		cost += ", %d Aether" % Defs.aether_cost(ut)
@@ -1754,6 +1926,61 @@ func _building_tip(bt: int, owner: int = LOCAL, act: Array = ["", Callable()]) -
 	if int(d["age"]) > 1 and int(d["age"]) < Defs.AGE_NAMES.size():
 		lines.append("Requires the %s Age" % Defs.AGE_NAMES[d["age"]])
 	hud.show_tip(Defs.building_name(bt, fac), lines, act[0], act[1])
+
+
+## PC hover tooltip for a command tile: {title, lines} (empty for none).
+## `tile` is the tile's own data (label, key, lock, afford).
+func _command_info(action: String, arg: int, tile: Dictionary) -> Dictionary:
+	var pl := world.players[LOCAL]
+	var title: String = tile.get("label", "")
+	var lines: Array = []
+	match action:
+		"train":
+			var ud: Dictionary = Defs.UNITS[arg]
+			var n := Defs.batch_size(arg)
+			title = ud["name"]
+			lines = _unit_lines(arg)
+			var c: Array = ud["cost"]
+			lines.append("%s: %s · %d pop · %d s" % ["One" if n == 1 else "Group of %d" % n,
+				Defs.cost_text([int(c[0]) * n, int(c[1]) * n, int(c[2]) * n]), int(ud["pop"]) * n, Defs.batch_time(arg, n) / 10])
+			lines.append("Shift + key or click: a bigger batch · Right-click: auto-repeat")
+		"build":
+			var bd: Dictionary = Defs.BUILDINGS[arg]
+			title = Defs.building_name(arg, pl.faction)
+			lines = [bd["desc"], "Cost %s · HP %d · builds in %d s" % [Defs.cost_text(bd["cost"]), bd["hp"], int(bd["time"]) / 10]]
+			if int(bd.get("pop", 0)) > 0:
+				lines.append("+%d population" % bd["pop"])
+		"research":
+			var t: Dictionary = Defs.TECHS[arg]
+			title = t["name"]
+			lines = [t["desc"], "Cost %s · %d s" % [Defs.cost_text(t["cost"]), int(t["time"]) / 10]]
+		"age":
+			var next := pl.age + 1
+			if next <= Defs.MAX_AGE:
+				title = "Advance to the %s Age" % Defs.AGE_NAMES[next]
+				lines = ["Cost %s · %d s" % [Defs.cost_text(Defs.AGE_COST[next]), Defs.AGE_TIME[next] / 10],
+					AGE_UNLOCKS[clampi(next, 0, 3)] + ".", "You'll choose a Minister when it's done."]
+		_:
+			var tips := {
+				"formation": "Line puts muskets in front, pikes behind, cavalry on the wings and guns at the back; the group marches at the pace of its slowest unit. Column is narrow for forest paths. Loose lets everyone move freely.",
+				"surge": "Turn every Settler into a powerful Aether soldier. Final-age all-in.",
+				"volley": "A ranged blast that damages every enemy in a small area. Long cooldown.",
+				"stance": "Aggressive: chase enemies.  Defensive: fight, then return.  Stand Ground: hold position.",
+				"bell": "Nearby Settlers shelter in the Town Hall, which shoots harder for each one.",
+				"unbell": "Sheltered Settlers come out and go back to work.",
+				"amove": "Press, then click the map: your troops walk there and fight anything met on the way. Ctrl+right-click does the same in one go.",
+				"stop": "Stop what they're doing.",
+			}
+			if tips.has(action):
+				lines = [tips[action]]
+	var lock: String = tile.get("lock", "")
+	if lock != "":
+		lines.append("Locked: needs %s" % lock)
+	elif not bool(tile.get("afford", true)):
+		lines.append("Not enough resources yet")
+	if title == "" and lines.is_empty():
+		return {}
+	return {"title": title, "lines": lines, "key": tile.get("key", "")}
 
 
 func _on_command_long(action: String, arg: int) -> void:
@@ -1809,13 +2036,33 @@ func _on_group(g: int) -> void:
 			ids.append(id)
 	_groups[g] = ids
 	if ids.is_empty():
-		hud.toast("Long-press %d to save your selection as group %d" % [g + 1, g + 1])
+		if hud.is_desktop():
+			hud.toast("Press Ctrl+%d to save your selection as group %d" % [(g + 1) % 10, (g + 1) % 10])
+		else:
+			hud.toast("Long-press %d to save your selection as group %d" % [g + 1, g + 1])
 		return
 	_select(ids)
 	var now := Time.get_ticks_msec() / 1000.0
 	if int(_group_tap[0]) == g and now - float(_group_tap[1]) < 0.45:
 		_on_util("focus_sel")
 	_group_tap = [g, now]
+
+
+func _toggle_fullscreen() -> void:
+	var fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN \
+		or DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+	GameConfig.window_mode = 0 if fs else 2
+	GameConfig.apply_window_mode()
+	GameConfig.save_settings()
+
+
+func _on_group_add(g: int) -> void:
+	var n := 0
+	for id in selected:
+		if world.e_owner[id] == LOCAL and not (_groups[g] as Array).has(id):
+			(_groups[g] as Array).append(id)
+			n += 1
+	hud.toast("Added %d to group %d" % [n, (g + 1) % 10])
 
 
 func _on_group_assign(g: int) -> void:
@@ -1827,7 +2074,7 @@ func _on_group_assign(g: int) -> void:
 		hud.toast("Select units or buildings first")
 		return
 	_groups[g] = ids
-	hud.toast("Group %d saved (%d)" % [g + 1, ids.size()])
+	hud.toast("Group %d saved (%d)" % [(g + 1) % 10, ids.size()])
 
 
 func _on_minister(idx: int) -> void:
@@ -1993,7 +2240,7 @@ func _confirm_place() -> void:
 			_show_wall_preview()
 			return
 		if _wall_tiles.size() < 2:
-			hud.toast("Tap where the wall ends")
+			hud.toast(_w("Tap", "Click") + " where the wall ends")
 			return
 		var vills := _own_villagers()
 		if vills.is_empty():
@@ -2096,9 +2343,9 @@ func _show_wall_preview() -> void:
 	structure_view.show_wall_ghost(_wall_tiles, ok)
 	var cost: int = int(Defs.BUILDINGS[Defs.B_WALL]["cost"][1])
 	if _wall_start.x < 0:
-		hud.set_place_text("Tap where the wall starts")
+		hud.set_place_text(_w("Tap", "Click") + " where the wall starts")
 	elif _wall_tiles.size() < 2:
-		hud.set_place_text("Now tap where it ends")
+		hud.set_place_text(_w("Now tap where it ends", "Now click where it ends"))
 	else:
 		var short := " (max)" if _wall_tiles.size() >= Defs.WALL_MAX else ""
 		hud.set_place_text("Wall: %d pieces%s · %d wood" % [n, short, n * cost])
@@ -2250,6 +2497,18 @@ func _nearest_tree(x: int, y: int) -> Vector2i:
 
 # --- First-match step cards ----------------------------------------------------
 
+## Touch wording, or the mouse wording on PC.
+func _w(touch_text: String, pc_text: String) -> String:
+	return pc_text if hud != null and hud.is_desktop() else touch_text
+
+
+const COACH_PC := [
+	["Gather food", "Drag a box around your Settlers by the Town Hall, then right-click the elk or a berry bush. Food trains more Settlers."],
+	["Build a House", "Select a Settler, press House (Q) and left-click a spot. Each House makes room for 10 more people."],
+	["Train Settlers", "Click your Town Hall, then Settler ×3 (Q). More Settlers means a faster economy."],
+	["Reach the Colony Age", "Gather 800 food, then advance to the Colony Age on the Town Hall. New buildings and shipments open up."],
+]
+
 const COACH := [
 	["Gather food", "Tap your Settlers by the Town Hall, then tap the elk or a berry bush. Food trains more Settlers."],
 	["Build a House", "Select a Settler and tap House in the tray. Each House makes room for 10 more people."],
@@ -2306,7 +2565,7 @@ func _coach_advance() -> void:
 
 
 func _show_coach() -> void:
-	var c: Array = COACH[_coach_step]
+	var c: Array = (COACH_PC if hud.is_desktop() else COACH)[_coach_step]
 	hud.show_coach(_coach_step, COACH.size(), c[0], c[1])
 
 
@@ -2407,7 +2666,20 @@ func _bportrait(b: int) -> String:
 
 func _refresh_selection_ui() -> void:
 	var pl := world.players[LOCAL]
-	hud.set_idle_count(_idle_villagers().size())
+	_advance_waypoints()
+	var idle_n := _idle_villagers().size()
+	hud.set_idle_count(idle_n)
+	if selected.is_empty() and hud.is_desktop():
+		var vills := 0
+		var soldiers := 0
+		for i in world.entity_count:
+			if world.e_alive[i] == 1 and world.e_owner[i] == LOCAL and world.e_kind[i] == Defs.K_UNIT and world.e_hp[i] > 0:
+				if Defs.is_villager(world.e_type[i]):
+					vills += 1
+				elif world.e_type[i] != Defs.U_PATHFINDER:
+					soldiers += 1
+		hud.set_overview("%d Settlers (%d idle) · %d soldiers · %s played\nClick a unit or building, or drag to box-select." % [
+			vills, idle_n, soldiers, _clock()])
 	var hero := pl.hero
 	hud.set_hero_state(hero >= 0 and world.e_alive[hero] == 1 and world.e_hp[hero] <= 0)
 	var gc: Array = []
@@ -2489,7 +2761,7 @@ func _refresh_selection_ui() -> void:
 						"afford": _afford(bd["cost"]), "action": "build", "arg": bt})
 			var mil := _own_military()
 			if not mil.is_empty():
-				cmds.append({"label": "Attack-move", "icon": "attack", "action": "amove", "toggled": amove_mode, "sub": "then tap"})
+				cmds.append({"label": "Attack-move", "icon": "attack", "action": "amove", "toggled": amove_mode, "sub": _w("then tap", "then click")})
 				cmds.append({"label": "Stance", "icon": "stance", "action": "stance",
 					"sub": Defs.STANCE_NAMES[world.e_stance[mil[0]]]})
 				cmds.append({"label": "Formation", "icon": "group", "action": "formation",
@@ -2563,7 +2835,7 @@ func _refresh_selection_ui() -> void:
 				var rp: Vector2i = world.rally[b]
 				structure_view.show_flag(Ground.pos(rp.x / 1000.0, rp.y / 1000.0))
 			if own and not world.trains_of(b).is_empty() and q.is_empty():
-				info += "\nTap the map to set a rally point."
+				info += _w("\nTap the map to set a rally point.", "\nRight-click the map to set a rally point.")
 			if world.e_type[b] == Defs.B_TOWN_HALL and world.garrison.has(b) and not (world.garrison[b] as Array).is_empty():
 				info += "\n%d Settlers sheltering" % (world.garrison[b] as Array).size()
 			if world.e_type[b] == Defs.B_MARKET and own:
@@ -3029,6 +3301,8 @@ func _apply_scripted_args() -> void:
 			hud.show_start_menu(GameConfig.faction, "new")
 		"pause":
 			hud.show_pause_menu(_clock())
+		"controls":
+			hud.show_controls()
 		"attack":
 			_alert_t = 9999.0
 			_attack_what = "Mill"

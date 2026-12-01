@@ -209,7 +209,7 @@ const UNITS: Array[Dictionary] = [
 	},
 	{
 		"name": "Pikeguard", "short": "Pikeguard", "tags": T_HAND | T_INFANTRY | T_MILITARY,
-		"hp": 125, "speed": 180, "radius": 260, "cost": [45, 30, 0], "pop": 1, "time": 200,
+		"hp": 125, "speed": 180, "radius": 260, "cost": [50, 30, 0], "pop": 1, "time": 200,
 		"atk": 14, "rng": 0, "cd": 15, "mdmg": 14,
 		"mult": {T_HCAV: 300, T_RCAV: 200, T_LCAV: 250, T_BUILDING: 150, T_ARTILLERY: 150},
 		"rr": 0, "mr": 0, "los": 8000, "age": 1,
@@ -299,7 +299,7 @@ const UNITS: Array[Dictionary] = [
 		"name": "Steppe Musketeer", "short": "Musketeer", "tags": T_LINE | T_INFANTRY | T_MILITARY,
 		"hp": 135, "speed": 178, "radius": 260, "cost": [70, 20, 0], "pop": 1, "time": 230,
 		"atk": 18, "rng": 6000, "cd": 30, "mdmg": 13,
-		"mult": {T_HCAV: 200, T_RCAV: 150, T_LCAV: 150, T_HAND: 115, T_BUILDING: 55},
+		"mult": {T_HCAV: 200, T_RCAV: 150, T_LCAV: 150, T_HAND: 120, T_BUILDING: 55},
 		"rr": 15, "mr": 0, "los": 9000, "age": 1,
 		"desc": "Cheap line infantry, available early. Strong vs cavalry. Weak vs skirmishers.",
 	},

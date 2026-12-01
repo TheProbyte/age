@@ -24,6 +24,10 @@ var belled := false
 var art_bonus := 0 ## grows when attacks fail to break the enemy base
 var hall_hp_at_wave := 0
 var wall_state := 0 ## 0 none yet, 1 laid, 2 gated
+var found_seen: Dictionary = {} ## foundation -> tick we first saw it
+var raid_n := 0 ## raids sent at Settlers so far
+var food_fail := -100000 ## last tick a Settler found no food to work
+var _rebalanced := -100000 ## last tick Settlers were moved between resources
 
 const RUSHER := 0
 const BOOMER := 1
@@ -61,9 +65,11 @@ func think(w: SimWorld) -> void:
 		_military(w)
 		return
 	var vills := _units(w, true)
+	_saving_vills = vills.size()
 	_hero(w)
 	_train_villagers(w, vills.size())
 	_assign_idle(w, vills)
+	_rebalance(w, vills)
 	_build(w, vills)
 	_age_up(w, vills.size())
 	_rail(w)
@@ -187,11 +193,14 @@ func _train_villagers(w: SimWorld, count: int) -> void:
 		return
 	var q: Array = w.queues[_hall]
 	var pl := w.players[p]
-	# Stop booming briefly to bank food for the next Age.
-	if pl.aging_left == 0 and pl.age < Defs.MAX_AGE and count >= _age_need(pl.age + 1) + 3 \
-			and not pl.can_afford(Defs.AGE_COST[pl.age + 1]):
-		return
+	# Stop booming briefly to bank food for the next Age, and never spend
+	# the food the Age-up is about to take.
 	var vt := w.villager_type(p)
+	if pl.aging_left == 0 and pl.age < Defs.MAX_AGE and count >= _age_need(pl.age + 1):
+		if count >= _age_need(pl.age + 1) + 3 and not pl.can_afford(Defs.AGE_COST[pl.age + 1]):
+			return
+		if not _spare_after_age(pl, _group_cost(vt)):
+			return
 	if q.size() < 2 and pl.can_afford(_group_cost(vt)):
 		_cmd(w, {"t": "train", "e": _hall, "ut": vt, "n": Defs.batch_size(vt)})
 
@@ -241,6 +250,65 @@ func _assign_idle(w: SimWorld, vills: Array[int]) -> void:
 					break
 
 
+## Every few seconds, moves a few Settlers from the resource with the most
+## workers over its share to the one furthest under it. Shares lean away
+## from a resource piling up in the bank and toward one running dry.
+func _rebalance(w: SimWorld, vills: Array[int]) -> void:
+	# Every 15 s whatever the level: moving Settlers costs them walking time.
+	if w.tick - _rebalanced < 150 or vills.size() < 8:
+		return
+	_rebalanced = w.tick
+	var pl := w.players[p]
+	var ratio: Array = RATIOS[pl.age]
+	var want: Array[int] = [0, 0, 0]
+	var sum := 0
+	# Saving for the next Age: what it costs isn't surplus.
+	var need := _age_saving(pl)
+	var need_sum := int(need[0]) + int(need[1]) + int(need[2])
+	for r in 3:
+		var stock := pl.res[r] / Fx.ONE - int(need[r])
+		var k := int(ratio[r]) * 100
+		if need_sum > 0:
+			# Lean the shares a third of the way toward what the next Age costs.
+			k = (k * 2 + int(need[r]) * 10000 / need_sum) / 3
+		if stock > 2000:
+			k = k * 2 / 5
+		elif stock > 1200:
+			k = k * 7 / 10
+		elif stock < 150:
+			k = k * 3 / 2
+		want[r] = k
+		sum += k
+	var counts := _gatherer_counts(w, vills)
+	var total := counts[0] + counts[1] + counts[2]
+	var over := -1
+	var under := -1
+	var most := 1
+	var least := -1
+	for r in 3:
+		var gap := counts[r] - want[r] * total / maxi(sum, 1)
+		if gap > most:
+			most = gap
+			over = r
+		if gap < least:
+			least = gap
+			under = r
+	if over < 0 or under < 0 or over == under:
+		return
+	var n := mini(2, mini(most, -least))
+	for v in vills:
+		if n <= 0:
+			break
+		if w.e_task[v] != SimWorld.TK_GATHER:
+			continue
+		var src := w._gather_src(v)
+		if src < 0 or Defs.SRC_RES[src] != over:
+			continue
+		if not _send_gather(w, v, under):
+			break
+		n -= 1
+
+
 func _send_gather(w: SimWorld, v: int, res: int) -> bool:
 	var hx := w.e_x[_hall]
 	var hy := w.e_y[_hall]
@@ -270,6 +338,8 @@ func _send_gather(w: SimWorld, v: int, res: int) -> bool:
 				best = b
 				break
 	if best < 0:
+		if res == Defs.R_FOOD:
+			food_fail = w.tick
 		return false
 	_cmd(w, {"t": "gather", "u": [v], "e": best})
 	return true
@@ -307,15 +377,36 @@ func _nearest_tree(w: SimWorld, cx: int, cy: int) -> Vector2i:
 
 func _build(w: SimWorld, vills: Array[int]) -> void:
 	var pl := w.players[p]
-	# One construction at a time keeps the economy flowing.
+	var n := vills.size()
+	# A construction or two at a time keeps the economy flowing. Walls, and
+	# foundations stuck for a minute, don't hold up the rest.
+	var going := 0
+	var houses := 0
 	for b in w.building_ids:
 		if w.e_alive[b] == 1 and w.e_owner[b] == p and w.e_state[b] == SimWorld.BS_FOUNDATION:
+			if w.e_type[b] == Defs.B_WALL:
+				continue
+			if not found_seen.has(b):
+				found_seen[b] = w.tick
 			_ensure_builder(w, b, vills)
-			return
-	var n := vills.size()
+			if w.tick - int(found_seen[b]) < 600:
+				going += 1
+				if w.e_type[b] == Defs.B_HOUSE:
+					houses += 1
+	for b in found_seen.keys():
+		if w.e_alive[b] == 0 or w.e_state[b] != SimWorld.BS_FOUNDATION:
+			found_seen.erase(b)
+	var housed := pl.pop_cap < Defs.POP_MAX and pl.pop_cap - pl.pop < 5 + pl.age * 2
+	if going >= (1 if n < 20 else 2) and not (housed and houses == 0 and going < 3):
+		return
+	# Mills go up before the hunts and berries near home run dry.
+	var food_short := (w.tick - food_fail < 300 or _food_left_near(w) < 400 * maxi(_gatherer_counts(w, vills)[0], 4)) \
+			and not _field_room(w, Defs.B_MILL)
 	var want := -1
-	if pl.pop_cap < Defs.POP_MAX and pl.pop_cap - pl.pop < 5 + pl.age * 2:
+	if housed and houses == 0:
 		want = Defs.B_HOUSE
+	elif food_short and pl.age >= 1 and n >= 12:
+		want = Defs.B_MILL
 	elif n >= (7 if personality == RUSHER else 10) and w.count_buildings(p, Defs.B_BARRACKS) == 0:
 		want = Defs.B_BARRACKS
 	elif n >= 17 and w.count_buildings(p, Defs.B_MARKET) == 0:
@@ -326,7 +417,7 @@ func _build(w: SimWorld, vills: Array[int]) -> void:
 		want = Defs.B_WELL_TOWER
 	elif personality == TURTLE and pl.age >= 2 and w.count_buildings(p, Defs.B_OUTPOST) < 3 and n >= 18:
 		want = Defs.B_OUTPOST
-	elif _food_nodes_left(w) == 0 and (w.count_buildings(p, Defs.B_MILL) < 1 + n / 14 or not _field_room(w, Defs.B_MILL)):
+	elif _food_nodes_left(w) <= 1 and (w.count_buildings(p, Defs.B_MILL) < 1 + n / 14 or not _field_room(w, Defs.B_MILL)):
 		want = Defs.B_MILL
 	elif pl.age >= 2 and w.count_buildings(p, Defs.B_STABLE) == 0 and n >= 16:
 		want = Defs.B_STABLE
@@ -390,8 +481,22 @@ func _free_socket(w: SimWorld, btype: int) -> int:
 	return best
 
 
+## Resources banked beyond what the next Age-up needs (once we're saving for it).
 func _floating(pl: SimWorld.Player) -> int:
-	return int((pl.res[0] + pl.res[1] + pl.res[2]) / Fx.ONE)
+	var t := 0
+	var need := _age_saving(pl)
+	for r in 3:
+		t += maxi(0, int(pl.res[r] / Fx.ONE) - int(need[r]))
+	return t
+
+
+var _saving_vills := 0 ## Settler count at the last think, for _age_saving
+
+## What the next Age costs while we're saving for it, else nothing.
+func _age_saving(pl: SimWorld.Player) -> Array:
+	if pl.aging_left == 0 and pl.age < Defs.MAX_AGE and _saving_vills >= _age_need(pl.age + 1) - 4:
+		return Defs.AGE_COST[pl.age + 1]
+	return [0, 0, 0]
 
 
 ## The Town Hall fell: every Settler helps raise a new one (60 s or the match is lost).
@@ -442,6 +547,16 @@ func _pick_builders(w: SimWorld, vills: Array[int], n: int) -> Array[int]:
 				continue
 			out.append(v)
 	return out
+
+
+## Food still on the hunts and bushes near our Town Hall.
+func _food_left_near(w: SimWorld) -> int:
+	var n := 0
+	for i in w.node_ids:
+		if w.e_alive[i] == 1 and Defs.SRC_RES[Defs.NODES[w.e_type[i]]["src"]] == Defs.R_FOOD \
+				and w.dist_to(i, w.e_x[_hall], w.e_y[_hall]) < 26 * Fx.ONE:
+			n += w.e_prog[i] / Fx.ONE
+	return n
 
 
 func _food_nodes_left(w: SimWorld) -> int:
@@ -506,10 +621,24 @@ func _age_up(w: SimWorld, vills: int) -> void:
 		return
 	if not pl.can_afford(Defs.AGE_COST[pl.age + 1]):
 		return
-	var m := rng.range_int(0, 3)
-	if difficulty == HARD and pl.age == 1:
-		m = 1 # The Governor: more settlers
-	_cmd(w, {"t": "age", "e": _hall, "m": m})
+	_cmd(w, {"t": "age", "e": _hall, "m": _pick_minister(w, pl.age + 1)})
+
+
+## Ministers by need: soldiers when under attack, otherwise what suits our
+## style (a Boomer takes Settlers and gold, a Rusher troops), now and then
+## a surprise. 0 resources, 1 Settlers or guns, 2 soldiers.
+func _pick_minister(w: SimWorld, next_age: int) -> int:
+	if _threat(w) != -1:
+		return 2
+	if difficulty == EASY or rng.range_int(0, 4) == 0:
+		return rng.range_int(0, 3)
+	match personality:
+		RUSHER:
+			return 2
+		BOOMER:
+			return 1 if next_age == 2 else 0
+		_:
+			return 1 if next_age == 2 else 0
 
 
 func _rail(w: SimWorld) -> void:
@@ -521,9 +650,11 @@ func _rail(w: SimWorld) -> void:
 
 func _age_need(next_age: int) -> int:
 	var shift := -1 if personality == RUSHER else (2 if personality == BOOMER else 0)
+	# Harder levels build a bigger economy before each Age (and, no longer
+	# blocked by their own Settler queue, still age up sooner).
 	if next_age == 2:
-		return [16, 14, 13][difficulty] + shift
-	return [30, 26, 24][difficulty] + shift
+		return [16, 16, 18][difficulty] + shift
+	return [30, 28, 30][difficulty] + shift
 
 
 func _ship(w: SimWorld) -> void:
@@ -616,15 +747,40 @@ func _military(w: SimWorld) -> void:
 				scout = u
 				_cmd(w, {"t": "move", "u": [u], "x": base.x, "y": base.y})
 				break
-	var wave_size: int = [16, 10, 8][difficulty] + wave * [3, 4, 5][difficulty]
-	var cooldown: int = [2400, 1200, 900][difficulty]
+	# Raids: a few fast troops go after the enemy's Settlers (Hard early, Normal later).
+	var raid_at: Array = [[], [6600, 12000], [5400, 9000, 12600]][difficulty]
+	if difficulty == HARD and personality == RUSHER:
+		raid_at = [3000, 6600, 10800]
+	if raid_n < raid_at.size() and w.tick >= int(raid_at[raid_n]) and idle.size() >= 4:
+		var squad: Array[int] = []
+		for pass_i in 2:
+			for u in idle:
+				if squad.size() >= 6 or squad.has(u):
+					continue
+				if pass_i == 0 and not (int(Defs.UNITS[w.e_type[u]]["tags"]) & Defs.T_CAVALRY):
+					continue
+				squad.append(u)
+		raid_n += 1
+		_cmd(w, {"t": "move", "u": squad, "x": base.x, "y": base.y, "am": 1})
+		for u in squad:
+			idle.erase(u)
+	# Harder levels grow a stronger army and attack in force; none of them
+	# attacks with fewer troops than it has seen the enemy field.
+	var wave_size: int = [10, 14, 16][difficulty] + wave * [3, 4, 5][difficulty]
+	var cooldown: int = [3000, 1500, 1200][difficulty]
+	var earliest: int = [7200, 4200, 3600][difficulty]
 	if personality == RUSHER:
 		wave_size -= 3
 		cooldown = cooldown * 7 / 10
+		earliest = earliest * 3 / 4
 	elif personality == TURTLE:
 		wave_size += 4
 		cooldown = cooldown * 3 / 2
-	if idle.size() >= mini(wave_size, 50) and w.tick - last_attack > cooldown:
+	var seen := 0
+	for k in seen_mix:
+		seen += int(seen_mix[k])
+	wave_size = maxi(wave_size, seen * [10, 11, 12][difficulty] / 10)
+	if idle.size() >= mini(wave_size, 50) and w.tick - last_attack > cooldown and w.tick >= earliest:
 		# Attacks that keep failing to dent the base call for heavier guns.
 		if _enemy_hall >= 0:
 			if wave >= 2 and w.e_hp[_enemy_hall] >= hall_hp_at_wave:
@@ -649,6 +805,16 @@ func _military(w: SimWorld) -> void:
 				far.append(u)
 		if far.size() >= 3:
 			_cmd(w, {"t": "move", "u": far, "x": fx, "y": w.e_y[_hall]})
+
+
+## While saving for the next Age: true if we can pay `cost` and still keep
+## what the Age costs (with a little to spare).
+func _spare_after_age(pl: SimWorld.Player, cost: Array) -> bool:
+	var need: Array = Defs.AGE_COST[pl.age + 1]
+	for r in 3:
+		if int(cost[r]) > 0 and pl.res[r] / Fx.ONE - int(cost[r]) < int(need[r]) + 200:
+			return false
+	return true
 
 
 func _near(w: SimWorld, units: Array[int], target: int, dist: int) -> Array[int]:
@@ -687,7 +853,7 @@ func _train_army(w: SimWorld, pl: SimWorld.Player) -> void:
 			var ud: Dictionary = Defs.UNITS[ut]
 			if int(ud["age"]) > pl.age or not pl.can_afford(_group_cost(ut)):
 				continue
-			if saving and pl.res[Defs.R_FOOD] < 1400 * Fx.ONE:
+			if saving and not _spare_after_age(pl, _group_cost(ut)):
 				continue
 			var score := _counter_score(ut, enemy_tags) + rng.range_int(0, 60)
 			# Armies need something that can knock down buildings.
@@ -799,9 +965,11 @@ func _research(w: SimWorld, vills: int) -> void:
 		# when the Settler queue is empty).
 		if not (w.queues[b] as Array).is_empty():
 			continue
+		# Upgrades come out of spare resources once there's an army to upgrade.
+		var spare := 600 if _units(w, false).size() >= 12 + pl.age * 4 else 1500
 		for k in w.techs_of(b):
 			var tech: Dictionary = Defs.TECHS[k]
-			if int(tech["age"]) <= pl.age and pl.can_afford(tech["cost"]) and _floating(pl) > 600:
+			if int(tech["age"]) <= pl.age and pl.can_afford(tech["cost"]) and _floating(pl) > spare:
 				_cmd(w, {"t": "research", "e": b, "k": k})
 				return
 
@@ -813,14 +981,23 @@ func _trade(w: SimWorld) -> void:
 	var f := pl.res[0] / Fx.ONE
 	var wd := pl.res[1] / Fx.ONE
 	var g := pl.res[2] / Fx.ONE
-	if g < 250 and f > 1200:
+	var need := _age_saving(pl)
+	if int(need[2]) > 0 and g < int(need[2]) and f > int(need[0]) + 700:
+		# Saving for the Age: spare food buys the gold it still needs.
+		_cmd(w, {"t": "trade", "r": 0, "buy": 0})
+	elif f < 300 and g > 500 + int(need[2]):
+		_cmd(w, {"t": "trade", "r": 0, "buy": 1})
+	elif wd < 200 and g > 500 + int(need[2]):
+		_cmd(w, {"t": "trade", "r": 1, "buy": 1})
+	elif g < 250 and f > 1200:
 		_cmd(w, {"t": "trade", "r": 0, "buy": 0})
 	elif g < 250 and wd > 1200:
 		_cmd(w, {"t": "trade", "r": 1, "buy": 0})
-	elif g > 1300 and f < 250:
-		_cmd(w, {"t": "trade", "r": 0, "buy": 1})
-	elif g > 1300 and wd < 200:
-		_cmd(w, {"t": "trade", "r": 1, "buy": 1})
+	elif wd > 2000:
+		# Banking wood nobody needs: turn it into gold for the army.
+		_cmd(w, {"t": "trade", "r": 1, "buy": 0})
+	elif f > 2500:
+		_cmd(w, {"t": "trade", "r": 0, "buy": 0})
 
 
 func _repair(w: SimWorld, vills: Array[int]) -> void:

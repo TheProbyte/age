@@ -13,8 +13,8 @@ extends Node
 ##   two-finger twist      snap-rotate the camera 90°
 ## Mouse and keyboard (PC):
 ##   left click / drag     select / box-select
-##   hold left click       info card (or attack-move on the ground)
-##   right click           move / gather / attack
+##   Shift / Ctrl + click  add to selection / all of a type (main.gd)
+##   right click           move / gather / attack (Ctrl: attack-move, Shift: waypoint)
 ##   wheel, middle drag    zoom, pan
 ##   screen edges          pan
 ##   arrows, PgUp / PgDn   pan, rotate (letters are command hotkeys)
@@ -78,7 +78,10 @@ func _process(delta: float) -> void:
 				t["long"] = true
 				t["moved"] = true
 				long_pressed.emit(t["pos"])
-	if _mouse_left and not _mouse_dragging and not _mouse_long and _now() - _mouse_time >= LONG_PRESS:
+	# A held mouse button is just a slow click on PC (no surprise attack-move);
+	# the hold still works where the touch layout is forced onto a mouse.
+	if _mouse_left and not _mouse_dragging and not _mouse_long and _now() - _mouse_time >= LONG_PRESS \
+			and not (hud != null and hud.is_desktop()):
 		_mouse_long = true
 		long_pressed.emit(_mouse_start)
 	# Nothing moves the camera behind a menu or dialog.

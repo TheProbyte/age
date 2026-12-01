@@ -38,6 +38,10 @@ static var deselect_after_job := true
 static var show_fps := false
 static var coach_done := false ## first-match step cards dismissed or finished
 static var size_check := false ## debug: outline touch targets with their size in mm
+## PC display: 0 windowed, 1 borderless (fills the screen), 2 fullscreen.
+static var window_mode := 0
+static var vsync := true
+static var window_rect := Rect2i() ## last windowed size and position (empty = default)
 static var _loaded := false
 
 const SETTINGS_PATH := "user://settings.cfg"
@@ -79,6 +83,12 @@ static func load_all() -> void:
 		biome = int(cfg.get_value("game", "biome", biome))
 		map_size = int(cfg.get_value("game", "map_size", map_size))
 		map_type = clampi(int(cfg.get_value("game", "map_type", map_type)), 0, MapGen.COUNT - 1)
+		window_mode = clampi(int(cfg.get_value("display", "window_mode", window_mode)), 0, 2)
+		vsync = bool(cfg.get_value("display", "vsync", vsync))
+		window_rect = cfg.get_value("display", "window_rect", window_rect)
+	elif OS.has_feature("pc") and not OS.has_feature("mobile"):
+		# A first run on PC follows the monitor's refresh rate.
+		fps_cap = 0
 	var dc := ConfigFile.new()
 	if dc.load(DECKS_PATH) == OK:
 		for f in 2:
@@ -115,7 +125,45 @@ static func save_settings() -> void:
 	cfg.set_value("game", "biome", biome)
 	cfg.set_value("game", "map_size", map_size)
 	cfg.set_value("game", "map_type", map_type)
+	cfg.set_value("display", "window_mode", window_mode)
+	cfg.set_value("display", "vsync", vsync)
+	cfg.set_value("display", "window_rect", window_rect)
 	cfg.save(SETTINGS_PATH)
+
+
+## PC: puts the window in the chosen mode (and, windowed, back where it was).
+static func apply_window_mode() -> void:
+	if DisplayServer.get_name() == "headless" or OS.has_feature("mobile"):
+		return
+	match window_mode:
+		2:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		1:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, true)
+			var sc := DisplayServer.window_get_current_screen()
+			DisplayServer.window_set_position(DisplayServer.screen_get_position(sc))
+			DisplayServer.window_set_size(DisplayServer.screen_get_size(sc))
+		_:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+			if window_rect.size.x >= 960 and window_rect.size.y >= 600:
+				# Only somewhere a screen still shows it.
+				for sc in DisplayServer.get_screen_count():
+					var r := Rect2i(DisplayServer.screen_get_position(sc), DisplayServer.screen_get_size(sc))
+					if r.has_point(window_rect.position + Vector2i(40, 40)):
+						DisplayServer.window_set_size(window_rect.size)
+						DisplayServer.window_set_position(window_rect.position)
+						break
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
+
+
+## PC: notes the windowed size and position, for next time.
+static func remember_window() -> void:
+	if DisplayServer.get_name() == "headless" or OS.has_feature("mobile"):
+		return
+	if window_mode == 0 and DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_WINDOWED:
+		window_rect = Rect2i(DisplayServer.window_get_position(), DisplayServer.window_get_size())
 
 
 ## The graphics details, to save and put back (the performance test).

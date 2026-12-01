@@ -5,6 +5,7 @@ extends Control
 ## Tap or drag to move the camera.
 
 signal jump_to(world_pos: Vector3)
+signal order_at(world_pos: Vector3) ## right-click: send the selection there
 
 var world: SimWorld
 var fog: FogOfWar
@@ -172,6 +173,11 @@ func _draw() -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+		var wp := _to_world(event.position)
+		order_at.emit(Vector3(wp.x, 0, wp.y))
+		accept_event()
+		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		_dragging = event.pressed
 		if event.pressed:

@@ -225,7 +225,17 @@ func _build_title() -> void:
 	var sets := Plaque.new("Settings", k, false, "settings")
 	sets.small = true
 	sets.pressed.connect(func() -> void: open_settings.emit())
-	for b: Plaque in [decks, sets]:
+	var row_btns: Array[Plaque] = [decks, sets]
+	# PC: a way out of the game from the title page.
+	if Hud.pc_layout():
+		var quit := Plaque.new("Quit", k, false)
+		quit.small = true
+		quit.pressed.connect(func() -> void:
+			GameConfig.remember_window()
+			GameConfig.save_settings()
+			get_tree().quit())
+		row_btns.append(quit)
+	for b: Plaque in row_btns:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		r2.add_child(b)
 	var ver := T.label("v%s" % GameVersion.VERSION, roundi(12.5 * k), INK_FAINT)

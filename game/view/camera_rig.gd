@@ -133,6 +133,9 @@ func screen_dir_to_world(v: Vector2) -> Vector3:
 	return right * v.x + down * v.y
 
 
+## Keeps the view over the map: the wider the view, the further the focus
+## stays from the edge, so zoomed out it doesn't show much beyond the map.
 func _clamp() -> void:
-	position.x = clampf(position.x, bounds.position.x, bounds.end.x)
-	position.z = clampf(position.z, bounds.position.y, bounds.end.y)
+	var m := minf(zoom * 0.45, minf(bounds.size.x, bounds.size.y) * 0.4)
+	position.x = clampf(position.x, bounds.position.x + m, bounds.end.x - m)
+	position.z = clampf(position.z, bounds.position.y + m, bounds.end.y - m)

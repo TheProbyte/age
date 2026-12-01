@@ -21,6 +21,7 @@ signal settings_changed
 signal bench_requested
 signal continue_pressed
 signal quit_to_menu(save: bool)
+signal quit_desktop ## PC: save the match and close the game
 signal coach_next
 signal coach_skip
 signal update_restart ## an update is installed: save and restart/close
@@ -138,6 +139,12 @@ var _bottom_top := 0.0
 var _swipe_start := Vector2.INF
 var _swiped_until := 0
 const TILE_KEYS := "QWERTYASDFGH"
+const TILE_KEYS_WIDE := "QWERTYUIASDFGHJK"
+
+
+## The letters for the command tiles, row by row (two rows of 6, or of 8 on wide PC screens).
+func tile_keys() -> String:
+	return TILE_KEYS_WIDE if layout == "desktop" and _cmd_grid.columns == 8 else TILE_KEYS
 var _strip_x: Button
 var _sel_x: Button
 var _vol_pop: PanelContainer
@@ -172,10 +179,7 @@ func _ready() -> void:
 	_safe.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_safe.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_safe)
-	_desktop = OS.has_feature("pc") and not DisplayServer.is_touchscreen_available()
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--layout="):
-			_desktop = a.trim_prefix("--layout=") == "desktop"
+	_desktop = pc_layout()
 	# Touch screens get larger text throughout (body text ~18-20 units).
 	T.text_boost = 0 if _desktop else 2
 	_build_top_left()
@@ -400,9 +404,11 @@ func _spacer() -> Control:
 ## Positions the HUD blocks inside the safe area for the active layout.
 func _apply_layout() -> void:
 	var S := _safe.size
-	portrait = S.y > S.x
+	# PC: the portrait layout only for a clearly tall window (see main.gd).
+	portrait = S.y > S.x * (1.25 if _desktop else 1.0)
 	var mode := "portrait" if portrait else ("desktop" if _desktop else "phone")
-	if mode != layout or _layout_mode < 0:
+	# The PC panel is sized to the width, so it's rebuilt when that changes.
+	if mode != layout or _layout_mode < 0 or (mode == "desktop" and absf(S.x - _desk_w) > 1.0):
 		_switch_mode(mode, S)
 	for c: Control in [_banner_box, _top_right, _toast_panel, _place_bar, _ship, _mini_frame]:
 		c.size = c.get_combined_minimum_size()
@@ -513,8 +519,10 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 		_detach(b)
 	_groups_pop.visible = false
 	if mode == "desktop":
+		# Dragging always draws a box with a mouse, so no Box button.
 		for b in _util_btns:
-			_utils_row.add_child(b)
+			if b != _util_box:
+				_utils_row.add_child(b)
 	else:
 		# Idle, Army, Pathfinder, Town Hall, Box, Groups.
 		for k in [1, 2, 3, 4, 0]:
@@ -639,9 +647,8 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 			_safe.add_child(_ship)
 			_ship.visible = true
 			(_sel_info.get_parent() as Control).add_child(_extra_v)
-			minimap.custom_minimum_size = Vector2(170, 170)
+			minimap.custom_minimum_size = Vector2(200, 200)
 			_dpanel_row.add_child(_mini_frame)
-			_sel_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			_sel_panel.size_flags_vertical = Control.SIZE_FILL
 			_dpanel_row.add_child(_sel_panel)
 			_dpanel_row.add_child(_dright)
@@ -651,11 +658,23 @@ func _switch_mode(mode: String, S: Vector2) -> void:
 			_utils_row.add_theme_constant_override("separation", 6)
 			for b in _util_btns:
 				_resize_round(b, 40)
-			_cmd_cap = 12
-			_cmd_grid.columns = 6
+			# Two rows of 8 when the screen is wide enough (every Settler
+			# building fits without paging), else two rows of 6.
+			var cols := 8 if S.x >= 1380 else 6
+			_cmd_cap = cols * 2
+			_cmd_grid.columns = cols
 			_tile_size = Vector2(84, 82)
-			# Fixed width so the selection panel doesn't resize with the card.
-			_dright.custom_minimum_size = Vector2(6 * _tile_size.x + 5 * 6, 0)
+			# Fixed width so the selection panel doesn't resize with the card,
+			# and one fixed height for the whole panel.
+			_dright.custom_minimum_size = Vector2(cols * _tile_size.x + (cols - 1) * 6, 0)
+			_dpanel.custom_minimum_size.y = 236
+			# The selection panel takes the width between, up to 900; on very
+			# wide screens the three blocks sit together in the middle.
+			_desk_w = S.x
+			var sel_w := S.x - 24 - 208 - _dright.custom_minimum_size.x - 2 * 14
+			_sel_panel.custom_minimum_size.x = clampf(sel_w, 360.0, 900.0)
+			_sel_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL if sel_w <= 900.0 else Control.SIZE_FILL
+			_dpanel_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	# The grid keeps a fixed footprint so panels never grow or shrink with the card.
 	if mode == "desktop":
 		var cols := _cmd_grid.columns
@@ -680,6 +699,9 @@ func _update_hotkey_tips() -> void:
 		"Group 1 (Ctrl+1 saves)", "Group 2 (Ctrl+2 saves)", "Group 3 (Ctrl+3 saves)"]
 	for i in mini(_util_btns.size(), keys.size()):
 		_util_btns[i].tooltip_text = keys[i] if layout == "desktop" else ""
+	_ship.tooltip_text = "Capital shipment (B)" if layout == "desktop" else ""
+	_menu_btn.tooltip_text = "Menu (Esc)" if layout == "desktop" else ""
+	_sound_btn.tooltip_text = "Sound" if layout == "desktop" else ""
 
 
 ## Presses the visible command tile at index i (desktop hotkeys).
@@ -696,6 +718,10 @@ func press_tile(i: int, batch: bool = false) -> void:
 
 
 func _input(e: InputEvent) -> void:
+	# PC: an info card stays up until you click somewhere else.
+	if layout == "desktop" and _tip != null and _tip.visible and e is InputEventMouseButton and e.pressed \
+			and not _tip.get_global_rect().has_point(e.position):
+		_tip.visible = false
 	# Touch layouts: drag the tile row sideways (with momentum on release).
 	if layout == "desktop" or _cmd_clip == null or not _cmd_clip.is_visible_in_tree():
 		return
@@ -859,8 +885,16 @@ func _process(delta: float) -> void:
 				cb.call()
 	if _tip != null and _tip.visible:
 		_tip_t -= delta
-		if _tip_t <= 0.0:
+		# PC: the card stays until the mouse moves on (see _input).
+		if _tip_t <= 0.0 and not _desktop:
 			_tip.visible = false
+	if _hover_tile != null:
+		if not is_instance_valid(_hover_tile) or not _hover_tile.is_visible_in_tree():
+			_end_hover(_hover_tile)
+		elif _hover_t > 0.0:
+			_hover_t -= delta
+			if _hover_t <= 0.0:
+				_show_hover_tip()
 	if _toast_t > 0.0:
 		_toast_t -= delta
 		_toast_panel.modulate.a = clampf(_toast_t * 2.0, 0.0, 1.0)
@@ -1475,16 +1509,19 @@ func _update_extra(data: Dictionary) -> void:
 			e.get("text", ""), float(e.get("prog", -1.0)), i == 0)
 		var idx := i
 		chip.pressed.connect(func() -> void: command_pressed.emit("cancel_i", idx))
-		chip.tooltip_text = "Tap to cancel (refunded)"
+		chip.tooltip_text = "Click to cancel (refunded)" if _desktop else ""
 		_block(chip)
 		_queue_row.add_child(chip)
 	if not q.is_empty():
-		var hint := T.label("tap to cancel", 13 if layout != "desktop" else 11, T.INK_SOFT, T.body_font())
+		var hint := T.label("tap to cancel" if layout != "desktop" else "click to cancel", 13 if layout != "desktop" else 11, T.INK_SOFT, T.body_font())
 		hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_queue_row.add_child(hint)
+	# PC: many kinds at once show counts only (names in the tooltip) to stay on one row.
+	var short := layout == "desktop" and types.size() > 4
 	for t: Dictionary in types:
 		var chip := HudParts.TypeChip.new(k * (0.85 if layout == "phone" else 1.0), Portraits.get_tex(t.get("portrait", "")),
-			int(t.get("count", 0)), t.get("name", ""))
+			int(t.get("count", 0)), "" if short else t.get("name", ""))
+		chip.tooltip_text = t.get("name", "") if layout == "desktop" else ""
 		var ty: int = t.get("type", 0)
 		chip.pressed.connect(func() -> void:
 			if not _consume_long(chip):
@@ -1747,16 +1784,117 @@ func _build_bottom_left() -> void:
 	h.add_child(_sel_x)
 
 
+var _overview := ""
+## PC: hover tooltips for command tiles. main sets the provider:
+## (action, arg, tile data) -> {title, lines, key} or {}.
+var tip_provider: Callable
+var _hover_tile: Control = null
+var _hover_data: Dictionary = {}
+var _hover_t := 0.0
+var _hover_tip: PanelContainer = null
+var _desk_w := -1.0 ## width the PC panel was laid out for
+
+func _begin_hover(tile: Control, action: String, arg: int, data: Dictionary) -> void:
+	_hover_tile = tile
+	_hover_data = {"action": action, "arg": arg, "tile": data}
+	_hover_t = 0.3
+
+
+func _end_hover(tile: Control) -> void:
+	if tile == _hover_tile or tile == null:
+		_hover_tile = null
+		if _hover_tip != null:
+			_hover_tip.queue_free()
+			_hover_tip = null
+
+
+## A tooltip just above the hovered tile: name and hotkey, cost, stats, why it's locked.
+func _show_hover_tip() -> void:
+	if not tip_provider.is_valid() or _hover_tile == null:
+		return
+	var info: Dictionary = tip_provider.call(_hover_data["action"], _hover_data["arg"], _hover_data["tile"])
+	if info.is_empty():
+		return
+	if _hover_tip != null:
+		_hover_tip.queue_free()
+	_hover_tip = PanelContainer.new()
+	var sb := T.box(T.PARCH, T.BRASS_DARK, 2, 10, 8, 10)
+	sb.shadow_color = Color(0, 0, 0, 0.45)
+	sb.shadow_size = 6
+	_hover_tip.add_theme_stylebox_override("panel", sb)
+	_hover_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_safe.add_child(_hover_tip)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 3)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hover_tip.add_child(v)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	v.add_child(head)
+	head.add_child(T.label(str(info.get("title", "")), 17, T.INK, T.title_font()))
+	var key: String = info.get("key", "")
+	if key != "":
+		var kc := T.label(key, 13, T.CREAM, T.bold_font())
+		kc.add_theme_stylebox_override("normal", T.box(T.WOOD_DARK, T.BRASS_DARK, 1, 4, 6, 1))
+		kc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		head.add_child(kc)
+	for l in info.get("lines", []):
+		var lab := T.label(str(l), 13, T.INK_SOFT)
+		lab.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lab.custom_minimum_size = Vector2(320, 0)
+		v.add_child(lab)
+	_hover_tip.size = _hover_tip.get_combined_minimum_size()
+	var o := _safe.get_global_rect().position
+	var r := _hover_tile.get_global_rect()
+	var S := _safe.size
+	var x := clampf(r.get_center().x - o.x - _hover_tip.size.x * 0.5, 6.0, S.x - _hover_tip.size.x - 6.0)
+	var y := r.position.y - o.y - _hover_tip.size.y - 8.0
+	_hover_tip.position = Vector2(x, maxf(y, 6.0))
+
+
+var _hover_tag: Label = null
+
+## PC: a small name-and-health tag beside the cursor ("" hides it).
+func set_hover_tag(text: String, screen_pos: Vector2) -> void:
+	if text == "":
+		if _hover_tag != null:
+			_hover_tag.visible = false
+		return
+	if _hover_tag == null:
+		_hover_tag = T.outlined("", 13, T.CREAM, T.bold_font())
+		_hover_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_root.add_child(_hover_tag)
+	_hover_tag.text = text
+	_hover_tag.visible = true
+	_hover_tag.size = _hover_tag.get_combined_minimum_size()
+	_hover_tag.global_position = screen_pos + Vector2(18, 14)
+
+
+## PC: what the empty selection panel shows (idle Settlers, army, clock).
+func set_overview(text: String) -> void:
+	_overview = text
+	if not _has_sel and layout == "desktop":
+		_sel_info.text = text
+
+
 ## data: {title, portrait, icon, hp, hp_text, info, groups: [[portrait, count]]}
 func show_selection(data: Dictionary) -> void:
 	_update_strip(data)
 	_update_extra(data)
 	_has_sel = not data.is_empty()
 	_sel_panel.visible = layout == "desktop"
-	_sel_x.visible = _has_sel
+	# PC: Esc and clicking the ground deselect, so no big X in the panel.
+	_sel_x.visible = _has_sel and layout != "desktop"
+	# PC keeps the panel one height: two lines of jobs, and the type buttons
+	# below stand in for the small portrait row.
+	var typed := layout == "desktop" and data.has("types")
+	_sel_info.max_lines_visible = 2 if typed else 3
+	_sel_groups.visible = not typed
 	if data.is_empty():
 		_sel_title.text = "Nothing selected"
 		_sel_info.text = "Click a unit or building, or drag to box-select."
+		if layout == "desktop" and _overview != "":
+			_sel_info.text = _overview
 		_sel_portrait.visible = false
 		_sel_icon.visible = true
 		_sel_icon.set_icon("flag")
@@ -1924,8 +2062,9 @@ func set_commands(commands: Array) -> void:
 		var keyed: Array = []
 		for k in commands.size():
 			var c2: Dictionary = (commands[k] as Dictionary).duplicate()
-			if k < TILE_KEYS.length():
-				c2["key"] = TILE_KEYS[k]
+			var keys := tile_keys()
+			if k < keys.length():
+				c2["key"] = keys[k]
 			keyed.append(c2)
 		commands = keyed
 	_update_dots()
@@ -1951,6 +2090,15 @@ func set_commands(commands: Array) -> void:
 				return
 			command_pressed.emit(action, arg))
 		_add_long_press(tile, func() -> void: command_long.emit(action, arg))
+		if layout == "desktop":
+			# Hover explains the tile; right-click does what a long press does.
+			var td: Dictionary = c
+			tile.mouse_entered.connect(func() -> void: _begin_hover(tile, action, arg, td))
+			tile.mouse_exited.connect(func() -> void: _end_hover(tile))
+			tile.gui_input.connect(func(e: InputEvent) -> void:
+				if e is InputEventMouseButton and e.pressed and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_RIGHT:
+					_end_hover(tile)
+					command_long.emit(action, arg))
 		if tile.batch_btn != null:
 			tile.batch_btn.pressed.connect(func() -> void:
 				if Time.get_ticks_msec() >= _swiped_until:
@@ -2152,9 +2300,13 @@ func _build_placement() -> void:
 	_place_bar.add_child(h)
 	_place_text = T.label("Tap where to build", 19, T.INK, T.bold_font())
 	h.add_child(_place_text)
-	var bs := Vector2(104, 50) if _desktop else Vector2(130, 72)
-	h.add_child(text_button("Build", bs, func() -> void: util_pressed.emit("place_ok")))
-	h.add_child(text_button("Cancel", bs, func() -> void: util_pressed.emit("place_cancel")))
+	# PC places with a click and cancels with right-click or Esc: no buttons.
+	if not _desktop:
+		var bs := Vector2(130, 72)
+		h.add_child(text_button("Build", bs, func() -> void: util_pressed.emit("place_ok")))
+		h.add_child(text_button("Cancel", bs, func() -> void: util_pressed.emit("place_cancel")))
+	else:
+		_place_text.add_theme_font_size_override("font_size", 15)
 
 
 var _place_text: Label
@@ -2194,6 +2346,20 @@ func is_over_ui(pos: Vector2) -> bool:
 		if is_instance_valid(c) and c.is_visible_in_tree() and c.get_global_rect().has_point(pos):
 			return true
 	return false
+
+
+## True for the mouse-and-keyboard layout (a PC without a touch screen).
+func is_desktop() -> bool:
+	return _desktop
+
+
+## Whether this device gets the mouse-and-keyboard layout (--layout=touch or
+## --layout=desktop overrides it).
+static func pc_layout() -> bool:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--layout="):
+			return a.trim_prefix("--layout=") == "desktop"
+	return OS.has_feature("pc") and not DisplayServer.is_touchscreen_available()
 
 
 func dialog_open() -> bool:
@@ -2568,6 +2734,11 @@ func show_pause_menu(clock: String = "") -> void:
 		close_dialog()
 		quit_to_menu.emit(true))
 	v.add_child(q)
+	if _desktop:
+		var qd := FrontEnd.Plaque.new("Save & quit to desktop", k)
+		qd.small = true
+		qd.pressed.connect(func() -> void: quit_desktop.emit())
+		v.add_child(qd)
 	var rg := TextLink.new(k, "Resign")
 	rg.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	rg.pressed.connect(func() -> void:
@@ -2578,6 +2749,44 @@ func show_pause_menu(clock: String = "") -> void:
 		for c2 in v.get_children():
 			if c2 is Control and not c2 == _dialog_head:
 				(c2 as Control).custom_minimum_size.x = maxf((c2 as Control).custom_minimum_size.x, 420)
+
+
+const CONTROLS := [
+	["Select", "Left-click · drag a box · double-click or Ctrl+click: all of that type on screen"],
+	["Add to selection", "Shift+click or Shift+drag"],
+	["Orders", "Right-click: move, gather, build, attack, set a rally point"],
+	["Attack-move", "Ctrl+right-click, or the Attack-move tile then a click"],
+	["Waypoints", "Shift+right-click adds a stop to the route"],
+	["Build", "Pick a building, left-click to place · Shift+click places another · right-click or Esc cancels"],
+	["Command tiles", "Q W E R T Y U I / A S D F G H J K · Shift: a bigger batch · right-click a tile: auto-repeat and details"],
+	["Groups", "Ctrl+1..0 saves · Shift+number adds · number selects · press twice to look"],
+	["Idle Settler", "Z or ."], ["Army", "X"], ["Pathfinder", "C"], ["Town Hall", "V or Home"],
+	["Shipment", "B"], ["Last alert", "Space"], ["Cancel queue", "Delete"],
+	["Camera", "Arrows, screen edges or middle-drag · wheel zooms · PgUp / PgDn or [ ] rotate"],
+	["Minimap", "Left-click looks there · right-click sends the selection"],
+	["Menu", "Esc, P, Pause or F10 (pauses the match)"],
+	["Fullscreen", "F11 or Alt+Enter"],
+]
+
+
+## PC: every mouse button and key in one sheet (F1).
+func show_controls() -> void:
+	var k := ui_k()
+	var v := _open_dialog("Keyboard and mouse", "", true)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", roundi(18 * k))
+	grid.add_theme_constant_override("v_separation", roundi(6 * k))
+	v.add_child(grid)
+	for row: Array in CONTROLS:
+		grid.add_child(T.label(str(row[0]), roundi(14 * k), T.INK, T.bold_font()))
+		var d := T.label(str(row[1]), roundi(14 * k), T.INK_SOFT)
+		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		d.custom_minimum_size.x = 520 * k
+		grid.add_child(d)
+	var done := FrontEnd.Plaque.new("Done", k, true)
+	done.pressed.connect(close_dialog)
+	v.add_child(done)
 
 
 ## A quiet underlined text button (for Resign, so it is hard to hit by accident).
@@ -2720,11 +2929,38 @@ func show_settings(from_menu: bool) -> void:
 	var ci := caps.find(GameConfig.fps_cap)
 	row.call("Frame cap", seg.call(["30", "60", "90", "120", "Max"], ci if ci >= 0 else 1, func(i: int) -> void:
 		GameConfig.fps_cap = caps[i]))
-	var steps := [0.85, 1.0, 1.15, 1.3]
-	var si := steps.find(GameConfig.ui_scale)
-	row.call("Interface size", seg.call(["S", "Auto", "L", "XL"], si if si >= 0 else 1, func(i: int) -> void:
-		GameConfig.ui_scale = steps[i]))
+	if _desktop:
+		# PC: 60% to 130% in tens, 100% being the size picked for the screen.
+		var dsteps := [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3]
+		var dnames: Array = []
+		for step: float in dsteps:
+			dnames.append("%d%%" % roundi(step * 100.0))
+		var di := 4
+		for j in dsteps.size():
+			if absf(dsteps[j] - GameConfig.ui_scale) < 0.051:
+				di = j
+		var dcy := FrontEnd.Cycle.new(k, dnames, di)
+		dcy.changed.connect(func(i: int) -> void:
+			GameConfig.ui_scale = dsteps[i]
+			changed.call())
+		row.call("Interface size", dcy)
+	else:
+		var steps := [0.85, 1.0, 1.15, 1.3]
+		var si := steps.find(GameConfig.ui_scale)
+		row.call("Interface size", seg.call(["S", "Auto", "L", "XL"], si if si >= 0 else 1, func(i: int) -> void:
+			GameConfig.ui_scale = steps[i]))
 	row.call("Show FPS", tog.call(GameConfig.show_fps, func(o: bool) -> void: GameConfig.show_fps = o))
+	if _desktop:
+		var wcy := FrontEnd.Cycle.new(k, ["Windowed", "Borderless", "Fullscreen"], GameConfig.window_mode)
+		wcy.changed.connect(func(i: int) -> void:
+			GameConfig.remember_window()
+			GameConfig.window_mode = i
+			GameConfig.apply_window_mode()
+			changed.call())
+		row.call("Window", wcy)
+		row.call("VSync", tog.call(GameConfig.vsync, func(o: bool) -> void:
+			GameConfig.vsync = o
+			GameConfig.apply_window_mode()))
 
 	grp.call("Sound")
 	for kind in ["Music", "Effects"]:
@@ -2744,15 +2980,22 @@ func show_settings(from_menu: bool) -> void:
 	row.call("Mute all", tog.call(GameConfig.muted, func(o: bool) -> void:
 		GameConfig.muted = o
 		_push_audio()))
-	row.call("Vibration", tog.call(GameConfig.haptics, func(o: bool) -> void: GameConfig.haptics = o))
+	# Phone-only rows stay off the PC settings.
+	if not _desktop:
+		row.call("Vibration", tog.call(GameConfig.haptics, func(o: bool) -> void: GameConfig.haptics = o))
 
 	grp.call("Controls")
-	row.call("Tap on ground", seg.call(["Moves", "Deselects"], 0 if GameConfig.tap_ground_moves else 1, func(i: int) -> void:
-		GameConfig.tap_ground_moves = i == 0))
+	if not _desktop:
+		row.call("Tap on ground", seg.call(["Moves", "Deselects"], 0 if GameConfig.tap_ground_moves else 1, func(i: int) -> void:
+			GameConfig.tap_ground_moves = i == 0))
 	row.call("Settlers after a job", seg.call(["Deselect", "Stay"], 0 if GameConfig.deselect_after_job else 1, func(i: int) -> void:
 		GameConfig.deselect_after_job = i == 0))
-	row.call("Left-handed", tog.call(GameConfig.left_handed, func(o: bool) -> void: GameConfig.left_handed = o))
-	row.call("Touch size check", tog.call(GameConfig.size_check, func(o: bool) -> void: GameConfig.size_check = o))
+	if _desktop:
+		var keys := text_button("Show keys (F1)", Vector2(200 * k / 1.2, 34 * k), func() -> void: show_controls(), roundi(14 * k))
+		row.call("Keyboard and mouse", keys)
+	else:
+		row.call("Left-handed", tog.call(GameConfig.left_handed, func(o: bool) -> void: GameConfig.left_handed = o))
+		row.call("Touch size check", tog.call(GameConfig.size_check, func(o: bool) -> void: GameConfig.size_check = o))
 
 	grp.call("Updates")
 	_updates_section(v, k)
@@ -2844,7 +3087,7 @@ func show_deck_builder(faction: int, keep: bool = false) -> void:
 	var pool: Array = Defs.FACTIONS[faction]["cards"]
 	var tall := _safe.size.y > _safe.size.x
 	var v := _open_dialog("Deck  %d/%d" % [_deck_edit.size(), Defs.DECK_SIZE],
-		"%s: tap cards to add or remove them. You ship from these %d cards during a match." % [Defs.FACTIONS[faction]["name"], Defs.DECK_SIZE])
+		("%s: click cards to add or remove them. You ship from these %d cards during a match." if _desktop else "%s: tap cards to add or remove them. You ship from these %d cards during a match.") % [Defs.FACTIONS[faction]["name"], Defs.DECK_SIZE])
 	var sc := ScrollContainer.new()
 	var fit := _fit_columns(minf(_sheet_avail(true) - 12.0, 624.0 if tall else 960.0), 150.0, 6.0, 4 if tall else 6, 128.0)
 	sc.custom_minimum_size = Vector2(fit.x * fit.y + (fit.x - 1) * 6 + 12, 640 if tall else 330)
